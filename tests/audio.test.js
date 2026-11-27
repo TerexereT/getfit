@@ -137,7 +137,7 @@ test('E13 unlockAudio queda running y testSound agenda toJog', async () => {
     const status = await audio.testSound()
     assert.equal(status.ok, true)
     assert.deepEqual(status.engine, 'webaudio')
-    assert.deepEqual(fakes.started.map((item) => item.freq), [660, 990])
+    assert.deepEqual(fakes.started.map((item) => item.freq), [1200])
   } finally {
     fakes.restore()
   }
@@ -235,7 +235,7 @@ test('B9 dos desbloqueos crean un solo contexto y un solo Audio, sin tonos dupli
     assert.equal(fakes.audios.length, 0)
     assert.equal(fakes.started.length, 0)
     await audio.testSound()
-    assert.deepEqual(fakes.started.map((item) => item.freq), [660, 990])
+    assert.deepEqual(fakes.started.map((item) => item.freq), [1200])
     await audio.unlockAudio({ engine: 'media' })
     await audio.unlockAudio({ engine: 'media' })
     assert.equal(fakes.contexts.length, 1)
@@ -244,7 +244,7 @@ test('B9 dos desbloqueos crean un solo contexto y un solo Audio, sin tonos dupli
     await audio.testSound()
     assert.equal(fakes.contexts.length, 1)
     assert.equal(fakes.audios.length, 1)
-    assert.equal(fakes.started.length, 2)
+    assert.equal(fakes.started.length, 1)
     assert.equal(fakes.plays.length, plays + 2)
   } finally {
     fakes.restore()
@@ -324,5 +324,49 @@ test('motor media sin AudioContext desbloquea si Audio.play resuelve', async () 
     assert.equal(plays.length, 1)
   } finally {
     restore(saved)
+  }
+})
+
+test('E22 unlockAudio con playback fija audioSession', async () => {
+  const audio = await loadAudio()
+  const fakes = installFakes()
+  try {
+    fakes.session.type = 'transient'
+    const result = await audio.unlockAudio({ mode: 'playback' })
+    assert.equal(result.ok, true)
+    assert.equal(result.sessionType, 'playback')
+    assert.equal(fakes.session.type, 'playback')
+    assert.equal(audio.getAudioStatus().sessionType, 'playback')
+  } finally {
+    fakes.restore()
+  }
+})
+
+test('X11 playCue de un tipo desconocido no lanza', async () => {
+  const audio = await loadAudio()
+  const fakes = installFakes()
+  try {
+    await audio.unlockAudio({ mode: 'playback' })
+    assert.doesNotThrow(() => audio.playCue('nope'))
+    assert.equal(fakes.started.length, 0)
+  } finally {
+    fakes.restore()
+  }
+})
+
+test('X12 sin audioSession unlockAudio playback no lanza', async () => {
+  const audio = await loadAudio()
+  const fakes = installFakes()
+  Object.defineProperty(globalThis, 'navigator', {
+    value: {},
+    configurable: true,
+    writable: true,
+  })
+  try {
+    const result = await audio.unlockAudio({ mode: 'playback' })
+    assert.equal(result.ok, true)
+    assert.equal(result.error, null)
+  } finally {
+    fakes.restore()
   }
 })

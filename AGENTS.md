@@ -56,10 +56,12 @@ Al cambiar cualquier archivo del app shell, sube `CACHE` en `sw.js` (`getfit-v<N
 
 Dos motores en Ajustes › Sonido:
 
-- **Estándar** (`webaudio`): `AudioContext` + `audioSession` (`ambient` = Mezclar, `transient` = Bajar música). En iOS, `transient` puede dejar el audio sin sonido; preferir Mezclar si falla.
+- **Estándar** (`webaudio`): `AudioContext` + `audioSession` (`playback` = Mezclar, `transient` = Bajar música). `playback` ignora el interruptor de silencio del iPhone y puede pelear con Spotify u otras apps; si corta la música, usar Bajar música. En iOS, `transient` a veces deja el audio sin sonido; preferir Mezclar si falla. Ajustes viejos con `ambient` se sanean a `playback`.
 - **Alternativo** (`media`): `<audio>` con WAV generados en código (`src/wav.js`). Útil si el contexto Web Audio no arranca.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). El informe de Diagnóstico (Ajustes) incluye `ctxState`, `engine`, `sessionType` y `lastError`.
+Paleta de pitidos (`src/cues.js`): `count` (3 y 2), `start` (el «1» hacia trote/caminata), `finish` (el «1» de cierre, más largo y grave). Sin cue extra en el límite del segmento. Ajustes › **Testeo** reproduce esos tipos (y una Demo 3-2-1) sin crear sesión.
+
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). El informe de Diagnóstico (Ajustes) incluye `ctxState`, `engine`, `sessionType`, `lastError` y `cache` (`getfit-v3` / `CACHE_NAME`).
 
 ## Instalación
 

@@ -84,8 +84,8 @@ export function positionAt(timeline, elapsedMs) {
 }
 
 /**
- * Tres ticks (−3/−2/−1 s) en cada fin de segmento fijo, solo si caen
- * dentro del segmento, más la transición en el límite.
+ * Conteo 3-2-1 al cierre de cada segmento fijo, solo si el instante cae
+ * dentro del segmento. El «1» es el evento audible: no hay cue en el límite.
  */
 export function cuesFor(timeline) {
   const cues = []
@@ -93,18 +93,19 @@ export function cuesFor(timeline) {
     const segment = timeline[index]
     if (segment.durationMs == null) continue
     const end = segment.startMs + segment.durationMs
-    for (const seconds of [3, 2, 1]) {
-      const atMs = end - seconds * 1000
+    const next = timeline[index + 1]
+    const closing = next?.kind === 'jog' || next?.kind === 'walk' ? 'start' : 'finish'
+    const marks = [
+      { seconds: 3, type: 'count' },
+      { seconds: 2, type: 'count' },
+      { seconds: 1, type: closing },
+    ]
+    for (const mark of marks) {
+      const atMs = end - mark.seconds * 1000
       if (atMs >= segment.startMs) {
-        cues.push({ id: `${index}-tick-${seconds}`, atMs, type: 'tick' })
+        cues.push({ id: `${index}-${mark.type}-${mark.seconds}`, atMs, type: mark.type })
       }
     }
-    const next = timeline[index + 1]
-    let type = 'end'
-    if (next?.kind === 'jog') type = 'toJog'
-    else if (next?.kind === 'walk') type = 'toWalk'
-    else if (next?.kind === 'cooldown') type = 'toCooldown'
-    cues.push({ id: `${index}-transition`, atMs: end, type })
   }
   cues.sort((a, b) => a.atMs - b.atMs)
   return cues

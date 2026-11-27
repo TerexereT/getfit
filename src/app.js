@@ -1,4 +1,4 @@
-import { APP_NAME, STORAGE_KEYS } from './config.js'
+import { APP_NAME, CACHE_NAME, STORAGE_KEYS } from './config.js'
 import { createStore } from './store.js'
 import { formatClock, routineSummary, routineTotals } from './format.js'
 import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor } from './routine.js'
@@ -48,6 +48,8 @@ let reactivateBanner = null
 let wakeBanner = null
 let updateWorker = null
 let updateBanner = null
+let testGen = 0
+const testTimers = []
 let updateArmed = false
 let installGate = false
 let deferredInstall = null
@@ -226,11 +228,49 @@ function collectSnapshot() {
     audio: getAudioStatus(),
     capabilities: capabilities(),
     engine: store.getSettings().engine,
+    cache: CACHE_NAME,
     modalProbe: [...modalProbes.values()],
   }
 }
 
+function clearTestTimers(cutAudio) {
+  testGen += 1
+  for (const id of testTimers) clearTimeout(id)
+  testTimers.length = 0
+  if (cutAudio) cancelAll()
+}
+
+async function playTestCue(type) {
+  clearTestTimers(!sessionState)
+  const gen = testGen
+  const settings = store.getSettings()
+  setVolume(settings.volume)
+  await unlockAudio({ mode: settings.audioMode, engine: settings.engine })
+  if (gen !== testGen) return
+  try { playCue(type) } catch { /* el pitido no corta la pantalla */ }
+}
+
+async function playTestDemo() {
+  clearTestTimers(!sessionState)
+  const gen = testGen
+  const settings = store.getSettings()
+  setVolume(settings.volume)
+  await unlockAudio({ mode: settings.audioMode, engine: settings.engine })
+  if (gen !== testGen) return
+  for (const [type, delay] of [['count', 0], ['count', 1000], ['start', 2000]]) {
+    const id = setTimeout(() => {
+      if (gen !== testGen) return
+      try { playCue(type) } catch { /* sigue el resto de la demo */ }
+    }, delay)
+    testTimers.push(id)
+  }
+}
+
 function showView(name) {
+  const current = document.querySelector('.screen:not([hidden])')
+  if (current?.dataset.screen === 'ajustes' && name !== 'ajustes') {
+    clearTestTimers(!sessionState)
+  }
   document.querySelectorAll('.screen').forEach((screen) => {
     screen.hidden = screen.dataset.screen !== name
   })
@@ -672,11 +712,11 @@ function renderSettings() {
   const caps = capabilities()
   const env = currentEnv()
   const unsupported = !caps.audioSession
-  const ambient = el('mode-ambient')
+  const playback = el('mode-playback')
   const transient = el('mode-transient')
-  ambient.disabled = unsupported
+  playback.disabled = unsupported
   transient.disabled = unsupported
-  ambient.checked = settings.audioMode !== 'transient'
+  playback.checked = settings.audioMode !== 'transient'
   transient.checked = settings.audioMode === 'transient'
   el('mode-seg').setAttribute('aria-disabled', unsupported ? 'true' : 'false')
   el('mode-unsupported').hidden = !unsupported
@@ -1036,7 +1076,16 @@ function armAudio(mode) {
   const settings = store.getSettings()
   setVolume(settings.volume)
   audioReady = true
-  return unlockAudio({ mode, engine: settings.engine })
+  const ready = unlockAudio({ mode, engine: settings.engine })
+  return Promise.resolve(ready).then((result) => {
+    // pointerdown + click del banner pueden armar dos veces el mismo gesto:
+    // cancelar antes de re-agendar evita pitidos duplicados en la ventana.
+    if (sessionState && sessionState.pausedAt == null) {
+      clearTestTimers(true)
+      scheduleNow()
+    }
+    return result
+  })
 }
 
 function clearAudioWatch() {
@@ -1104,10 +1153,7 @@ function showResumeBanner() {
     'Toca para reanudar el sonido',
     'La sesión sigue; el sonido espera un toque.',
     () => {
-      const ready = armAudio(store.getSettings().audioMode)
-      Promise.resolve(ready).then(() => {
-        if (sessionState && sessionState.pausedAt == null) scheduleNow()
-      })
+      armAudio(store.getSettings().audioMode)
       askWake()
       removeNode(resumeBanner)
       resumeBanner = null
@@ -1122,10 +1168,7 @@ function showReactivateBanner(reason) {
     'Toca para reactivar el sonido',
     reason || 'El iPhone pausó los pitidos al salir de la app',
     () => {
-      const ready = armAudio(store.getSettings().audioMode)
-      Promise.resolve(ready).then(() => {
-        if (sessionState && sessionState.pausedAt == null) scheduleNow()
-      })
+      armAudio(store.getSettings().audioMode)
       removeNode(reactivateBanner)
       reactivateBanner = null
     },
@@ -1164,12 +1207,8 @@ function startSession() {
   resetRunChrome()
   setLocked(false)
   clearBanners()
-  const ready = armAudio(settings.audioMode)
+  armAudio(settings.audioMode)
   askWake()
-  Promise.resolve(ready).then(() => {
-    if (!sessionState || sessionState.pausedAt != null) return
-    scheduleNow()
-  })
   watchAudioAfterStart()
   startLoops()
   showView('curso')
@@ -1181,7 +1220,7 @@ function pauseSession() {
   if (!sessionState || sessionState.pausedAt != null) return
   sessionState = session.pause(sessionState, Date.now())
   writeSession(sessionState)
-  cancelAll()
+  clearTestTimers(true)
   tickUI()
 }
 
@@ -1189,11 +1228,7 @@ function resumeSession() {
   if (!sessionState || sessionState.pausedAt == null) return
   sessionState = session.resume(sessionState, Date.now())
   writeSession(sessionState)
-  const ready = armAudio(store.getSettings().audioMode)
-  Promise.resolve(ready).then(() => {
-    if (!sessionState || sessionState.pausedAt != null) return
-    scheduleNow()
-  })
+  armAudio(store.getSettings().audioMode)
   removeNode(resumeBanner)
   resumeBanner = null
   tickUI()
@@ -1217,7 +1252,7 @@ function finishSession() {
   ending = true
   sessionState = null
   clearAudioWatch()
-  cancelAll()
+  clearTestTimers(true)
   Promise.resolve(releaseWakeLock()).catch(() => {})
   clearStoredSession()
   stopLoops()
@@ -1439,6 +1474,10 @@ function boot() {
     store.saveSettings({ volume })
     setVolume(volume)
   })
+  el('test-count')?.addEventListener('click', () => { playTestCue('count') })
+  el('test-start')?.addEventListener('click', () => { playTestCue('start') })
+  el('test-finish')?.addEventListener('click', () => { playTestCue('finish') })
+  el('test-demo')?.addEventListener('click', () => { playTestDemo() })
   el('test-sound').addEventListener('click', async () => {
     const settings = store.getSettings()
     setVolume(settings.volume)

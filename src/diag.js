@@ -80,6 +80,7 @@ export function buildReport(snap) {
     line('audio', fields(data.audio, AUDIO_KEYS)),
     line('capabilities', fields(data.capabilities, CAPABILITY_KEYS)),
     line('engine', cell(data.engine)),
+    line('cache', cell(data.cache)),
   ]
   const probes = Array.isArray(data.modalProbe) ? data.modalProbe : null
   if (!probes || probes.length === 0) {

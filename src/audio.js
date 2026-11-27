@@ -23,16 +23,20 @@ const blobCache = new Map()
 let cueList = []
 const scheduledIds = new Set()
 
+function isSessionMode(mode) {
+  return mode === 'playback' || mode === 'ambient' || mode === 'transient'
+}
+
 function applySessionType(mode) {
-  if (mode === 'ambient' || mode === 'transient') appliedSession = mode
+  if (isSessionMode(mode)) appliedSession = mode
   const session = globalThis.navigator?.audioSession
   if (!session) return
-  if (mode === 'ambient' || mode === 'transient') session.type = mode
+  if (isSessionMode(mode)) session.type = mode
 }
 
 function currentSessionType() {
   const live = globalThis.navigator?.audioSession?.type
-  if (live === 'ambient' || live === 'transient') return live
+  if (isSessionMode(live)) return live
   return appliedSession
 }
 

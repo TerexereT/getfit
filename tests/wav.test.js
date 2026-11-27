@@ -22,7 +22,7 @@ function peakOf(wav) {
 test('E11 WAV válido de un tick', () => {
   const wav = cueWav('tick', { volume: 1 })
   const view = viewOf(wav)
-  const samples = Math.round(0.12 * 22050)
+  const samples = Math.round(0.1 * 22050)
   assert.equal(ascii(wav, 0, 4), 'RIFF')
   assert.equal(ascii(wav, 8, 12), 'WAVE')
   assert.equal(ascii(wav, 12, 16), 'fmt ')

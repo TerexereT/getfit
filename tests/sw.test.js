@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { CACHE_NAME } from '../src/config.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const sw = readFileSync(join(root, 'sw.js'), 'utf8')
@@ -15,6 +16,13 @@ function appShell() {
 
 test('CACHE empieza por getfit-v', () => {
   assert.match(sw, /const CACHE = ['"]getfit-v/)
+})
+
+test('B14 CACHE_NAME coincide con el literal CACHE de sw.js', () => {
+  assert.equal(CACHE_NAME, 'getfit-v3')
+  const match = sw.match(/const CACHE = ['"]([^'"]+)['"]/)
+  assert.ok(match, 'const CACHE')
+  assert.equal(match[1], CACHE_NAME)
 })
 
 test('APP_SHELL incluye src, documento, estilos, manifest e iconos', () => {

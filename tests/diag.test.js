@@ -67,8 +67,14 @@ test('E15 el informe trae standalone, envTopPx, ctxState, engine y un modalProbe
   assert.equal(text.includes('undefined'), false)
 })
 
+test('E23 el informe incluye la línea cache', () => {
+  const text = buildReport({ ...snap, cache: 'getfit-v3' })
+  assert.match(text, /^cache: getfit-v3$/m)
+})
+
 test('los valores ausentes del informe se escriben con raya', () => {
   const lines = buildReport({}).split('\n')
-  assert.ok(lines.length >= 13)
+  assert.equal(lines.length, 14)
   assert.ok(lines.every((line) => line.endsWith(': —')))
+  assert.ok(lines.includes('cache: —'))
 })

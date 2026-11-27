@@ -55,10 +55,6 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
 .screen.has-tabs { padding-bottom: calc(var(--sab) + 92px); }
 .screen.scroll { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .screen.scroll::-webkit-scrollbar { display: none; }
-.app:has(.screen.scroll:not([hidden]))::after {
-  content: ""; position: absolute; z-index: 40; top: 0; left: 0; right: 0; height: calc(var(--sat) + 8px);
-  background: linear-gradient(var(--bg) 70%, transparent); pointer-events: none;
-}
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px;
@@ -283,8 +279,12 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 .tile-info.off svg { color: var(--faint); }
 .tile-info b { display: block; font-size: 15px; font-weight: 600; line-height: 1.2; }
 .tile-info small { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; line-height: 1.25; }
-.cue-row { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 15px; }
-.cue-row .wave { display: inline-flex; align-items: flex-end; gap: 4px; min-width: 56px; height: 16px; }
+.test-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.test-grid .btn { width: 100%; min-height: var(--tap); padding: 0 12px; }
+.test-grid .span2 { grid-column: 1 / -1; }
+.cue-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 2px; font-size: 15px; border-top: 1px solid var(--line); }
+.cue-row:first-child { border-top: 0; }
+.cue-row .wave { display: inline-flex; align-items: flex-end; gap: 4px; min-width: 56px; height: 18px; }
 .cue-row .wave i { display: block; width: 10px; border-radius: 2px; background: var(--muted); }
 
 .install .h1.big { font-size: 30px; line-height: 1.12; margin: 28px 0 10px; }

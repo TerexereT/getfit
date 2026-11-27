@@ -169,7 +169,7 @@ test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
   const store = createStore(storage)
   const settings = store.getSettings()
   assert.deepEqual(settings, {
-    audioMode: 'ambient',
+    audioMode: 'playback',
     volume: 1,
     selectedRoutineId: 's1',
     engine: 'webaudio',
@@ -181,17 +181,17 @@ test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
   assert.equal(transient.selectedRoutineId, 's1')
 
   const missing = store.saveSettings({ volume: 'alto', audioMode: 'otro' })
-  assert.equal(missing.audioMode, 'ambient')
+  assert.equal(missing.audioMode, 'playback')
   assert.equal(missing.volume, 0.8)
 
   const kept = store.saveSettings({ volume: 0.25, selectedRoutineId: 's2' })
   assert.equal(kept.volume, 0.25)
-  assert.equal(kept.audioMode, 'ambient')
+  assert.equal(kept.audioMode, 'playback')
   assert.equal(kept.selectedRoutineId, 's2')
 
   const corrupt = memory({ [STORAGE_KEYS.settings]: '{no' })
   const clean = createStore(corrupt).getSettings()
-  assert.equal(clean.audioMode, 'ambient')
+  assert.equal(clean.audioMode, 'playback')
   assert.equal(clean.volume, 0.8)
   assert.equal(clean.selectedRoutineId, 's1')
   assert.equal(clean.engine, 'webaudio')
@@ -235,4 +235,32 @@ test('B8 ajustes antiguos sin engine o con engine inválido quedan en webaudio',
   assert.equal(invalid.audioMode, 'transient')
   assert.equal(invalid.volume, 0.4)
   assert.equal(invalid.selectedRoutineId, 's2')
+})
+
+test('E22 saveSettings persiste audioMode playback', () => {
+  const storage = memory()
+  const store = createStore(storage)
+  const saved = store.saveSettings({ audioMode: 'playback' })
+  assert.equal(saved.audioMode, 'playback')
+  assert.equal(store.getSettings().audioMode, 'playback')
+  const persisted = JSON.parse(storage.getItem(STORAGE_KEYS.settings))
+  assert.equal(persisted.audioMode, 'playback')
+})
+
+test('B13 audioMode ambient se sanea a playback', () => {
+  const storage = memory({
+    [STORAGE_KEYS.settings]: JSON.stringify({
+      audioMode: 'ambient',
+      volume: 0.5,
+      selectedRoutineId: 's1',
+      engine: 'webaudio',
+    }),
+  })
+  const store = createStore(storage)
+  const settings = store.getSettings()
+  assert.equal(settings.audioMode, 'playback')
+  assert.equal(settings.volume, 0.5)
+  assert.equal(settings.selectedRoutineId, 's1')
+  const persisted = JSON.parse(storage.getItem(STORAGE_KEYS.settings))
+  assert.equal(persisted.audioMode, 'playback')
 })

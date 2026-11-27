@@ -76,7 +76,7 @@ function newId(routines) {
 
 function sanitizeSettings(raw, routines) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
-  const audioMode = source.audioMode === 'transient' ? 'transient' : 'ambient'
+  const audioMode = source.audioMode === 'transient' ? 'transient' : 'playback'
   let volume = source.volume
   if (volume == null || volume === '') volume = DEFAULT_VOLUME
   else volume = Number(volume)
