@@ -1,0 +1,69 @@
+const CACHE = 'getfit-v1'
+
+const APP_SHELL = [
+  './',
+  './index.html',
+  './styles.css',
+  './manifest.webmanifest',
+  './src/app.js',
+  './src/audio.js',
+  './src/config.js',
+  './src/device.js',
+  './src/format.js',
+  './src/routine.js',
+  './src/schedule.js',
+  './src/session.js',
+  './src/store.js',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './icons/apple-touch-icon.png',
+]
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(APP_SHELL)))
+})
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim()),
+  )
+})
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request
+  if (request.method !== 'GET') return
+  const url = new URL(request.url)
+  if (url.origin !== self.location.origin) return
+  event.respondWith(fromCacheThenNetwork(request))
+})
+
+async function fromCacheThenNetwork(request) {
+  const cached = await caches.match(request)
+  if (cached) return cached
+  try {
+    const response = await fetch(request)
+    if (response.ok) {
+      const copy = response.clone()
+      try {
+        const cache = await caches.open(CACHE)
+        await cache.put(request.url, copy)
+      } catch { /* la respuesta de red se entrega igual */ }
+    }
+    return response
+  } catch {
+    if (request.mode === 'navigate') {
+      const shell = await caches.match('./index.html')
+      if (shell) return shell
+    }
+    return Response.error()
+  }
+}
+
+self.addEventListener('message', (event) => {
+  const data = event.data
+  if (!data || data.type !== 'SKIP_WAITING') return
+  event.waitUntil(self.skipWaiting())
+})

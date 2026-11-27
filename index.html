@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#080a09">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="getFit">
+<title>getFit</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="icon" href="./icons/icon-192.png">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-runner" viewBox="0 0 24 24"><circle cx="15.5" cy="4.5" r="2"/><path d="M12 8.5l-3.5 2.5 2 2.5-2.5 5M12 8.5l4 2.5 3-1M10.5 13.5l3.5 2 .5 4.5M9 9.5l-3.5 1"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" fill="currentColor"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.2"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14" stroke-width="3"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+    <symbol id="i-soundlow" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17h.01"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="3"/></symbol>
+    <symbol id="i-pocket" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></symbol>
+    <symbol id="i-vibrate" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M4 8v8M20 8v8M1.5 10.5v3M22.5 10.5v3"/></symbol>
+    <symbol id="i-mix" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></symbol>
+  </defs>
+</svg>
+
+<div class="app" id="app" data-tabs="0">
+  <section class="screen scroll has-tabs" data-screen="inicio" aria-label="Inicio" hidden>
+    <div class="brand">
+      <svg aria-hidden="true"><use href="#i-runner"/></svg>
+      <div><b id="brand-name"></b><small>Muévete. Avanza. Sigue.</small></div>
+    </div>
+    <div class="chips" id="chips" role="radiogroup" aria-label="Rutina"></div>
+    <div class="hero card glow">
+      <span class="eyebrow">Rutina de hoy</span>
+      <h2 id="h-title"></h2>
+      <p id="h-desc"></p>
+      <div class="stats">
+        <div class="stat"><svg aria-hidden="true"><use href="#i-clock"/></svg><b class="num" id="h-total"></b><span>Tiempo fijo</span></div>
+        <div class="stat"><svg aria-hidden="true"><use href="#i-grid"/></svg><b class="num" id="h-blocks"></b><span>Bloques</span></div>
+        <div class="stat"><svg aria-hidden="true"><use href="#i-bolt"/></svg><b class="num" id="h-jog"></b><span>Trote total</span></div>
+      </div>
+      <button class="btn primary xl block" type="button" id="start"><svg class="solid" aria-hidden="true"><use href="#i-play"/></svg>Empezar</button>
+    </div>
+    <div class="routine-list card">
+      <h3>Pasos</h3>
+      <div id="h-steps"></div>
+    </div>
+    <div class="home-foot">
+      <span class="accent-line"></span><span class="tagline">Más fuerte hoy · Mejor mañana</span>
+    </div>
+  </section>
+
+  <section class="screen run" id="curso" data-screen="curso" aria-label="En curso" hidden>
+    <div class="run-top">
+      <span class="eyebrow" id="run-name"></span>
+      <span class="total num" id="run-total"><span class="muted">Total</span><span id="run-elapsed"></span><span class="muted" id="run-fixed-wrap"> / <span id="run-fixed"></span></span></span>
+    </div>
+    <div class="tl big" id="run-bar" role="progressbar" aria-label="Progreso de la rutina" aria-valuemin="0"></div>
+    <div class="slot-banner" id="banners"></div>
+    <div class="run-head">
+      <span class="eyebrow" id="run-eyebrow"></span>
+      <div class="title" id="run-title"></div>
+    </div>
+    <div class="run-main">
+      <div class="ring">
+        <svg viewBox="0 0 300 300" aria-hidden="true">
+          <circle class="track" pathLength="100" cx="150" cy="150" r="130" transform="rotate(135 150 150)"/>
+          <circle class="prog" id="run-prog" pathLength="100" cx="150" cy="150" r="130" transform="rotate(135 150 150)"/>
+        </svg>
+        <div class="ring-center">
+          <span class="ring-label" id="run-label"></span>
+          <span class="time num" id="run-time"></span>
+          <span class="ring-next" id="run-next"></span>
+        </div>
+      </div>
+    </div>
+    <div class="controls" id="run-controls"></div>
+    <div class="sr-only" id="run-live" aria-live="polite"></div>
+    <div class="lock-overlay" id="lock" hidden role="dialog" aria-modal="true" aria-label="Pantalla bloqueada">
+      <div class="lock-status"><i class="dot" id="lock-dot"></i><span id="lock-status"></span></div>
+      <div class="lock-mid">
+        <h2>Pantalla bloqueada</h2>
+        <p>Los toques se ignoran para que puedas<br>llevar el teléfono en el bolsillo.</p>
+        <button class="lock-btn" type="button" id="lock-btn" aria-label="Mantén pulsado 1 segundo para desbloquear">
+          <svg class="hold" viewBox="0 0 160 160" aria-hidden="true"><circle class="hold-track" cx="80" cy="80" r="74"/><circle class="hold-prog" cx="80" cy="80" r="74"/></svg>
+          <svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>
+        </button>
+        <span class="lock-hint">Mantén pulsado 1 s para desbloquear</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen scroll has-tabs" data-screen="rutinas" aria-label="Rutinas" hidden>
+    <h1 class="h1" style="margin-top:6px">Rutinas</h1>
+    <p class="muted" style="margin:0 0 18px;font-size:15px">Edita, duplica o crea las tuyas.</p>
+    <div id="routine-list"></div>
+    <div class="list-foot">
+      <a class="btn primary block" href="#editor/nueva"><svg aria-hidden="true"><use href="#i-plus"/></svg>Nueva rutina</a>
+      <button class="btn ghost block" type="button" id="restore-seeds">Restaurar predefinidas</button>
+    </div>
+  </section>
+
+  <section class="screen scroll" data-screen="editor" aria-label="Editor de rutina" hidden>
+    <div class="page-top">
+      <a class="back" href="#rutinas"><svg aria-hidden="true"><use href="#i-back"/></svg>Rutinas</a>
+      <span style="flex:1"></span>
+      <button class="btn danger" type="button" id="editor-delete"><svg aria-hidden="true"><use href="#i-trash"/></svg>Eliminar</button>
+    </div>
+    <h1 class="h1 editor-title" id="editor-title">Editar rutina</h1>
+    <form id="editor-form">
+      <div class="field">
+        <label for="f-name">Nombre</label>
+        <input class="input" id="f-name" maxlength="40" autocomplete="off">
+        <p class="err" id="e-name" hidden></p>
+      </div>
+      <div class="field">
+        <label for="f-warm">Calentamiento caminando (s)</label>
+        <div class="stepper">
+          <button class="icon-btn" type="button" data-step="warmup" data-dir="-1" aria-label="Restar 15 s">−</button>
+          <input class="input" id="f-warm" inputmode="numeric" aria-describedby="h-warm">
+          <button class="icon-btn" type="button" data-step="warmup" data-dir="1" aria-label="Sumar 15 s">+</button>
+        </div>
+        <p class="hint num" id="h-warm"></p>
+        <p class="err" id="e-warm" hidden></p>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label for="f-jog"><i class="dot" style="--c:var(--jog)"></i>Trote (s)</label>
+          <div class="stepper">
+            <button class="icon-btn" type="button" data-step="jog" data-dir="-1" aria-label="Restar 5 s">−</button>
+            <input class="input" id="f-jog" inputmode="numeric" aria-describedby="h-jog">
+            <button class="icon-btn" type="button" data-step="jog" data-dir="1" aria-label="Sumar 5 s">+</button>
+          </div>
+          <p class="hint num" id="h-jog"></p>
+          <p class="err" id="e-jog" hidden></p>
+        </div>
+        <div class="field">
+          <label for="f-walk"><i class="dot" style="--c:var(--walk)"></i>Caminata (s)</label>
+          <div class="stepper">
+            <button class="icon-btn" type="button" data-step="walk" data-dir="-1" aria-label="Restar 5 s">−</button>
+            <input class="input" id="f-walk" inputmode="numeric" aria-describedby="h-walk">
+            <button class="icon-btn" type="button" data-step="walk" data-dir="1" aria-label="Sumar 5 s">+</button>
+          </div>
+          <p class="hint num" id="h-walk"></p>
+          <p class="err" id="e-walk" hidden></p>
+        </div>
+      </div>
+      <div class="field">
+        <label for="f-blocks">Bloques (trote + caminata)</label>
+        <div class="stepper">
+          <button class="icon-btn" type="button" data-step="blocks" data-dir="-1" aria-label="Restar un bloque">−</button>
+          <input class="input" id="f-blocks" inputmode="numeric">
+          <button class="icon-btn" type="button" data-step="blocks" data-dir="1" aria-label="Sumar un bloque">+</button>
+        </div>
+        <p class="err" id="e-blocks" hidden></p>
+      </div>
+      <div class="field">
+        <span class="flabel" id="l-cool">Enfriamiento caminando</span>
+        <div class="seg" role="radiogroup" aria-labelledby="l-cool">
+          <label><input type="radio" name="cool" id="cool-libre" value="libre" checked>Libre</label>
+          <label><input type="radio" name="cool" id="cool-fixed" value="fijo">Con duración</label>
+        </div>
+        <p class="hint" id="cool-hint">Libre: la app avisa el final y sigue contando hasta que pulses Terminar.</p>
+      </div>
+      <div class="field" id="cool-sec-field" hidden>
+        <label for="f-cool">Duración del enfriamiento (s)</label>
+        <div class="stepper">
+          <button class="icon-btn" type="button" data-step="cool" data-dir="-1" aria-label="Restar 15 s">−</button>
+          <input class="input" id="f-cool" inputmode="numeric" aria-describedby="h-cool">
+          <button class="icon-btn" type="button" data-step="cool" data-dir="1" aria-label="Sumar 15 s">+</button>
+        </div>
+        <p class="hint num" id="h-cool"></p>
+        <p class="err" id="e-cool" hidden></p>
+      </div>
+      <div class="preview card">
+        <div class="r-head"><span class="muted">Vista previa</span><span class="num" id="preview-label"></span></div>
+        <div class="tl" id="preview-bar"></div>
+      </div>
+      <div class="sticky-actions">
+        <a class="btn" href="#rutinas">Cancelar</a>
+        <button class="btn primary" type="submit">Guardar</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="screen scroll has-tabs" data-screen="ajustes" aria-label="Ajustes" hidden>
+    <h1 class="h1" style="margin-top:6px">Ajustes</h1>
+    <p class="muted" style="margin:0;font-size:15px">Tu entrenamiento, a tu manera.</p>
+    <div class="eyebrow section-label">Sonido</div>
+    <div class="set-card card">
+      <span class="set-title" id="l-mode">Con tu música</span>
+      <div class="seg" id="mode-seg" role="radiogroup" aria-labelledby="l-mode" style="margin-top:10px">
+        <label><input type="radio" name="mode" id="mode-ambient" value="ambient">Mezclar</label>
+        <label><input type="radio" name="mode" id="mode-transient" value="transient">Bajar música</label>
+      </div>
+      <p class="set-help" id="mode-unsupported" hidden>No soportado en este navegador</p>
+      <p class="set-help"><b>Mezclar:</b> los pitidos suenan encima de la música sin bajarla.<br><b>Bajar música:</b> la música baja un instante durante cada pitido.</p>
+      <div class="note"><svg aria-hidden="true"><use href="#i-info"/></svg><span>En modo Mezclar, el interruptor de silencio del iPhone también silencia los pitidos.</span></div>
+      <div style="margin-top:16px">
+        <label class="set-title" for="vol">Volumen de los pitidos</label>
+        <div class="vol">
+          <svg aria-hidden="true"><use href="#i-soundlow"/></svg>
+          <input type="range" id="vol" min="0" max="100" value="80" aria-valuemin="0" aria-valuemax="100">
+          <svg aria-hidden="true"><use href="#i-sound"/></svg>
+        </div>
+      </div>
+      <button class="btn block" type="button" id="test-sound" style="margin-top:8px"><svg aria-hidden="true"><use href="#i-sound"/></svg>Probar sonido</button>
+    </div>
+    <div class="eyebrow section-label">Pitidos</div>
+    <div class="set-card card">
+      <div class="cue-row"><span class="wave" aria-hidden="true"><i style="height:6px;width:6px"></i><i style="height:6px;width:6px"></i><i style="height:6px;width:6px"></i></span>3-2-1 antes de cada cambio</div>
+      <div class="cue-row"><span class="wave" aria-hidden="true"><i style="height:7px"></i><i style="height:15px"></i></span><i class="dot" style="--c:var(--jog)"></i>A trotar: dos tonos que suben</div>
+      <div class="cue-row"><span class="wave" aria-hidden="true"><i style="height:15px"></i><i style="height:7px"></i></span><i class="dot" style="--c:var(--walk)"></i>A caminar: dos tonos que bajan</div>
+      <div class="cue-row"><span class="wave" aria-hidden="true"><i style="height:11px"></i><i style="height:11px"></i><i style="height:11px"></i></span><i class="dot" style="--c:var(--cool)"></i>Enfriamiento: tres tonos</div>
+    </div>
+    <div class="eyebrow section-label">Este dispositivo</div>
+    <div class="tiles">
+      <div class="tile-info" id="cap-mix"><svg aria-hidden="true"><use href="#i-mix"/></svg><div><b>Mezcla</b><small></small></div></div>
+      <div class="tile-info" id="cap-wake"><svg aria-hidden="true"><use href="#i-pocket"/></svg><div><b>Pantalla encendida</b><small></small></div></div>
+      <div class="tile-info" id="cap-vibrate" style="grid-column:1/-1"><svg aria-hidden="true"><use href="#i-vibrate"/></svg><div><b>Vibración</b><small></small></div></div>
+    </div>
+    <p class="set-help" style="margin:12px 4px 4px">Con la pantalla apagada el iPhone detiene la app. Usa el bloqueo táctil y guarda el teléfono en el bolsillo.</p>
+  </section>
+
+  <nav class="tabbar" aria-label="Principal">
+    <a href="#inicio" data-tab="inicio"><svg aria-hidden="true"><use href="#i-home"/></svg>Inicio</a>
+    <a href="#rutinas" data-tab="rutinas"><svg aria-hidden="true"><use href="#i-list"/></svg>Rutinas</a>
+    <a href="#ajustes" data-tab="ajustes"><svg aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a>
+  </nav>
+</div>
+
+<dialog id="dlg-end" aria-labelledby="dlg-end-t">
+  <h2 id="dlg-end-t">¿Terminar la sesión?</h2>
+  <p>Llevas <span class="num" id="end-elapsed"></span> de <span class="num" id="end-fixed"></span>. El progreso de esta sesión no se guarda.</p>
+  <div class="dlg-actions">
+    <button class="btn" type="button" data-close>Seguir</button>
+    <button class="btn danger-fill" type="button" id="end-confirm">Terminar</button>
+  </div>
+</dialog>
+<dialog id="dlg-delete" aria-labelledby="dlg-del-t">
+  <h2 id="dlg-del-t">¿Eliminar la rutina?</h2>
+  <p>No se puede deshacer. Las rutinas predefinidas vuelven con «Restaurar predefinidas».</p>
+  <div class="dlg-actions">
+    <button class="btn" type="button" data-close>Cancelar</button>
+    <button class="btn danger-fill" type="button" id="delete-confirm">Eliminar</button>
+  </div>
+</dialog>
+<dialog id="dlg-last" aria-labelledby="dlg-last-t">
+  <h2 id="dlg-last-t">No se puede eliminar la última rutina</h2>
+  <p>Tiene que quedar al menos una. Puedes editarla o duplicarla.</p>
+  <div class="dlg-actions one">
+    <button class="btn" type="button" data-close>Entendido</button>
+  </div>
+</dialog>
+<script type="module" src="./src/app.js"></script>
+</body>
+</html>

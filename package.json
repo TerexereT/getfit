@@ -1,0 +1,9 @@
+{
+  "name": "getfit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/",
+    "icons": "node scripts/make-icons.mjs"
+  }
+}
