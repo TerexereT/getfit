@@ -47,6 +47,19 @@ export function requestWakeLock(options = {}) {
   return acquire()
 }
 
+/** Pide y suelta un wake lock de prueba sin tocar active/onFail de la sesión. */
+export async function probeWakeLock() {
+  const wakeLock = nav()?.wakeLock
+  if (!wakeLock || typeof wakeLock.request !== 'function') return 'unsupported'
+  try {
+    const lock = await wakeLock.request('screen')
+    if (lock && typeof lock.release === 'function') await lock.release()
+    return 'granted'
+  } catch {
+    return 'denied'
+  }
+}
+
 export function releaseWakeLock() {
   active = false
   const current = sentinel

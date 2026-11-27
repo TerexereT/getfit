@@ -3,8 +3,11 @@ import { createStore } from './store.js'
 import { formatClock, routineSummary, routineTotals } from './format.js'
 import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor } from './routine.js'
 import * as session from './session.js'
-import { initAudio, playCue, setVolume, onStateChange, cancelAll, testSound, scheduler } from './audio.js'
-import { requestWakeLock, releaseWakeLock, vibrate, capabilities } from './device.js'
+import { unlockAudio, playCue, setVolume, onStateChange, cancelAll, testSound, getAudioStatus, scheduler } from './audio.js'
+import { requestWakeLock, releaseWakeLock, vibrate, capabilities, probeWakeLock } from './device.js'
+import { applyViewport, measureEnvTopPx } from './viewport.js'
+import { buildReport } from './diag.js'
+import { detectEnv, installGuide, shouldOffer } from './install.js'
 
 const store = createStore(localStorage)
 const TABS = new Set(['inicio', 'rutinas', 'ajustes'])
@@ -37,15 +40,19 @@ let announcedKey = null
 let controlsKey = ''
 let rafId = 0
 let intervalId = 0
+let audioWatchId = 0
 let ending = false
 let audioReady = false
-let heardRunning = false
 let resumeBanner = null
 let reactivateBanner = null
 let wakeBanner = null
 let updateWorker = null
 let updateBanner = null
 let updateArmed = false
+let installGate = false
+let deferredInstall = null
+const modalReturn = new WeakMap()
+const modalProbes = new Map()
 
 function el(id) {
   return document.getElementById(id)
@@ -82,19 +89,145 @@ function parseHash() {
   const head = slash === -1 ? raw : raw.slice(0, slash)
   const id = slash === -1 ? '' : raw.slice(slash + 1)
   if (head === 'editor') return { view: 'editor', id: id || 'nueva' }
+  if (head === 'instalar') return { view: 'instalar', id: '' }
   if (TABS.has(head)) return { view: head, id: '' }
   return { view: 'inicio', id: '' }
 }
 
-function closeDialogs() {
-  document.querySelectorAll('dialog').forEach((dialog) => {
-    if (dialog.open) dialog.close()
+function readInstallSkip() {
+  try {
+    return sessionStorage.getItem(STORAGE_KEYS.installSkip) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeInstallSkip() {
+  try {
+    sessionStorage.setItem(STORAGE_KEYS.installSkip, '1')
+  } catch { /* skip solo por pestaña */ }
+}
+
+function clearInstallSkip() {
+  try {
+    sessionStorage.removeItem(STORAGE_KEYS.installSkip)
+  } catch { /* nada que borrar */ }
+}
+
+function currentEnv() {
+  const standalone = navigator.standalone === true
+    || window.matchMedia('(display-mode: standalone)').matches
+  return detectEnv({
+    ua: navigator.userAgent,
+    platform: navigator.platform,
+    maxTouchPoints: navigator.maxTouchPoints || 0,
+    standalone,
+    displayModeStandalone: window.matchMedia('(display-mode: standalone)').matches,
   })
 }
 
+function refreshInstallGate() {
+  installGate = shouldOffer(currentEnv(), readInstallSkip())
+}
+
+function restoreFocus(node) {
+  if (!node || node === document.body || node === document.documentElement) return
+  if (!node.isConnected || typeof node.focus !== 'function') return
+  node.focus()
+}
+
+function closeModal(modal) {
+  if (!modal || modal.hidden) return
+  const back = modalReturn.get(modal) || null
+  modal.hidden = true
+  modalReturn.delete(modal)
+  restoreFocus(back)
+}
+
+function closeDialogs() {
+  const open = [...document.querySelectorAll('.modal')].filter((modal) => !modal.hidden)
+  const back = open.reduce((found, modal) => modalReturn.get(modal) || found, null)
+  for (const modal of open) {
+    modal.hidden = true
+    modalReturn.delete(modal)
+  }
+  restoreFocus(back)
+}
+
 function openDialog(id) {
-  const dialog = el(id)
-  if (dialog && !dialog.open) dialog.showModal()
+  const modal = el(id)
+  if (!modal || !modal.hidden) return
+  let back = document.activeElement
+  const owner = back?.closest?.('.modal')
+  if (owner) back = modalReturn.get(owner) || null
+  for (const node of document.querySelectorAll('.modal')) {
+    if (node.hidden) continue
+    node.hidden = true
+    modalReturn.delete(node)
+  }
+  modal.hidden = false
+  if (
+    back
+    && back.isConnected
+    && back !== document.body
+    && back !== document.documentElement
+    && !modal.contains(back)
+  ) modalReturn.set(modal, back)
+  modal.querySelector('button')?.focus()
+  probeModal(id)
+}
+
+function probeModal(id) {
+  const node = el(id)
+  if (!node) return
+  const card = node.querySelector('.modal-card')
+  const target = card || node
+  const rect = target.getBoundingClientRect()
+  const hit = typeof document.elementFromPoint === 'function'
+    ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    : null
+  const visible = !!hit && (hit === target || target.contains(hit))
+  modalProbes.set(id, {
+    id,
+    rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+    visible,
+  })
+}
+
+function readDisplayMode() {
+  const modes = ['fullscreen', 'standalone', 'minimal-ui', 'browser', 'window-controls-overlay']
+  for (const mode of modes) {
+    if (window.matchMedia(`(display-mode: ${mode})`).matches) return mode
+  }
+  return null
+}
+
+function collectSnapshot() {
+  const viewport = window.visualViewport
+  const screen = window.screen
+  const satFix = document.documentElement.style.getPropertyValue('--sat-fix').trim()
+  return {
+    ua: navigator.userAgent,
+    standalone: navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches,
+    displayMode: readDisplayMode(),
+    innerWidth: window.innerWidth,
+    innerHeight: window.innerHeight,
+    screen: screen ? { width: screen.width, height: screen.height } : null,
+    devicePixelRatio: window.devicePixelRatio,
+    visualViewport: viewport ? {
+      width: viewport.width,
+      height: viewport.height,
+      offsetLeft: viewport.offsetLeft,
+      offsetTop: viewport.offsetTop,
+      scale: viewport.scale,
+    } : null,
+    envTopPx: measureEnvTopPx(document),
+    satFix: satFix || null,
+    audio: getAudioStatus(),
+    capabilities: capabilities(),
+    engine: store.getSettings().engine,
+    modalProbe: [...modalProbes.values()],
+  }
 }
 
 function showView(name) {
@@ -116,7 +249,17 @@ function route() {
     showView('curso')
     return
   }
+  if (installGate) {
+    showView('instalar')
+    renderInstall()
+    return
+  }
   const { view, id } = parseHash()
+  if (view === 'instalar') {
+    showView('instalar')
+    renderInstall()
+    return
+  }
   if (view === 'editor') {
     showView('editor')
     renderEditor(id)
@@ -126,6 +269,34 @@ function route() {
   if (view === 'inicio') renderHome()
   else if (view === 'rutinas') renderRoutines()
   else renderSettings()
+}
+
+function renderInstall() {
+  const env = currentEnv()
+  const guide = installGuide(env)
+  setText(el('install-brand'), APP_NAME)
+  setText(el('install-title'), guide.title)
+  const list = el('install-steps')
+  if (list) {
+    list.replaceChildren()
+    guide.steps.forEach((step, index) => {
+      const li = document.createElement('li')
+      const n = document.createElement('span')
+      n.className = 'n'
+      n.textContent = String(index + 1)
+      const body = document.createElement('div')
+      const title = document.createElement('b')
+      title.textContent = step
+      body.append(title)
+      li.append(n, body)
+      list.append(li)
+    })
+  }
+  const showNative = guide.nativePrompt && !!deferredInstall
+  const nativeBtn = el('install-native')
+  const nativeHint = el('install-native-hint')
+  if (nativeBtn) nativeBtn.hidden = !showNative
+  if (nativeHint) nativeHint.hidden = !guide.nativePrompt
 }
 
 function readSessionRaw() {
@@ -363,8 +534,7 @@ function askDelete(id) {
 function confirmDelete() {
   const id = pendingDeleteId
   pendingDeleteId = null
-  const dialog = el('dlg-delete')
-  if (dialog.open) dialog.close()
+  closeModal(el('dlg-delete'))
   if (!id) return
   const result = store.remove(id)
   if (!result.ok) {
@@ -500,6 +670,7 @@ function renderCap(id, ok, yes, no) {
 function renderSettings() {
   const settings = store.getSettings()
   const caps = capabilities()
+  const env = currentEnv()
   const unsupported = !caps.audioSession
   const ambient = el('mode-ambient')
   const transient = el('mode-transient')
@@ -509,11 +680,96 @@ function renderSettings() {
   transient.checked = settings.audioMode === 'transient'
   el('mode-seg').setAttribute('aria-disabled', unsupported ? 'true' : 'false')
   el('mode-unsupported').hidden = !unsupported
+  const engineWeb = el('engine-webaudio')
+  const engineMedia = el('engine-media')
+  if (engineWeb && engineMedia) {
+    engineWeb.checked = settings.engine !== 'media'
+    engineMedia.checked = settings.engine === 'media'
+  }
   el('vol').value = String(Math.round(settings.volume * 100))
   setVolume(settings.volume)
   renderCap('cap-mix', caps.audioSession, 'Disponible', 'No disponible')
   renderCap('cap-wake', caps.wakeLock, 'Disponible', 'No disponible')
   renderCap('cap-vibrate', caps.vibrate, 'Disponible', 'No disponible en este dispositivo')
+  const showInstall = !env.standalone
+  for (const id of ['install-settings-label', 'install-settings', 'install-settings-help']) {
+    const node = el(id)
+    if (node) node.hidden = !showInstall
+  }
+  const diag = el('diag')
+  if (diag) diag.textContent = buildReport(collectSnapshot())
+}
+
+function setGrantRow(id, ok, detail) {
+  const row = el(id)
+  if (!row) return
+  row.classList.toggle('ok', ok)
+  row.classList.toggle('bad', !ok)
+  const small = row.querySelector('small')
+  if (small) small.textContent = detail
+}
+
+function wakeLabel(result) {
+  if (result === 'granted') return 'Concedida'
+  if (result === 'denied') return 'Denegada'
+  return 'No disponible'
+}
+
+async function runGrant() {
+  const settings = store.getSettings()
+  setVolume(settings.volume)
+  let soundOk = false
+  let soundDetail = 'sin audio'
+  try {
+    await unlockAudio({ mode: settings.audioMode, engine: settings.engine })
+    const status = await testSound({ mode: settings.audioMode, engine: settings.engine })
+    soundOk = Boolean(status?.ok)
+    soundDetail = soundOk ? 'Activo' : (status?.error || status?.lastError || 'sin audio')
+  } catch (err) {
+    soundDetail = err?.name || 'sin audio'
+  }
+  const wake = await probeWakeLock()
+  setGrantRow('grant-sound', soundOk, soundDetail)
+  setGrantRow('grant-wake', wake === 'granted', wakeLabel(wake))
+}
+
+function skipInstall() {
+  writeInstallSkip()
+  installGate = false
+  if (location.hash.replace(/^#/, '') === 'instalar') {
+    location.hash = 'inicio'
+    return
+  }
+  route()
+}
+
+function reopenInstall() {
+  clearInstallSkip()
+  installGate = true
+  location.hash = 'instalar'
+  route()
+}
+
+async function promptNativeInstall() {
+  if (!deferredInstall) return
+  const event = deferredInstall
+  deferredInstall = null
+  try {
+    await event.prompt()
+  } catch { /* el usuario puede cancelar */ }
+  renderInstall()
+}
+
+async function copyDiag() {
+  const text = el('diag')?.textContent || buildReport(collectSnapshot())
+  const status = el('diag-copy-status')
+  try {
+    await navigator.clipboard.writeText(text)
+    if (status) status.textContent = 'Informe copiado'
+  } catch {
+    if (status) status.textContent = 'Selecciona el texto del informe y cópialo'
+    el('diag')?.focus()
+  }
 }
 
 function currentRoutine() {
@@ -777,9 +1033,37 @@ function resetRunChrome() {
 }
 
 function armAudio(mode) {
-  setVolume(store.getSettings().volume)
-  initAudio({ mode })
+  const settings = store.getSettings()
+  setVolume(settings.volume)
   audioReady = true
+  return unlockAudio({ mode, engine: settings.engine })
+}
+
+function clearAudioWatch() {
+  if (audioWatchId) clearTimeout(audioWatchId)
+  audioWatchId = 0
+}
+
+function watchAudioAfterStart() {
+  clearAudioWatch()
+  audioWatchId = setTimeout(() => {
+    audioWatchId = 0
+    if (!sessionState || sessionState.pausedAt != null) return
+    const status = getAudioStatus()
+    const stalled = status.engine === 'media'
+      ? Boolean(status.lastError)
+      : status.ctxState !== 'running'
+    if (!stalled) return
+    showReactivateBanner(status.lastError || `contexto ${status.ctxState ?? 'suspended'}`)
+  }, 800)
+}
+
+function formatTestResult(status) {
+  if (!status?.ok) return status?.error || status?.lastError || 'sin audio'
+  if (status.engine === 'media') {
+    return `Motor: Alternativo · audioSession: ${status.sessionType}`
+  }
+  return `Contexto: ${status.ctxState} · audioSession: ${status.sessionType} · Motor: Estándar`
 }
 
 function askWake() {
@@ -820,12 +1104,10 @@ function showResumeBanner() {
     'Toca para reanudar el sonido',
     'La sesión sigue; el sonido espera un toque.',
     () => {
-      armAudio(store.getSettings().audioMode)
-      const routine = currentRoutine()
-      if (routine) scheduler.setCues(cuesFor(buildTimeline(routine)))
-      if (sessionState && sessionState.pausedAt == null) {
-        scheduler.tick(session.elapsed(sessionState, Date.now()))
-      }
+      const ready = armAudio(store.getSettings().audioMode)
+      Promise.resolve(ready).then(() => {
+        if (sessionState && sessionState.pausedAt == null) scheduleNow()
+      })
       askWake()
       removeNode(resumeBanner)
       resumeBanner = null
@@ -834,13 +1116,16 @@ function showResumeBanner() {
   el('banners').append(resumeBanner)
 }
 
-function showReactivateBanner() {
+function showReactivateBanner(reason) {
   if (reactivateBanner || resumeBanner || !sessionState) return
   reactivateBanner = bannerButton(
     'Toca para reactivar el sonido',
-    'El iPhone pausó los pitidos al salir de la app',
+    reason || 'El iPhone pausó los pitidos al salir de la app',
     () => {
-      armAudio(store.getSettings().audioMode)
+      const ready = armAudio(store.getSettings().audioMode)
+      Promise.resolve(ready).then(() => {
+        if (sessionState && sessionState.pausedAt == null) scheduleNow()
+      })
       removeNode(reactivateBanner)
       reactivateBanner = null
     },
@@ -879,10 +1164,13 @@ function startSession() {
   resetRunChrome()
   setLocked(false)
   clearBanners()
-  armAudio(settings.audioMode)
+  const ready = armAudio(settings.audioMode)
   askWake()
-  scheduler.setCues(cuesFor(buildTimeline(routine)))
-  scheduler.tick(session.elapsed(sessionState, Date.now()))
+  Promise.resolve(ready).then(() => {
+    if (!sessionState || sessionState.pausedAt != null) return
+    scheduleNow()
+  })
+  watchAudioAfterStart()
   startLoops()
   showView('curso')
   tickUI()
@@ -901,8 +1189,11 @@ function resumeSession() {
   if (!sessionState || sessionState.pausedAt == null) return
   sessionState = session.resume(sessionState, Date.now())
   writeSession(sessionState)
-  armAudio(store.getSettings().audioMode)
-  scheduleNow()
+  const ready = armAudio(store.getSettings().audioMode)
+  Promise.resolve(ready).then(() => {
+    if (!sessionState || sessionState.pausedAt != null) return
+    scheduleNow()
+  })
   removeNode(resumeBanner)
   resumeBanner = null
   tickUI()
@@ -925,6 +1216,7 @@ function finishSession() {
   if (ending) return
   ending = true
   sessionState = null
+  clearAudioWatch()
   cancelAll()
   Promise.resolve(releaseWakeLock()).catch(() => {})
   clearStoredSession()
@@ -951,7 +1243,10 @@ function setLocked(on) {
     if (on) child.setAttribute('inert', '')
     else child.removeAttribute('inert')
   }
-  if (on) el('lock-btn').focus()
+  if (on) {
+    el('lock-btn').focus()
+    probeModal('lock')
+  }
 }
 
 function unlock() {
@@ -1083,9 +1378,17 @@ function registerServiceWorker() {
 }
 
 function boot() {
+  applyViewport()
+  window.__getfit = { report: () => buildReport(collectSnapshot()) }
   setText(el('brand-name'), APP_NAME)
   document.title = APP_NAME
   setVolume(store.getSettings().volume)
+  refreshInstallGate()
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault()
+    deferredInstall = event
+    if (document.querySelector('[data-screen="instalar"]:not([hidden])')) renderInstall()
+  })
   el('start').addEventListener('click', startSession)
   el('end-confirm').addEventListener('click', finishSession)
   el('delete-confirm').addEventListener('click', confirmDelete)
@@ -1125,34 +1428,74 @@ function boot() {
       store.saveSettings({ audioMode: input.value })
     })
   }
+  for (const input of document.querySelectorAll('input[name="engine"]')) {
+    input.addEventListener('change', () => {
+      if (!input.checked) return
+      store.saveSettings({ engine: input.value })
+    })
+  }
   el('vol').addEventListener('input', () => {
     const volume = Number(el('vol').value) / 100
     store.saveSettings({ volume })
     setVolume(volume)
   })
-  el('test-sound').addEventListener('click', () => {
-    armAudio(store.getSettings().audioMode)
-    testSound()
+  el('test-sound').addEventListener('click', async () => {
+    const settings = store.getSettings()
+    setVolume(settings.volume)
+    const node = el('test-result')
+    try {
+      const status = await testSound({ mode: settings.audioMode, engine: settings.engine })
+      if (node) node.textContent = formatTestResult(status)
+    } catch (err) {
+      if (node) node.textContent = err?.name || 'sin audio'
+    }
+  })
+  el('grant')?.addEventListener('click', () => {
+    runGrant()
+  })
+  el('install-skip')?.addEventListener('click', skipInstall)
+  el('install-native')?.addEventListener('click', () => {
+    promptNativeInstall()
+  })
+  el('reopen-install')?.addEventListener('click', reopenInstall)
+  el('copy-diag')?.addEventListener('click', () => {
+    copyDiag()
   })
   document.querySelectorAll('[data-close]').forEach((button) => {
     button.addEventListener('click', () => {
-      const dialog = button.closest('dialog')
-      if (dialog?.open) dialog.close()
+      closeModal(button.closest('.modal'))
     })
+  })
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return
+    const open = document.querySelector('.modal:not([hidden])')
+    if (!open) return
+    event.preventDefault()
+    closeModal(open)
   })
   wireHold(el('lock-btn'), unlock)
   el('lock').addEventListener('touchmove', (event) => event.preventDefault(), { passive: false })
   onStateChange((state) => {
     if (state === 'running') {
-      heardRunning = true
       removeNode(reactivateBanner)
       reactivateBanner = null
       return
     }
-    if ((state === 'interrupted' || state === 'suspended') && heardRunning && sessionState) {
-      showReactivateBanner()
+    if ((state === 'interrupted' || state === 'suspended') && sessionState) {
+      showReactivateBanner(getAudioStatus().lastError || `contexto ${state}`)
     }
   })
+  document.addEventListener('pointerdown', () => {
+    if (!sessionState) return
+    const status = getAudioStatus()
+    // Motor Alternativo: no re-desbloquear si ya está armado; unlockAudio pisa el único <audio>.
+    if (status.engine === 'media') {
+      if (!status.lastError) return
+    } else if (status.ctxState === 'running') {
+      return
+    }
+    armAudio(store.getSettings().audioMode)
+  }, true)
   document.addEventListener('visibilitychange', onVisible)
   registerServiceWorker()
   window.addEventListener('hashchange', () => {

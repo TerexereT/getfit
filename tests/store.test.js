@@ -168,7 +168,12 @@ test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
   })
   const store = createStore(storage)
   const settings = store.getSettings()
-  assert.deepEqual(settings, { audioMode: 'ambient', volume: 1, selectedRoutineId: 's1' })
+  assert.deepEqual(settings, {
+    audioMode: 'ambient',
+    volume: 1,
+    selectedRoutineId: 's1',
+    engine: 'webaudio',
+  })
 
   const transient = store.saveSettings({ audioMode: 'transient', volume: -0.2 })
   assert.equal(transient.audioMode, 'transient')
@@ -189,4 +194,45 @@ test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
   assert.equal(clean.audioMode, 'ambient')
   assert.equal(clean.volume, 0.8)
   assert.equal(clean.selectedRoutineId, 's1')
+  assert.equal(clean.engine, 'webaudio')
+})
+
+test('E18 saveSettings persiste el motor media', () => {
+  const storage = memory()
+  const store = createStore(storage)
+  const saved = store.saveSettings({ engine: 'media' })
+  assert.equal(saved.engine, 'media')
+  const persisted = JSON.parse(storage.getItem(STORAGE_KEYS.settings))
+  assert.equal(persisted.engine, 'media')
+  assert.equal(store.getSettings().engine, 'media')
+  const kept = store.saveSettings({ volume: 0.5 })
+  assert.equal(kept.engine, 'media')
+  assert.equal(kept.volume, 0.5)
+})
+
+test('B8 ajustes antiguos sin engine o con engine inválido quedan en webaudio', () => {
+  const storage = memory({
+    [STORAGE_KEYS.settings]: JSON.stringify({
+      audioMode: 'transient',
+      volume: 0.4,
+      selectedRoutineId: 's2',
+    }),
+  })
+  const store = createStore(storage)
+  const settings = store.getSettings()
+  assert.equal(settings.engine, 'webaudio')
+  assert.equal(settings.audioMode, 'transient')
+  assert.equal(settings.volume, 0.4)
+  assert.equal(settings.selectedRoutineId, 's2')
+  const persisted = JSON.parse(storage.getItem(STORAGE_KEYS.settings))
+  assert.equal(persisted.audioMode, 'transient')
+  assert.equal(persisted.volume, 0.4)
+  assert.equal(persisted.selectedRoutineId, 's2')
+  assert.equal(persisted.engine, 'webaudio')
+
+  const invalid = store.saveSettings({ engine: 'x' })
+  assert.equal(invalid.engine, 'webaudio')
+  assert.equal(invalid.audioMode, 'transient')
+  assert.equal(invalid.volume, 0.4)
+  assert.equal(invalid.selectedRoutineId, 's2')
 })

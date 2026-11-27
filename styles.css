@@ -18,7 +18,7 @@
   --ok: #a8f052;
   --radius: 22px;
   --tap: 56px;
-  --sat: env(safe-area-inset-top, 0px);
+  --sat: max(env(safe-area-inset-top, 0px), var(--sat-fix, 0px));
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
@@ -43,7 +43,7 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
 .accent-line { display: block; width: 28px; height: 3px; border-radius: 2px; background: var(--accent); }
 .tagline { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--faint); font-weight: 500; }
 
-.app { position: relative; width: 100%; height: 100dvh; overflow: hidden; background: var(--bg); }
+.app { position: fixed; inset: 0; height: auto; overflow: hidden; background: var(--bg); }
 
 .screen {
   display: flex; position: absolute; inset: 0; flex-direction: column; min-width: 0;
@@ -287,9 +287,57 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 .cue-row .wave { display: inline-flex; align-items: flex-end; gap: 4px; min-width: 56px; height: 16px; }
 .cue-row .wave i { display: block; width: 10px; border-radius: 2px; background: var(--muted); }
 
-dialog { width: min(360px, calc(100vw - 40px)); padding: 24px; border-radius: 24px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--fg); box-shadow: 0 30px 80px rgba(0,0,0,.6); }
-dialog::backdrop { background: rgba(0,0,0,.65); }
-dialog h2 { margin: 0 0 8px; font-size: 22px; overflow-wrap: anywhere; }
-dialog p { margin: 0 0 22px; color: var(--muted); font-size: 16px; line-height: 1.45; }
+.install .h1.big { font-size: 30px; line-height: 1.12; margin: 28px 0 10px; }
+.install .lead { margin: 0 0 22px; color: var(--muted); font-size: 16px; line-height: 1.45; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.steps li { display: flex; gap: 14px; padding: 14px 16px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); }
+.steps .n { width: 30px; height: 30px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 700; font-size: 14px; background: var(--accent); color: var(--on-accent); }
+.steps b { display: block; font-size: 17px; line-height: 1.25; }
+.center { text-align: center; }
+.install-foot { margin-top: auto; padding-top: 24px; display: grid; place-items: center; }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.skip {
+  min-height: 44px; padding: 0 18px; border: 0; background: none; color: var(--muted);
+  font-size: 14px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+  text-decoration-color: var(--faint);
+}
+.set-card.nopad { padding: 4px; }
+.row-link {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px;
+  padding: 8px 12px; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit;
+}
+.row-link b { display: block; font-size: 16px; }
+.row-link small { color: var(--muted); font-size: 13px; }
+.row-link .lead-i { width: 24px; height: 24px; color: var(--accent); flex: none; }
+.row-link .chev { width: 20px; height: 20px; color: var(--faint); margin-left: auto; flex: none; }
+.row-link div { min-width: 0; }
+.status { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+.status li { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.status b { display: block; font-size: 15px; }
+.status small { color: var(--muted); font-size: 13px; }
+.status .dot {
+  --c: var(--faint); width: 10px; height: 10px; border-radius: 50%; flex: none;
+  background: var(--c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 22%, transparent);
+}
+.status li.ok .dot { --c: var(--ok); }
+.status li.bad .dot { --c: var(--warn); }
+.diag {
+  margin: 0; padding: 12px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line);
+  color: #cfe3c0; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap;
+  overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; max-height: 280px; overflow: auto;
+}
+
+.modal {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;
+  padding: calc(var(--sat) + 20px) 20px calc(var(--sab) + 20px);
+  background: rgba(0,0,0,.65);
+}
+.modal-card {
+  width: min(360px, calc(100vw - 40px)); padding: 24px; border-radius: 24px;
+  border: 1px solid var(--line-2); background: var(--surface-2); color: var(--fg);
+  box-shadow: 0 30px 80px rgba(0,0,0,.6);
+}
+.modal-card h2 { margin: 0 0 8px; font-size: 22px; overflow-wrap: anywhere; }
+.modal-card p { margin: 0 0 22px; color: var(--muted); font-size: 16px; line-height: 1.45; }
 .dlg-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .dlg-actions.one { grid-template-columns: 1fr; }

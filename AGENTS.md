@@ -51,3 +51,16 @@ Rutas relativas `./` porque Pages sirve en `/getfit/`.
 ## Offline y versiones
 
 Al cambiar cualquier archivo del app shell, sube `CACHE` en `sw.js` (`getfit-v<N+1>`) y añade los archivos nuevos a `APP_SHELL`. Los iconos se regeneran con `npm run icons`.
+
+## Audio en iOS
+
+Dos motores en Ajustes › Sonido:
+
+- **Estándar** (`webaudio`): `AudioContext` + `audioSession` (`ambient` = Mezclar, `transient` = Bajar música). En iOS, `transient` puede dejar el audio sin sonido; preferir Mezclar si falla.
+- **Alternativo** (`media`): `<audio>` con WAV generados en código (`src/wav.js`). Útil si el contexto Web Audio no arranca.
+
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). El informe de Diagnóstico (Ajustes) incluye `ctxState`, `engine`, `sessionType` y `lastError`.
+
+## Instalación
+
+En iOS/Android sin instalar, la pantalla `instalar` ofrece la guía. «Entrar de todos modos» guarda `sessionStorage['getfit.install.skip.v1']='1'` solo para esa pestaña. Ajustes › «Instalar en pantalla de inicio» limpia el skip y reabre la guía. Con `standalone` o sesión restaurada no se ofrece.

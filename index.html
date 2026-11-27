@@ -40,10 +40,30 @@
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></symbol>
     <symbol id="i-vibrate" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M4 8v8M20 8v8M1.5 10.5v3M22.5 10.5v3"/></symbol>
     <symbol id="i-mix" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-toggle" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10" rx="5"/><circle cx="16.5" cy="12" r="2.6" fill="currentColor"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
   </defs>
 </svg>
 
 <div class="app" id="app" data-tabs="0">
+  <section class="screen scroll install" data-screen="instalar" aria-label="Instalar" hidden>
+    <div class="brand">
+      <svg aria-hidden="true"><use href="#i-runner"/></svg>
+      <div><b id="install-brand"></b><small>Trote y caminata por intervalos</small></div>
+    </div>
+    <h1 class="h1 big" id="install-title">Instálala para usarla como app</h1>
+    <p class="lead">Así abre a pantalla completa, funciona sin conexión y los pitidos se comportan mejor.</p>
+    <ol class="steps" id="install-steps"></ol>
+    <button class="btn primary xl block" type="button" id="install-native" hidden><svg aria-hidden="true"><use href="#i-down"/></svg>Instalar</button>
+    <p class="set-help center" id="install-native-hint" hidden>¿No ves el botón? Menú ⋮ › <b>Instalar app</b>.</p>
+    <div class="install-foot">
+      <button class="btn ghost skip" type="button" id="install-skip">Entrar de todos modos</button>
+    </div>
+  </section>
+
   <section class="screen scroll has-tabs" data-screen="inicio" aria-label="Inicio" hidden>
     <div class="brand">
       <svg aria-hidden="true"><use href="#i-runner"/></svg>
@@ -215,7 +235,15 @@
       </div>
       <p class="set-help" id="mode-unsupported" hidden>No soportado en este navegador</p>
       <p class="set-help"><b>Mezclar:</b> los pitidos suenan encima de la música sin bajarla.<br><b>Bajar música:</b> la música baja un instante durante cada pitido.</p>
-      <div class="note"><svg aria-hidden="true"><use href="#i-info"/></svg><span>En modo Mezclar, el interruptor de silencio del iPhone también silencia los pitidos.</span></div>
+      <div class="note"><svg aria-hidden="true"><use href="#i-info"/></svg><span>En modo Mezclar, el interruptor de silencio del iPhone también silencia los pitidos. En algunos iPhone «Bajar música» puede no sonar; si pasa, vuelve a Mezclar.</span></div>
+      <div style="margin-top:18px">
+        <span class="set-title" id="l-engine">Motor de sonido</span>
+        <div class="seg" id="engine-seg" role="radiogroup" aria-labelledby="l-engine" style="margin-top:10px">
+          <label><input type="radio" name="engine" id="engine-webaudio" value="webaudio">Estándar</label>
+          <label><input type="radio" name="engine" id="engine-media" value="media">Alternativo</label>
+        </div>
+        <p class="set-help">Si no oyes nada, prueba <b>Alternativo</b>.</p>
+      </div>
       <div style="margin-top:16px">
         <label class="set-title" for="vol">Volumen de los pitidos</label>
         <div class="vol">
@@ -225,7 +253,29 @@
         </div>
       </div>
       <button class="btn block" type="button" id="test-sound" style="margin-top:8px"><svg aria-hidden="true"><use href="#i-sound"/></svg>Probar sonido</button>
+      <p id="test-result" class="hint" aria-live="polite"></p>
     </div>
+
+    <div class="eyebrow section-label">Permisos</div>
+    <div class="set-card card">
+      <button class="btn primary block" type="button" id="grant"><svg aria-hidden="true"><use href="#i-bolt"/></svg>Activar sonido y pantalla</button>
+      <ul class="status" id="grant-status" aria-live="polite">
+        <li id="grant-sound"><span class="dot"></span><div><b>Sonido</b><small>—</small></div></li>
+        <li id="grant-wake"><span class="dot"></span><div><b>Pantalla encendida</b><small>—</small></div></li>
+      </ul>
+      <p class="set-help">iOS no pide permisos para esto; este toque los activa.</p>
+    </div>
+
+    <div class="eyebrow section-label" id="install-settings-label">Instalación</div>
+    <div class="set-card card nopad" id="install-settings">
+      <button class="row-link" type="button" id="reopen-install">
+        <svg class="lead-i" aria-hidden="true"><use href="#i-down"/></svg>
+        <div><b>Instalar en pantalla de inicio</b><small>Ver los pasos para esta app</small></div>
+        <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+      </button>
+    </div>
+    <p class="set-help" id="install-settings-help" style="margin:8px 4px 0">Solo se muestra si abriste getFit en el navegador.</p>
+
     <div class="eyebrow section-label">Pitidos</div>
     <div class="set-card card">
       <div class="cue-row"><span class="wave" aria-hidden="true"><i style="height:6px;width:6px"></i><i style="height:6px;width:6px"></i><i style="height:6px;width:6px"></i></span>3-2-1 antes de cada cambio</div>
@@ -240,6 +290,14 @@
       <div class="tile-info" id="cap-vibrate" style="grid-column:1/-1"><svg aria-hidden="true"><use href="#i-vibrate"/></svg><div><b>Vibración</b><small></small></div></div>
     </div>
     <p class="set-help" style="margin:12px 4px 4px">Con la pantalla apagada el iPhone detiene la app. Usa el bloqueo táctil y guarda el teléfono en el bolsillo.</p>
+
+    <div class="eyebrow section-label">Diagnóstico</div>
+    <div class="set-card card">
+      <p class="set-help" style="margin:0 2px 10px">Si algo no funciona, copia este informe y pégalo en el chat.</p>
+      <pre class="diag" id="diag" tabindex="0"></pre>
+      <button class="btn block" type="button" id="copy-diag" style="margin-top:12px"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copiar informe</button>
+      <p id="diag-copy-status" class="hint" aria-live="polite"></p>
+    </div>
   </section>
 
   <nav class="tabbar" aria-label="Principal">
@@ -249,29 +307,35 @@
   </nav>
 </div>
 
-<dialog id="dlg-end" aria-labelledby="dlg-end-t">
-  <h2 id="dlg-end-t">¿Terminar la sesión?</h2>
-  <p>Llevas <span class="num" id="end-elapsed"></span> de <span class="num" id="end-fixed"></span>. El progreso de esta sesión no se guarda.</p>
-  <div class="dlg-actions">
-    <button class="btn" type="button" data-close>Seguir</button>
-    <button class="btn danger-fill" type="button" id="end-confirm">Terminar</button>
+<div class="modal" id="dlg-end" role="dialog" aria-modal="true" aria-labelledby="dlg-end-t" hidden>
+  <div class="modal-card">
+    <h2 id="dlg-end-t">¿Terminar la sesión?</h2>
+    <p>Llevas <span class="num" id="end-elapsed"></span> de <span class="num" id="end-fixed"></span>. El progreso de esta sesión no se guarda.</p>
+    <div class="dlg-actions">
+      <button class="btn" type="button" data-close>Seguir</button>
+      <button class="btn danger-fill" type="button" id="end-confirm">Terminar</button>
+    </div>
   </div>
-</dialog>
-<dialog id="dlg-delete" aria-labelledby="dlg-del-t">
-  <h2 id="dlg-del-t">¿Eliminar la rutina?</h2>
-  <p>No se puede deshacer. Las rutinas predefinidas vuelven con «Restaurar predefinidas».</p>
-  <div class="dlg-actions">
-    <button class="btn" type="button" data-close>Cancelar</button>
-    <button class="btn danger-fill" type="button" id="delete-confirm">Eliminar</button>
+</div>
+<div class="modal" id="dlg-delete" role="dialog" aria-modal="true" aria-labelledby="dlg-del-t" hidden>
+  <div class="modal-card">
+    <h2 id="dlg-del-t">¿Eliminar la rutina?</h2>
+    <p>No se puede deshacer. Las rutinas predefinidas vuelven con «Restaurar predefinidas».</p>
+    <div class="dlg-actions">
+      <button class="btn" type="button" data-close>Cancelar</button>
+      <button class="btn danger-fill" type="button" id="delete-confirm">Eliminar</button>
+    </div>
   </div>
-</dialog>
-<dialog id="dlg-last" aria-labelledby="dlg-last-t">
-  <h2 id="dlg-last-t">No se puede eliminar la última rutina</h2>
-  <p>Tiene que quedar al menos una. Puedes editarla o duplicarla.</p>
-  <div class="dlg-actions one">
-    <button class="btn" type="button" data-close>Entendido</button>
+</div>
+<div class="modal" id="dlg-last" role="dialog" aria-modal="true" aria-labelledby="dlg-last-t" hidden>
+  <div class="modal-card">
+    <h2 id="dlg-last-t">No se puede eliminar la última rutina</h2>
+    <p>Tiene que quedar al menos una. Puedes editarla o duplicarla.</p>
+    <div class="dlg-actions one">
+      <button class="btn" type="button" data-close>Entendido</button>
+    </div>
   </div>
-</dialog>
+</div>
 <script type="module" src="./src/app.js"></script>
 </body>
 </html>

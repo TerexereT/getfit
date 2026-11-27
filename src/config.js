@@ -5,4 +5,5 @@ export const STORAGE_KEYS = {
   session: 'getfit.session.v1',
   routines: 'getfit.routines.v1',
   settings: 'getfit.settings.v1',
+  installSkip: 'getfit.install.skip.v1',
 }

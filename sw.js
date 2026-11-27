@@ -1,4 +1,4 @@
-const CACHE = 'getfit-v1'
+const CACHE = 'getfit-v2'
 
 const APP_SHELL = [
   './',
@@ -8,12 +8,17 @@ const APP_SHELL = [
   './src/app.js',
   './src/audio.js',
   './src/config.js',
+  './src/cues.js',
   './src/device.js',
+  './src/diag.js',
   './src/format.js',
+  './src/install.js',
   './src/routine.js',
   './src/schedule.js',
   './src/session.js',
   './src/store.js',
+  './src/viewport.js',
+  './src/wav.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',

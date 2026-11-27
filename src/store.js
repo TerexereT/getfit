@@ -84,7 +84,8 @@ function sanitizeSettings(raw, routines) {
   volume = Math.min(1, Math.max(0, volume))
   const ids = routines.map((routine) => routine.id)
   const selectedRoutineId = ids.includes(source.selectedRoutineId) ? source.selectedRoutineId : ids[0]
-  return { audioMode, volume, selectedRoutineId }
+  const engine = source.engine === 'media' ? 'media' : 'webaudio'
+  return { audioMode, volume, selectedRoutineId, engine }
 }
 
 /**
