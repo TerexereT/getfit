@@ -257,7 +257,7 @@ async function playTestDemo() {
   setVolume(settings.volume)
   await unlockAudio({ mode: settings.audioMode, engine: settings.engine })
   if (gen !== testGen) return
-  for (const [type, delay] of [['count', 0], ['count', 1000], ['start', 2000]]) {
+  for (const [type, delay] of [['count', 0], ['count', 1000], ['count', 2000], ['start', 3000]]) {
     const id = setTimeout(() => {
       if (gen !== testGen) return
       try { playCue(type) } catch { /* sigue el resto de la demo */ }

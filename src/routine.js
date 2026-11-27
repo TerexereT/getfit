@@ -84,8 +84,9 @@ export function positionAt(timeline, elapsedMs) {
 }
 
 /**
- * Conteo 3-2-1 al cierre de cada segmento fijo, solo si el instante cae
- * dentro del segmento. El «1» es el evento audible: no hay cue en el límite.
+ * Conteo 4-3-2-1 al cierre de cada segmento fijo, solo si el instante cae
+ * dentro del segmento. Empieza a −4 s: tres count y el «1» es start|finish.
+ * No hay cue en el límite exacto.
  */
 export function cuesFor(timeline) {
   const cues = []
@@ -96,6 +97,7 @@ export function cuesFor(timeline) {
     const next = timeline[index + 1]
     const closing = next?.kind === 'jog' || next?.kind === 'walk' ? 'start' : 'finish'
     const marks = [
+      { seconds: 4, type: 'count' },
       { seconds: 3, type: 'count' },
       { seconds: 2, type: 'count' },
       { seconds: 1, type: closing },

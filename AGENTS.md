@@ -59,9 +59,9 @@ Dos motores en Ajustes › Sonido:
 - **Estándar** (`webaudio`): `AudioContext` + `audioSession` (`ambient` = Mezclar, `transient` = Bajar música). `ambient` mezcla con Spotify y obedece el interruptor de silencio (límite de iOS: no hay modo que ignore el silencio y a la vez mezcle). `playback` se probó y corta la música; no se usa en la UI. En iOS, `transient` a veces deja el audio sin sonido; preferir Mezclar si falla. Ajustes viejos con `playback` se sanean a `ambient`.
 - **Alternativo** (`media`): `<audio>` con WAV generados en código (`src/wav.js`). Útil si el contexto Web Audio no arranca.
 
-Paleta de pitidos (`src/cues.js`): `count` (3 y 2), `start` (el «1» hacia trote/caminata), `finish` (el «1» de cierre, más largo y grave). Sin cue extra en el límite del segmento. Ajustes › **Testeo** reproduce esos tipos (y una Demo 3-2-1) sin crear sesión.
+Paleta de pitidos (`src/cues.js`): `count` (4, 3 y 2), `start` (el «1» hacia trote/caminata), `finish` (el «1» de cierre, más largo y grave). La secuencia arranca a −4 s. Sin cue extra en el límite del segmento. Ajustes › **Testeo** reproduce esos tipos (y una Demo 4-3-2-1) sin crear sesión.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). El informe de Diagnóstico (Ajustes) incluye `ctxState`, `engine`, `sessionType`, `lastError` y `cache` (`getfit-v4` / `CACHE_NAME`). Ajustes › Diagnóstico › **Buscar actualización** fuerza `registration.update()`; el aviso verde fijo recarga con `SKIP_WAITING`.
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). El informe de Diagnóstico (Ajustes) incluye `ctxState`, `engine`, `sessionType`, `lastError` y `cache` (`getfit-v5` / `CACHE_NAME`). Ajustes › Diagnóstico › **Buscar actualización** fuerza `registration.update()`; el aviso verde fijo recarga con `SKIP_WAITING`.
 
 ## Instalación
 
