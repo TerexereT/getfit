@@ -230,12 +230,12 @@
     <div class="set-card card">
       <span class="set-title" id="l-mode">Con tu música</span>
       <div class="seg" id="mode-seg" role="radiogroup" aria-labelledby="l-mode" style="margin-top:10px">
-        <label><input type="radio" name="mode" id="mode-playback" value="playback">Mezclar</label>
+        <label><input type="radio" name="mode" id="mode-ambient" value="ambient">Mezclar</label>
         <label><input type="radio" name="mode" id="mode-transient" value="transient">Bajar música</label>
       </div>
       <p class="set-help" id="mode-unsupported" hidden>No soportado en este navegador</p>
-      <p class="set-help"><b>Mezclar:</b> pitidos aunque el iPhone esté en silencio; puede pelear con la música. <b>Bajar música:</b> intenta bajar otras apps un instante.</p>
-      <div class="note"><svg aria-hidden="true"><use href="#i-info"/></svg><span>En algunos iPhone «Bajar música» puede no sonar; si pasa, vuelve a Mezclar.</span></div>
+      <p class="set-help"><b>Mezclar:</b> los pitidos suenan encima de la música. Con el interruptor de silencio del iPhone, iOS también silencia los pitidos (límite del sistema).<br><b>Bajar música:</b> intenta bajar otras apps un instante; en algunos iPhone puede no sonar.</p>
+      <div class="note"><svg aria-hidden="true"><use href="#i-info"/></svg><span>iOS no permite a la vez ignorar el silencio y dejar la música: si necesitás pitidos con silencio, la música se pausa; si querés la música, usá Mezclar y volumen del sistema (no el interruptor).</span></div>
       <div style="margin-top:18px">
         <span class="set-title" id="l-engine">Motor de sonido</span>
         <div class="seg" id="engine-seg" role="radiogroup" aria-labelledby="l-engine" style="margin-top:10px">
@@ -305,7 +305,8 @@
     <div class="set-card card">
       <p class="set-help" style="margin:0 2px 10px">Si algo no funciona, copia este informe y pégalo en el chat.</p>
       <pre class="diag" id="diag" tabindex="0"></pre>
-      <button class="btn block" type="button" id="copy-diag" style="margin-top:12px"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copiar informe</button>
+      <button class="btn block" type="button" id="check-update" style="margin-top:12px">Buscar actualización</button>
+      <button class="btn block" type="button" id="copy-diag" style="margin-top:10px"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copiar informe</button>
       <p id="diag-copy-status" class="hint" aria-live="polite"></p>
     </div>
   </section>

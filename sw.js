@@ -1,4 +1,4 @@
-const CACHE = 'getfit-v3'
+const CACHE = 'getfit-v4'
 
 const APP_SHELL = [
   './',
@@ -45,18 +45,43 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(fromCacheThenNetwork(request))
 })
 
+function isDocumentRequest(request) {
+  if (request.mode === 'navigate') return true
+  const accept = request.headers.get('accept') || ''
+  return accept.includes('text/html')
+}
+
+async function putInCache(request, response) {
+  if (!response.ok) return
+  try {
+    const cache = await caches.open(CACHE)
+    await cache.put(request.url, response.clone())
+  } catch { /* la respuesta de red se entrega igual */ }
+}
+
+async function fromNetworkFirst(request) {
+  try {
+    const response = await fetch(request)
+    await putInCache(request, response)
+    return response
+  } catch {
+    const cached = await caches.match(request)
+    if (cached) return cached
+    if (request.mode === 'navigate') {
+      const shell = await caches.match('./index.html')
+      if (shell) return shell
+    }
+    return Response.error()
+  }
+}
+
 async function fromCacheThenNetwork(request) {
+  if (isDocumentRequest(request)) return fromNetworkFirst(request)
   const cached = await caches.match(request)
   if (cached) return cached
   try {
     const response = await fetch(request)
-    if (response.ok) {
-      const copy = response.clone()
-      try {
-        const cache = await caches.open(CACHE)
-        await cache.put(request.url, copy)
-      } catch { /* la respuesta de red se entrega igual */ }
-    }
+    await putInCache(request, response)
     return response
   } catch {
     if (request.mode === 'navigate') {

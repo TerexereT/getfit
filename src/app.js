@@ -712,11 +712,11 @@ function renderSettings() {
   const caps = capabilities()
   const env = currentEnv()
   const unsupported = !caps.audioSession
-  const playback = el('mode-playback')
+  const ambient = el('mode-ambient')
   const transient = el('mode-transient')
-  playback.disabled = unsupported
+  ambient.disabled = unsupported
   transient.disabled = unsupported
-  playback.checked = settings.audioMode !== 'transient'
+  ambient.checked = settings.audioMode !== 'transient'
   transient.checked = settings.audioMode === 'transient'
   el('mode-seg').setAttribute('aria-disabled', unsupported ? 'true' : 'false')
   el('mode-unsupported').hidden = !unsupported
@@ -1370,21 +1370,21 @@ function noteUpdate(worker) {
 
 function showUpdateBanner() {
   if (updateBanner || !updateWorker || sessionState) return
-  const home = document.querySelector('[data-screen="inicio"]')
-  const brand = home?.querySelector('.brand')
-  if (!home || !brand) return
+  const host = el('app')
+  if (!host) return
   updateBanner = document.createElement('button')
   updateBanner.type = 'button'
-  updateBanner.className = 'audio-banner static'
+  updateBanner.className = 'update-banner'
+  updateBanner.setAttribute('aria-live', 'polite')
   const span = document.createElement('span')
   const strong = document.createElement('strong')
   strong.textContent = 'Nueva versión disponible'
   const small = document.createElement('small')
-  small.textContent = 'Recargar'
+  small.textContent = 'Toca para actualizar'
   span.append(strong, small)
   updateBanner.append(span)
   updateBanner.addEventListener('click', reloadForUpdate)
-  brand.after(updateBanner)
+  host.append(updateBanner)
 }
 
 function reloadForUpdate() {
@@ -1394,22 +1394,53 @@ function reloadForUpdate() {
     location.reload()
   }, { once: true })
   updateWorker.postMessage({ type: 'SKIP_WAITING' })
+  // Si el SW nuevo no toma el control, recargar igual tras un instante.
+  setTimeout(() => {
+    if (updateArmed) location.reload()
+  }, 1200)
+}
+
+function watchRegistration(registration) {
+  if (!registration) return
+  if (registration.waiting) noteUpdate(registration.waiting)
+  registration.addEventListener('updatefound', () => {
+    const installing = registration.installing
+    if (!installing) return
+    installing.addEventListener('statechange', () => {
+      if (installing.state === 'installed') noteUpdate(installing)
+    })
+  })
+}
+
+function checkForUpdate() {
+  if (!('serviceWorker' in navigator)) return Promise.resolve(false)
+  return navigator.serviceWorker.getRegistration().then((registration) => {
+    if (!registration) return false
+    watchRegistration(registration)
+    return registration.update().then(() => {
+      if (registration.waiting) {
+        noteUpdate(registration.waiting)
+        return true
+      }
+      return false
+    })
+  }).catch(() => false)
 }
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return
-  window.addEventListener('load', () => {
+  const boot = () => {
     navigator.serviceWorker.register('./sw.js').then((registration) => {
-      if (registration.waiting) noteUpdate(registration.waiting)
-      registration.addEventListener('updatefound', () => {
-        const installing = registration.installing
-        if (!installing) return
-        installing.addEventListener('statechange', () => {
-          if (installing.state === 'installed') noteUpdate(installing)
-        })
-      })
+      watchRegistration(registration)
+      void registration.update()
     }).catch(() => {})
+  }
+  if (document.readyState === 'complete') boot()
+  else window.addEventListener('load', boot)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void checkForUpdate()
   })
+  window.addEventListener('pageshow', () => { void checkForUpdate() })
 }
 
 function boot() {
@@ -1497,6 +1528,17 @@ function boot() {
     promptNativeInstall()
   })
   el('reopen-install')?.addEventListener('click', reopenInstall)
+  el('check-update')?.addEventListener('click', async () => {
+    const status = el('diag-copy-status')
+    if (status) status.textContent = 'Buscando…'
+    const found = await checkForUpdate()
+    if (status) {
+      status.textContent = found || updateWorker
+        ? 'Hay una versión nueva: tocá el aviso verde o Recargar.'
+        : 'No hay actualización pendiente. Si acabás de publicar, cerrá la app y volvé a abrirla.'
+    }
+    if (updateWorker) showUpdateBanner()
+  })
   el('copy-diag')?.addEventListener('click', () => {
     copyDiag()
   })

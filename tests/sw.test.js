@@ -19,7 +19,7 @@ test('CACHE empieza por getfit-v', () => {
 })
 
 test('B14 CACHE_NAME coincide con el literal CACHE de sw.js', () => {
-  assert.equal(CACHE_NAME, 'getfit-v3')
+  assert.equal(CACHE_NAME, 'getfit-v4')
   const match = sw.match(/const CACHE = ['"]([^'"]+)['"]/)
   assert.ok(match, 'const CACHE')
   assert.equal(match[1], CACHE_NAME)

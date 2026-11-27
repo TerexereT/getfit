@@ -76,7 +76,9 @@ function newId(routines) {
 
 function sanitizeSettings(raw, routines) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
-  const audioMode = source.audioMode === 'transient' ? 'transient' : 'playback'
+  // Mezclar = ambient (mezcla con Spotify; el silencio del iPhone mutea).
+  // playback del intento anterior se sanea a ambient: cortaba la música.
+  const audioMode = source.audioMode === 'transient' ? 'transient' : 'ambient'
   let volume = source.volume
   if (volume == null || volume === '') volume = DEFAULT_VOLUME
   else volume = Number(volume)

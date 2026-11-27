@@ -258,6 +258,9 @@ export function initAudio(options) {
 }
 
 export function playCue(type, atCtxTime) {
+  // Reafirmar el tipo: un <audio> del motor Alternativo tiende a subir a playback
+  // y cortar Spotify si la sesión quedó en auto.
+  if (appliedSession) applySessionType(appliedSession)
   if (engine === 'media') {
     playCueMedia(type, 0)
     return
