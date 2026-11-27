@@ -1369,7 +1369,7 @@ function noteUpdate(worker) {
 }
 
 function showUpdateBanner() {
-  if (updateBanner || !updateWorker || sessionState) return
+  if (updateBanner || sessionState) return
   const host = el('app')
   if (!host) return
   updateBanner = document.createElement('button')
@@ -1383,21 +1383,52 @@ function showUpdateBanner() {
   small.textContent = 'Toca para actualizar'
   span.append(strong, small)
   updateBanner.append(span)
-  updateBanner.addEventListener('click', reloadForUpdate)
+  updateBanner.addEventListener('click', () => { void forceAppUpdate() })
   host.append(updateBanner)
 }
 
 function reloadForUpdate() {
-  if (updateArmed || !updateWorker) return
+  if (updateArmed) return
   updateArmed = true
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    location.reload()
-  }, { once: true })
-  updateWorker.postMessage({ type: 'SKIP_WAITING' })
-  // Si el SW nuevo no toma el control, recargar igual tras un instante.
-  setTimeout(() => {
-    if (updateArmed) location.reload()
-  }, 1200)
+  if (updateWorker) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      location.reload()
+    }, { once: true })
+    updateWorker.postMessage({ type: 'SKIP_WAITING' })
+  }
+  setTimeout(() => { location.reload() }, 800)
+}
+
+async function clearSiteCaches() {
+  if (!window.caches?.keys) return
+  const keys = await caches.keys()
+  await Promise.all(keys.map((key) => caches.delete(key)))
+}
+
+async function forceAppUpdate() {
+  if (updateArmed) return
+  updateArmed = true
+  const status = el('diag-copy-status')
+  if (status) status.textContent = 'Actualizando…'
+  try {
+    const registration = await navigator.serviceWorker.getRegistration()
+    if (registration?.waiting) {
+      registration.waiting.postMessage({ type: 'SKIP_WAITING' })
+    } else if (registration?.installing) {
+      await new Promise((resolve) => {
+        const worker = registration.installing
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'installed' || worker.state === 'activated') resolve()
+        })
+        setTimeout(resolve, 4000)
+      })
+      registration.waiting?.postMessage({ type: 'SKIP_WAITING' })
+    }
+    const regs = await navigator.serviceWorker.getRegistrations()
+    await Promise.all(regs.map((reg) => reg.unregister()))
+    await clearSiteCaches()
+  } catch { /* igual se recarga */ }
+  location.reload()
 }
 
 function watchRegistration(registration) {
@@ -1408,31 +1439,68 @@ function watchRegistration(registration) {
     if (!installing) return
     installing.addEventListener('statechange', () => {
       if (installing.state === 'installed') noteUpdate(installing)
+      if (installing.state === 'activated' && !sessionState) {
+        // SW nuevo con skipWaiting: recargar para tomar getfit-vN
+        location.reload()
+      }
     })
   })
 }
 
-function checkForUpdate() {
-  if (!('serviceWorker' in navigator)) return Promise.resolve(false)
-  return navigator.serviceWorker.getRegistration().then((registration) => {
-    if (!registration) return false
-    watchRegistration(registration)
-    return registration.update().then(() => {
+async function remoteCacheName() {
+  const response = await fetch(`./sw.js?t=${Date.now()}`, { cache: 'no-store' })
+  if (!response.ok) return null
+  const text = await response.text()
+  const match = text.match(/const CACHE = ['"]([^'"]+)['"]/)
+  return match ? match[1] : null
+}
+
+async function checkForUpdate() {
+  if (!('serviceWorker' in navigator)) return false
+  try {
+    const registration = await navigator.serviceWorker.getRegistration()
+    if (registration) {
+      watchRegistration(registration)
+      const installing = registration.installing
+      const waitInstalled = installing
+        ? new Promise((resolve) => {
+          installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed' || installing.state === 'activated') resolve()
+          })
+          setTimeout(resolve, 5000)
+        })
+        : Promise.resolve()
+      await registration.update()
+      await waitInstalled
       if (registration.waiting) {
         noteUpdate(registration.waiting)
+        showUpdateBanner()
         return true
       }
-      return false
-    })
-  }).catch(() => false)
+    }
+    const remote = await remoteCacheName()
+    if (remote && remote !== CACHE_NAME) {
+      showUpdateBanner()
+      return true
+    }
+    return Boolean(updateWorker)
+  } catch {
+    return false
+  }
 }
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data?.type !== 'CACHE_UPDATED') return
+    if (event.data.cache && event.data.cache !== CACHE_NAME && !sessionState) {
+      location.reload()
+    }
+  })
   const boot = () => {
     navigator.serviceWorker.register('./sw.js').then((registration) => {
       watchRegistration(registration)
-      void registration.update()
+      void checkForUpdate()
     }).catch(() => {})
   }
   if (document.readyState === 'complete') boot()
@@ -1532,12 +1600,23 @@ function boot() {
     const status = el('diag-copy-status')
     if (status) status.textContent = 'Buscando…'
     const found = await checkForUpdate()
-    if (status) {
-      status.textContent = found || updateWorker
-        ? 'Hay una versión nueva: tocá el aviso verde o Recargar.'
-        : 'No hay actualización pendiente. Si acabás de publicar, cerrá la app y volvé a abrirla.'
+    if (found || updateWorker) {
+      if (status) status.textContent = 'Hay versión nueva: actualizando…'
+      await forceAppUpdate()
+      return
     }
-    if (updateWorker) showUpdateBanner()
+    // Comparación directa con la red por si el SW de iOS no avisó.
+    try {
+      const remote = await remoteCacheName()
+      if (remote && remote !== CACHE_NAME) {
+        if (status) status.textContent = `Red tiene ${remote}: forzando…`
+        await forceAppUpdate()
+        return
+      }
+    } catch { /* caer al mensaje de abajo */ }
+    if (status) {
+      status.textContent = 'No hay actualización pendiente. Si el informe no muestra la cache nueva, tocá de nuevo o abrí la URL en Safari una vez.'
+    }
   })
   el('copy-diag')?.addEventListener('click', () => {
     copyDiag()

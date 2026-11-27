@@ -18,8 +18,13 @@ test('CACHE empieza por getfit-v', () => {
   assert.match(sw, /const CACHE = ['"]getfit-v/)
 })
 
+test('el SW hace skipWaiting al instalar', () => {
+  assert.match(sw, /skipWaiting/)
+  assert.match(sw, /CACHE_UPDATED/)
+})
+
 test('B14 CACHE_NAME coincide con el literal CACHE de sw.js', () => {
-  assert.equal(CACHE_NAME, 'getfit-v5')
+  assert.equal(CACHE_NAME, 'getfit-v6')
   const match = sw.match(/const CACHE = ['"]([^'"]+)['"]/)
   assert.ok(match, 'const CACHE')
   assert.equal(match[1], CACHE_NAME)
