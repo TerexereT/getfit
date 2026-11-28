@@ -753,3 +753,82 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 .hist-stage .dur { font-weight: 700; color: var(--accent); }
 .hist-sets { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .hist-sets li { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); }
+
+.rest-cue, .gap-cue {
+  margin: 0 0 8px; font-size: 48px; font-weight: 800; letter-spacing: -.04em; line-height: 1; color: var(--cool); min-height: 48px;
+}
+.duo-board {
+  display: grid; grid-template-columns: 1fr 72px 1fr; gap: 8px; align-items: stretch;
+  width: 100%; max-width: 420px; margin: 0 0 12px;
+}
+.screen.fuerza-focus[data-duo="a"] { --duo: var(--accent); }
+.screen.fuerza-focus[data-duo="b"] { --duo: var(--walk); }
+.screen.fuerza-focus[data-live="a"],
+.screen.fuerza-focus[data-live="b"] {
+  background:
+    radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--duo) 46%, transparent), transparent 62%),
+    color-mix(in srgb, var(--duo) 10%, var(--bg));
+}
+.screen.fuerza-focus[data-duo] .btn.primary {
+  background: var(--duo);
+  color: var(--on-accent);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--duo) 35%, transparent);
+}
+.screen.fuerza-focus[data-duo] .eyebrow,
+.screen.fuerza-focus[data-duo] .field > label,
+.screen.fuerza-focus[data-duo] .duo-person .role,
+.screen.fuerza-focus[data-duo] .ex-meta {
+  color: var(--duo);
+}
+.screen.fuerza-focus[data-duo] .seg label:has(input:checked) {
+  background: var(--duo);
+  color: var(--on-accent);
+}
+.duo-person {
+  border-radius: 16px; padding: 10px; border: 1px solid var(--line);
+  background: rgba(255,255,255,.03); text-align: left; min-width: 0;
+  display: flex; flex-direction: column;
+}
+.duo-person[data-who="a"] { --p: var(--accent); }
+.duo-person[data-who="b"] { --p: var(--walk); }
+.duo-person.switchable { cursor: pointer; }
+.duo-person.focused { box-shadow: 0 0 0 2px var(--p); }
+.duo-person .who { display: flex; align-items: center; gap: 8px; }
+.duo-times {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: end;
+  margin-top: 8px; min-height: 48px;
+}
+.duo-person .clock { margin: 0; font-size: 15px; font-weight: 700; }
+.duo-person .restline { margin: 0; font-size: 26px; font-weight: 800; color: var(--cool); text-align: right; }
+.duo-person .restline.over { color: var(--warn); }
+.duo-foot {
+  margin-top: auto; padding-top: 10px; min-height: 84px;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px;
+}
+button.duo-play.is-off {
+  visibility: hidden;
+  pointer-events: none;
+  box-shadow: none;
+}
+button.duo-play {
+  width: 56px; height: 56px; min-width: 56px; min-height: 56px; padding: 0;
+  border-radius: 50%; border: 0; background: var(--p); color: #0a1004;
+  display: grid; place-items: center; overflow: hidden; flex: none;
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--p) 35%, transparent); cursor: pointer;
+}
+button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16px; margin: 0; display: block; }
+.duo-set { font-size: 15px; font-weight: 800; color: var(--fg); }
+.duo-person .av {
+  width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 800; background: var(--p); color: #0a1004; flex: none;
+}
+.duo-person b { display: block; font-size: 14px; }
+.duo-person .role { display: block; font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--p); }
+.duo-person .clock small, .duo-person .restline small { display: block; font-size: 11px; font-weight: 600; color: var(--muted); }
+.duo-dead {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  border-radius: 14px; border: 1px dashed var(--line-2); color: var(--muted); text-align: center; padding: 6px;
+}
+.duo-dead.on { border-color: rgba(255,207,92,.7); color: var(--warn); background: rgba(255,207,92,.08); }
+.duo-dead b { font-size: 16px; }
+.duo-dead span { font-size: 10px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }

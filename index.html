@@ -167,11 +167,12 @@
     </div>
     <h1 class="h1" id="gap-title">Traslado</h1>
     <p class="gap-time num" id="gap-time" hidden>0:00</p>
+    <p class="gap-cue num" id="gap-cue" hidden></p>
     <p class="muted" id="gap-copy" style="margin:0 0 18px;font-size:15px">Seguí a tu ritmo.</p>
     <button class="btn primary xl block" type="button" id="gap-cta">Continuar</button>
   </section>
 
-  <section class="screen scroll" data-screen="fuerza" aria-label="Fuerza" hidden>
+  <section class="screen scroll fuerza-focus" data-screen="fuerza" aria-label="Fuerza" hidden>
     <div class="page-top">
       <button class="back" type="button" id="fuerza-back"><svg aria-hidden="true"><use href="#i-back"/></svg>Hoy</button>
       <span class="eyebrow" style="margin:0" id="fuerza-progress">Salida en curso</span>
@@ -179,11 +180,13 @@
     </div>
     <h1 class="h1">Fuerza</h1>
     <p class="muted" style="margin:0 0 8px;font-size:15px">Un ejercicio a la vez. Las reps reales van al historial.</p>
+    <div class="duo-board" id="spoter-live" hidden></div>
     <div id="fuerza-list"></div>
     <button class="btn primary xl block" type="button" id="fuerza-done" style="margin:8px 0 12px"><svg aria-hidden="true"><use href="#i-check"/></svg>Ir al resumen</button>
     <div class="rest-overlay" id="rest-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="rest-title">
       <p class="eyebrow" id="rest-title">Descanso</p>
       <p class="rest-time num" id="rest-time">0:00</p>
+      <p class="rest-cue num" id="rest-cue" aria-hidden="true"></p>
       <p class="muted" id="rest-hint" style="margin:0 0 18px;text-align:center">Siguiente serie</p>
       <button class="btn primary xl block" type="button" id="rest-skip">Saltar descanso</button>
     </div>
@@ -217,7 +220,11 @@
       <p id="summary-next-copy"></p>
     </div>
     <div id="summary-body"></div>
+    <div id="sum-spoter" hidden>
+      <div class="summary-card card" id="sum-spoter-body"></div>
+    </div>
     <button class="btn primary xl block" type="button" id="save-session" style="margin:18px 0 8px">Guardar salida</button>
+    <button class="btn block" type="button" id="spoter-bro-save" hidden>Bro guarda turno</button>
     <button class="btn ghost block" type="button" id="summary-home">Volver a Hoy</button>
   </section>
 
@@ -569,6 +576,32 @@
         <svg aria-hidden="true"><use href="#i-plus"/></svg>Crear perfil
       </button>
       <p class="set-help" id="profiles-status" aria-live="polite"></p>
+    </div>
+
+    <div class="eyebrow section-label">Spoter</div>
+    <div class="set-card card" id="spoter-card">
+      <div class="switch-row">
+        <div>
+          <div class="set-title" id="l-spoter">Activar spoter</div>
+          <p class="set-help" style="margin:4px 0 0">Dos fichas en fuerza. El bro tiene que ser otro perfil.</p>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="spoter-on" role="switch" aria-labelledby="l-spoter">
+          <span></span>
+        </label>
+      </div>
+      <div id="spoter-fields" hidden>
+        <label class="set-title" for="spoter-bro" style="display:block;margin-top:12px">Bro</label>
+        <select id="spoter-bro" class="input" style="width:100%;margin-top:8px;min-height:48px"></select>
+        <div class="switch-row" style="margin-top:8px">
+          <div class="set-title" id="l-spoter-save">El bro puede guardar</div>
+          <label class="switch">
+            <input type="checkbox" id="spoter-save" role="switch" aria-labelledby="l-spoter-save">
+            <span></span>
+          </label>
+        </div>
+      </div>
+      <p class="set-help" id="spoter-help"></p>
     </div>
 
     <div class="eyebrow section-label">Sonido</div>

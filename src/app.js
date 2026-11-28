@@ -3,6 +3,7 @@ import { parseCacheName, remoteIsNewer, withTimeout } from './update.js'
 import { createStore } from './store.js'
 import { formatClock, routineSummary, routineTotals } from './format.js'
 import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor } from './routine.js'
+import { countdownCue } from './cues.js'
 import * as session from './session.js'
 import { unlockAudio, playCue, setVolume, onStateChange, cancelAll, testSound, getAudioStatus, scheduler } from './audio.js'
 import { requestWakeLock, releaseWakeLock, vibrate, capabilities, probeWakeLock } from './device.js'
@@ -124,8 +125,14 @@ let live = { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
 const reminderTimers = new Map()
 const modalReturn = new WeakMap()
 const modalProbes = new Map()
-let rest = { timerId: 0, endsAt: 0, hint: '', active: false }
+let rest = { timerId: 0, endsAt: 0, hint: '', active: false, closing: false }
 let gapTimerId = 0
+let spoterTimerId = 0
+let restCued = new Set()
+let gapCued = new Set()
+const spoterCued = new Map()
+const SPOTER_PLAY_MS = 3000
+const SPOTER_DEAD = '_dead'
 let histAnchorMs = Date.now()
 let openOutingId = null
 const lastCustomCover = new Map()
@@ -387,6 +394,8 @@ function openSessionView(name, { replace = true } = {}) {
   else if (view === 'resumen') {
     clearRest()
     clearGapClock()
+    flushDead()
+    clearSpoterTick()
     renderSummary()
   } else if (view === 'traslado') {
     clearRest()
@@ -595,6 +604,430 @@ function writeGapsSaved(saved) {
   })
 }
 
+function emptySpoterClock() {
+  return { running: false, setStartedAt: null, restEndsAt: null, deadStartedAt: null, marks: [] }
+}
+
+function otherProfiles(ownerId = activeUserId) {
+  return listUsers(localStorage).filter((user) => user.id !== ownerId)
+}
+
+function sanitizeSpoter(raw) {
+  const others = otherProfiles()
+  const base = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const broId = others.some((user) => user.id === base.broId) ? base.broId : (others[0]?.id ?? null)
+  const on = base.on === true && broId != null
+  return { on, broId, broCanSave: on && base.broCanSave === true }
+}
+
+function readSpoter() {
+  return sanitizeSpoter(readActiveJson(activeKeys.spoter))
+}
+
+function writeSpoter(next) {
+  writeActiveJson(activeKeys.spoter, sanitizeSpoter(next))
+}
+
+function spoterOn() {
+  return readSpoter().on === true
+}
+
+function profileName(id) {
+  if (id === SPOTER_DEAD) return 'Muerto'
+  return listUsers(localStorage).find((user) => user.id === id)?.name || id
+}
+
+function fireCue(bucket, cue) {
+  if (!cue?.type) return
+  const key = `${cue.type}:${cue.label ?? ''}`
+  if (bucket.has(key)) return
+  bucket.add(key)
+  try { playCue(cue.type) } catch { /* el reloj sigue */ }
+}
+
+function resetCueBucket(bucket) {
+  bucket.clear()
+}
+
+function spoterPairIds() {
+  const cfg = readSpoter()
+  if (!cfg.on || !cfg.broId || !activeUserId) return []
+  return [activeUserId, cfg.broId]
+}
+
+function clockOf(id) {
+  const block = live.spoter
+  if (!block || !id) return null
+  const clock = block[id]
+  if (!clock || typeof clock !== 'object') return null
+  return clock
+}
+
+function ensureClock(id) {
+  if (!live.spoter || typeof live.spoter !== 'object') live.spoter = {}
+  if (!live.spoter[id] || typeof live.spoter[id] !== 'object') {
+    live.spoter[id] = emptySpoterClock()
+  }
+  const clock = live.spoter[id]
+  if (typeof clock.running !== 'boolean') clock.running = !!clock.running
+  if (!Array.isArray(clock.marks)) clock.marks = []
+  return clock
+}
+
+function ensureLiveSpoter() {
+  const cfg = readSpoter()
+  if (!cfg.on || !cfg.broId) return null
+  if (!live.spoter || typeof live.spoter !== 'object') live.spoter = {}
+  if (!live.spoter.nextId) live.spoter.nextId = activeUserId
+  ensureClock(activeUserId)
+  ensureClock(cfg.broId)
+  ensureClock(SPOTER_DEAD)
+  return live.spoter
+}
+
+function inSpoterSet(id) {
+  return clockOf(id)?.running === true
+}
+
+function spoterRunningIds() {
+  return spoterPairIds().filter((id) => inSpoterSet(id))
+}
+
+function restLeftMs(id, now = Date.now()) {
+  const end = clockOf(id)?.restEndsAt
+  if (!Number.isFinite(end)) return 0
+  return Math.max(0, end - now)
+}
+
+function restSettled(id, now = Date.now()) {
+  const end = clockOf(id)?.restEndsAt
+  return Number.isFinite(end) && now >= end + REST_TAIL_MS
+}
+
+function bothResting(now = Date.now()) {
+  const ids = spoterPairIds()
+  return ids.length === 2 && ids.every((id) => {
+    const end = clockOf(id)?.restEndsAt
+    return Number.isFinite(end) && now < end
+  })
+}
+
+function nearestRestId(now = Date.now()) {
+  const ids = spoterPairIds().filter((id) => restLeftMs(id, now) > 0)
+  ids.sort((a, b) => restLeftMs(a, now) - restLeftMs(b, now))
+  return ids[0] || null
+}
+
+function playTargetId(now = Date.now()) {
+  if (!spoterOn()) return null
+  if (bothResting(now)) {
+    const near = nearestRestId(now)
+    if (near && !inSpoterSet(near) && restLeftMs(near, now) <= SPOTER_PLAY_MS) return near
+    return null
+  }
+  const free = spoterPairIds().filter((id) => (
+    !inSpoterSet(id) && (!clockOf(id)?.restEndsAt || restSettled(id, now))
+  ))
+  const nextId = live.spoter?.nextId
+  if (nextId && free.includes(nextId)) return nextId
+  return free[0] || null
+}
+
+function deadShouldRun(now = Date.now()) {
+  if (!spoterOn()) return false
+  const ids = spoterPairIds()
+  const scheduled = ids.filter((id) => Number.isFinite(clockOf(id)?.restEndsAt))
+  if (!scheduled.length) return false
+  const counting = scheduled.filter((id) => restLeftMs(id, now) > 0)
+  if (counting.length >= 2) return false
+  return scheduled.some((id) => restSettled(id, now))
+}
+
+function flushDead(now = Date.now()) {
+  const dead = clockOf(SPOTER_DEAD)
+  if (!dead || !Number.isFinite(dead.deadStartedAt)) return
+  const sec = Math.max(1, Math.round((now - dead.deadStartedAt) / 1000))
+  dead.marks.push({ who: 'dead', kind: 'dead', sec })
+  dead.running = false
+  dead.deadStartedAt = null
+}
+
+function syncSpoterDead(now = Date.now()) {
+  const dead = ensureClock(SPOTER_DEAD)
+  if (deadShouldRun(now)) {
+    if (!Number.isFinite(dead.deadStartedAt)) {
+      dead.running = true
+      dead.deadStartedAt = now
+    }
+  } else {
+    flushDead(now)
+  }
+}
+
+function collectSpoterMarks(now = Date.now()) {
+  const cfg = readSpoter()
+  if (!live.spoter) return []
+  const out = []
+  const ids = [activeUserId, cfg.broId, SPOTER_DEAD].filter(Boolean)
+  for (const id of ids) {
+    const clock = clockOf(id)
+    if (clock?.marks?.length) out.push(...clock.marks)
+    if (id !== SPOTER_DEAD && clock?.running && Number.isFinite(clock.setStartedAt)) {
+      out.push({ who: id, kind: 'set', sec: Math.max(1, Math.round((now - clock.setStartedAt) / 1000)) })
+    }
+  }
+  const dead = clockOf(SPOTER_DEAD)
+  if (dead && Number.isFinite(dead.deadStartedAt)) {
+    out.push({ who: 'dead', kind: 'dead', sec: Math.max(1, Math.round((now - dead.deadStartedAt) / 1000)) })
+  }
+  return out
+}
+
+function spoterCueBucket(id) {
+  if (!spoterCued.has(id)) spoterCued.set(id, new Set())
+  return spoterCued.get(id)
+}
+
+function syncSpoterSounds(now = Date.now()) {
+  for (const id of spoterPairIds()) {
+    const end = clockOf(id)?.restEndsAt
+    if (!Number.isFinite(end)) continue
+    fireCue(spoterCueBucket(id), countdownCue(end - now, 'finish'))
+  }
+}
+
+function clearSpoterTick() {
+  if (spoterTimerId) {
+    window.clearInterval(spoterTimerId)
+    spoterTimerId = 0
+  }
+}
+
+function paintSpoterBoard() {
+  const host = el('spoter-live')
+  const screen = document.querySelector('[data-screen="fuerza"]')
+  const cfg = readSpoter()
+  if (!host) return
+  if (!cfg.on) {
+    host.hidden = true
+    host.replaceChildren()
+    if (screen) {
+      delete screen.dataset.duo
+      delete screen.dataset.live
+    }
+    clearSpoterTick()
+    return
+  }
+  ensureLiveSpoter()
+  syncSpoterDead()
+  syncSpoterSounds()
+  const now = Date.now()
+  const pair = spoterPairIds()
+  if (pair.length < 2) {
+    host.hidden = true
+    return
+  }
+  const [ownerId, broId] = pair
+  const target = playTargetId(now)
+  const running = spoterRunningIds()
+  const dead = clockOf(SPOTER_DEAD)
+  const deadLive = Number.isFinite(dead?.deadStartedAt) ? Math.round((now - dead.deadStartedAt) / 1000) : 0
+  const deadSec = (dead?.marks || []).reduce((sum, mark) => sum + (mark.kind === 'dead' ? mark.sec : 0), 0) + deadLive
+  const exercise = live.strength?.exercises?.[live.focusIndex]
+  const total = exercise?.prescribedSets || 0
+  host.hidden = false
+  host.replaceChildren()
+  const card = (id, slot) => {
+    const clock = clockOf(id)
+    const inSetNow = inSpoterSet(id)
+    const end = clock?.restEndsAt
+    const leftMs = restLeftMs(id, now)
+    const inTail = Number.isFinite(end) && now >= end && now < end + REST_TAIL_MS
+    const settled = restSettled(id, now)
+    const liveSet = inSetNow && Number.isFinite(clock.setStartedAt)
+      ? Math.max(0, Math.round((now - clock.setStartedAt) / 1000))
+      : 0
+    const serie = (clock?.marks || []).filter((mark) => mark.kind === 'set').reduce((sum, mark) => sum + mark.sec, 0) + liveSet
+    let role = 'Espera'
+    if (inSetNow) role = 'En serie'
+    else if (leftMs > 0 || inTail) role = 'Descanso'
+    else if (settled && dead?.deadStartedAt) role = 'Muerto'
+    else if (settled) role = 'Listo'
+    const cue = Number.isFinite(end) ? countdownCue(end - now, 'finish') : null
+    const restLabel = leftMs > 0 ? formatClock(Math.ceil(leftMs / 1000)) : (end ? '0:00' : '—')
+    const showPlay = target === id
+    const n = (clock?.marks || []).filter((mark) => mark.kind === 'set').length + 1
+    const focused = live.spoter.focusId === id && running.length === 2
+    const article = document.createElement('article')
+    article.className = `duo-person${inSetNow ? ' active' : ''}${focused ? ' focused' : ''}${running.length === 2 && inSetNow ? ' switchable' : ''}`
+    article.dataset.who = slot
+    article.dataset.spoterFocus = id
+    const restText = cue?.label || restLabel
+    article.innerHTML = `<div class="who"><span class="av"></span><div><b></b><span class="role"></span></div></div>
+      <div class="duo-times">
+        <p class="clock num"></p>
+        <p class="restline num${settled ? ' over' : ''}"></p>
+      </div>
+      <div class="duo-foot"></div>`
+    article.querySelector('.av').textContent = avatarLetter(profileName(id))
+    article.querySelector('b').textContent = profileName(id)
+    article.querySelector('.role').textContent = role
+    const clockEl = article.querySelector('.clock')
+    clockEl.append(document.createTextNode(formatClock(serie)))
+    const smallSet = document.createElement('small')
+    smallSet.textContent = 'su serie'
+    clockEl.append(smallSet)
+    const restEl = article.querySelector('.restline')
+    restEl.append(document.createTextNode(restText))
+    const smallRest = document.createElement('small')
+    smallRest.textContent = 'descanso'
+    restEl.append(smallRest)
+    const foot = article.querySelector('.duo-foot')
+    const play = document.createElement('button')
+    play.type = 'button'
+    play.className = `duo-play${showPlay ? '' : ' is-off'}`
+    play.dataset.spoterPlay = id
+    play.setAttribute('aria-hidden', showPlay ? 'false' : 'true')
+    play.setAttribute('aria-label', `Play serie ${n} de ${total}`)
+    play.append(svgIcon('i-play'))
+    play.querySelector('svg')?.classList.add('solid')
+    const setEl = document.createElement('span')
+    setEl.className = 'duo-set num'
+    setEl.textContent = `${n}/${total}`
+    foot.append(play, setEl)
+    return article
+  }
+  const deadBox = document.createElement('div')
+  deadBox.className = `duo-dead${dead?.deadStartedAt ? ' on' : ''}`
+  deadBox.innerHTML = '<span>Muerto</span><b class="num"></b>'
+  deadBox.querySelector('b').textContent = formatClock(deadSec)
+  host.append(card(ownerId, 'a'), deadBox, card(broId, 'b'))
+  if (screen) {
+    const focusId = (live.spoter.focusId && inSpoterSet(live.spoter.focusId))
+      ? live.spoter.focusId
+      : (running[0] || live.spoter.nextId || ownerId)
+    const slot = focusId === ownerId ? 'a' : 'b'
+    screen.dataset.duo = slot
+    if (inSpoterSet(focusId)) screen.dataset.live = slot
+    else delete screen.dataset.live
+  }
+}
+
+function onSpoterPlay(id) {
+  if (!spoterOn() || !id) return
+  ensureLiveSpoter()
+  const clock = ensureClock(id)
+  const now = Date.now()
+  if (playTargetId(now) !== id) return
+  if (Number.isFinite(clock.restEndsAt) && now < clock.restEndsAt && id === activeUserId && live.restingExerciseId) {
+    const startedAt = Number.isFinite(live.rest?.startedAt) ? live.rest.startedAt : now
+    live.strength = attachRest(live.strength, live.restingExerciseId, { startedAt, endedAt: now })
+    if (live.rest) live.rest.endedAt = now
+  }
+  clock.restEndsAt = null
+  clock.running = true
+  clock.setStartedAt = now
+  live.spoter.focusId = id
+  live.spoter.nextId = id
+  spoterCued.delete(id)
+  flushDead(now)
+  if (id === activeUserId) live.setStartedAt = now
+  writeLive()
+  renderStrength()
+}
+
+function onSpoterFocus(id) {
+  if (!spoterOn() || !inSpoterSet(id)) return
+  live.spoter.focusId = id
+  writeLive()
+  renderStrength()
+}
+
+function confirmSpoterSet(exercise, side) {
+  const id = live.spoter?.focusId
+  const clock = clockOf(id)
+  if (!id || !clock?.running) return false
+  const now = Date.now()
+  const startedAt = Number.isFinite(clock.setStartedAt) ? clock.setStartedAt : now
+  const sec = Math.max(1, Math.round((now - startedAt) / 1000))
+  clock.marks.push({ who: id, kind: 'set', sec })
+  clock.running = false
+  clock.setStartedAt = null
+  const restSec = Math.max(1, Math.trunc(exercise.restSec) || 90)
+  clock.restEndsAt = now + restSec * 1000
+  spoterCued.set(id, new Set())
+  const still = spoterRunningIds().filter((pid) => pid !== id)
+  live.spoter.focusId = still[0] || null
+  const [ownerId, broId] = spoterPairIds()
+  live.spoter.nextId = id === ownerId ? broId : ownerId
+  if (id === activeUserId) {
+    live.strength = confirmSet(live.strength, exercise.id, side, { now, startedAt })
+    live.restingExerciseId = exercise.id
+    live.rest = { startedAt: now, endsAt: clock.restEndsAt, endedAt: null }
+  }
+  writeLive()
+  return true
+}
+
+function closeSpoterOwnerRest(now = Date.now()) {
+  if (!spoterOn()) return
+  const clock = clockOf(activeUserId)
+  if (!clock || !Number.isFinite(clock.restEndsAt)) return
+  if (now < clock.restEndsAt) return
+  if (live.rest?.endedAt != null) return
+  if (!live.strength || !live.restingExerciseId) return
+  const startedAt = Number.isFinite(live.rest?.startedAt) ? live.rest.startedAt : clock.restEndsAt
+  const endedAt = restClosedAt({ endsAt: clock.restEndsAt, now, skipped: false })
+  live.rest = { startedAt, endsAt: clock.restEndsAt, endedAt }
+  live.strength = attachRest(live.strength, live.restingExerciseId, { startedAt, endedAt })
+  live.setStartedAt = restNextSetAt({ endsAt: clock.restEndsAt, now, skipped: false })
+  writeLive()
+}
+
+function maybeFinishSpoterOwner(now = Date.now()) {
+  if (!spoterOn() || !live.strength || live.view === 'resumen') return
+  const clock = clockOf(activeUserId)
+  if (!clock || !Number.isFinite(clock.restEndsAt)) return
+  if (now < clock.restEndsAt + REST_TAIL_MS) return
+  closeSpoterOwnerRest(now)
+  if (currentExerciseIndex(live.strength) < 0) {
+    openSessionView('resumen', { replace: true })
+  }
+}
+
+function confirmLocked() {
+  if (!spoterOn()) return false
+  const id = live.spoter?.focusId
+  return !(id && inSpoterSet(id))
+}
+
+function omitLocked() {
+  if (!spoterOn()) return false
+  const id = live.spoter?.focusId
+  if (!id) return bothResting()
+  const clock = clockOf(id)
+  const now = Date.now()
+  return Number.isFinite(clock?.restEndsAt) && now < clock.restEndsAt + REST_TAIL_MS
+}
+
+function ensureSpoterTick() {
+  if (!spoterOn()) {
+    clearSpoterTick()
+    return
+  }
+  if (spoterTimerId) return
+  spoterTimerId = window.setInterval(() => {
+    if (!spoterOn()) {
+      clearSpoterTick()
+      return
+    }
+    const now = Date.now()
+    closeSpoterOwnerRest(now)
+    maybeFinishSpoterOwner(now)
+    if (live.view === 'fuerza') paintSpoterBoard()
+  }, 250)
+}
+
 function listedGaps() {
   const resolved = resolveRoutine(readRoutineConfig(), store.getPlan().levels)
   const saved = readGapsSaved()
@@ -669,9 +1102,12 @@ function clearRestTimer() {
 
 function clearRest() {
   clearRestTimer()
-  rest = { timerId: 0, endsAt: 0, hint: '', active: false }
+  rest = { timerId: 0, endsAt: 0, hint: '', active: false, closing: false }
+  resetCueBucket(restCued)
   const overlay = el('rest-overlay')
   if (overlay) overlay.hidden = true
+  const cueEl = el('rest-cue')
+  if (cueEl) cueEl.textContent = ''
 }
 
 function clearGapClock() {
@@ -679,16 +1115,28 @@ function clearGapClock() {
     window.clearInterval(gapTimerId)
     gapTimerId = 0
   }
+  resetCueBucket(gapCued)
+  const cueEl = el('gap-cue')
+  if (cueEl) {
+    cueEl.hidden = true
+    cueEl.textContent = ''
+  }
 }
 
 function paintRest() {
-  const left = Math.max(0, Math.ceil((rest.endsAt - Date.now()) / 1000))
+  const remainingMs = rest.endsAt - Date.now()
+  const left = Math.max(0, Math.ceil(remainingMs / 1000))
   setText(el('rest-time'), formatClock(left))
   setText(el('rest-hint'), rest.hint || 'Siguiente serie')
-  return left
+  const cue = countdownCue(remainingMs, 'start')
+  const cueEl = el('rest-cue')
+  if (cueEl) cueEl.textContent = cue?.label || ''
+  fireCue(restCued, cue)
+  return remainingMs
 }
 
 function finishRest({ skipped = false } = {}) {
+  if (!skipped && rest.closing) return
   const now = Date.now()
   const stamp = live.rest && typeof live.rest === 'object' ? live.rest : null
   const startedAt = Number.isFinite(stamp?.startedAt) ? stamp.startedAt : rest.endsAt
@@ -706,6 +1154,7 @@ function finishRest({ skipped = false } = {}) {
     afterRestAdvance()
     return
   }
+  rest.closing = true
   rest.active = true
   rest.endsAt = endsAt
   const overlay = el('rest-overlay')
@@ -715,13 +1164,13 @@ function finishRest({ skipped = false } = {}) {
   rest.timerId = window.setTimeout(() => {
     rest.timerId = 0
     clearRest()
-    try { playCue('start') } catch { /* sin audio */ }
     vibrate([80, 40, 80])
     afterRestAdvance()
   }, wait)
 }
 
 function startRest(seconds, hint) {
+  if (spoterOn()) return
   const sec = Math.max(1, Math.trunc(seconds) || 90)
   clearRest()
   const now = Date.now()
@@ -733,9 +1182,12 @@ function startRest(seconds, hint) {
     endsAt,
     hint: hint || 'Siguiente serie',
     active: true,
+    closing: false,
   }
   const overlay = el('rest-overlay')
   if (overlay) overlay.hidden = false
+  const skip = el('rest-skip')
+  if (skip) skip.disabled = false
   paintRest()
   rest.timerId = window.setInterval(() => {
     if (paintRest() <= 0) finishRest({ skipped: false })
@@ -743,6 +1195,12 @@ function startRest(seconds, hint) {
 }
 
 function resumeRestIfNeeded() {
+  if (spoterOn()) {
+    clearRest()
+    ensureLiveSpoter()
+    ensureSpoterTick()
+    return
+  }
   if (rest.active) return
   const stamp = live.rest
   if (!stamp || stamp.endedAt != null) return
@@ -756,9 +1214,12 @@ function resumeRestIfNeeded() {
     endsAt: stamp.endsAt,
     hint: 'Siguiente serie',
     active: true,
+    closing: false,
   }
   const overlay = el('rest-overlay')
   if (overlay) overlay.hidden = false
+  const skip = el('rest-skip')
+  if (skip) skip.disabled = false
   paintRest()
   rest.timerId = window.setInterval(() => {
     if (paintRest() <= 0) finishRest({ skipped: false })
@@ -767,6 +1228,13 @@ function resumeRestIfNeeded() {
 
 function clockForSet() {
   const now = Date.now()
+  if (spoterOn()) {
+    const clock = clockOf(live.spoter?.focusId)
+    const startedAt = Number.isFinite(clock?.setStartedAt)
+      ? clock.setStartedAt
+      : (Number.isFinite(live.setStartedAt) ? live.setStartedAt : now)
+    return { now, startedAt }
+  }
   const startedAt = Number.isFinite(live.setStartedAt)
     ? live.setStartedAt
     : (Number.isFinite(live.strengthStartedAt) ? live.strengthStartedAt : now)
@@ -799,6 +1267,11 @@ function onStrengthSetConfirmed(exercise) {
   const fresh = live.strength.exercises.find((item) => item.id === exercise.id) || exercise
   live.restingExerciseId = fresh.id
   writeLive()
+  if (spoterOn()) {
+    ensureSpoterTick()
+    renderStrength()
+    return
+  }
   const done = isExerciseComplete(fresh)
   const allDone = currentExerciseIndex(live.strength) < 0
   const restHint = allDone ? 'Siguiente: resumen' : (done ? 'Siguiente ejercicio' : 'Siguiente serie')
@@ -1335,6 +1808,47 @@ function renderSettings() {
   const diag = el('diag')
   if (diag) diag.textContent = buildReport(collectSnapshot())
   renderProfiles()
+  renderSpoterSettings()
+}
+
+function renderSpoterSettings() {
+  const cfg = readSpoter()
+  const others = otherProfiles()
+  const onEl = el('spoter-on')
+  const fields = el('spoter-fields')
+  const sel = el('spoter-bro')
+  const saveEl = el('spoter-save')
+  const help = el('spoter-help')
+  if (onEl) {
+    onEl.checked = cfg.on
+    onEl.disabled = others.length === 0
+  }
+  if (saveEl) saveEl.checked = cfg.broCanSave
+  if (fields) fields.hidden = !cfg.on
+  if (sel) {
+    sel.replaceChildren()
+    for (const user of others) {
+      const opt = document.createElement('option')
+      opt.value = user.id
+      opt.textContent = user.name
+      if (user.id === cfg.broId) opt.selected = true
+      sel.append(opt)
+    }
+  }
+  if (help) {
+    help.textContent = others.length === 0
+      ? 'Creá otro perfil para elegir bro.'
+      : ''
+  }
+}
+
+function persistSpoterFromUi() {
+  const others = otherProfiles()
+  const on = el('spoter-on')?.checked === true && others.length > 0
+  const broId = el('spoter-bro')?.value || others[0]?.id || null
+  const broCanSave = el('spoter-save')?.checked === true
+  writeSpoter({ on, broId, broCanSave })
+  renderSpoterSettings()
 }
 
 function setRadio(name, value) {
@@ -2112,6 +2626,8 @@ function beginRun(mode) {
   live.setStartedAt = null
   live.pendingGap = null
   live.restingExerciseId = null
+  live.spoter = null
+  if (spoterOn()) ensureLiveSpoter()
   writeLive()
   writeSession(sessionState)
   resetRunChrome()
@@ -2177,8 +2693,13 @@ function arriveSession() {
 }
 
 function completeTraslado() {
+  const gap = live.pendingGap
+  if (!gap) return
   const now = Date.now()
-  const done = finishGapRun(live.pendingGap, now)
+  const timed = gap.mode === 'timed' && Number.isFinite(gap.seconds) && Number.isFinite(gap.startedAt)
+  const scheduledEnd = timed ? gap.startedAt + gap.seconds * 1000 : now
+  const endedAt = timed && scheduledEnd - now <= 0 ? scheduledEnd : now
+  const done = finishGapRun(gap, endedAt)
   if (done.gapRun) {
     live.gapsRun = [...(live.gapsRun || []), done.gapRun]
   }
@@ -2194,28 +2715,41 @@ function paintGapTime() {
   const gap = live.pendingGap
   const timed = gap && gap.mode === 'timed' && Number.isFinite(gap.seconds)
   const timer = el('gap-time')
+  const cueEl = el('gap-cue')
   if (!timer) return 0
   if (!timed) {
     timer.hidden = true
+    if (cueEl) {
+      cueEl.hidden = true
+      cueEl.textContent = ''
+    }
     return 0
   }
   timer.hidden = false
   const endsAt = gap.startedAt + gap.seconds * 1000
-  const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000))
+  const remainingMs = endsAt - Date.now()
+  const left = Math.max(0, Math.ceil(remainingMs / 1000))
   setText(timer, formatClock(left))
-  return left
+  const cue = countdownCue(remainingMs, 'start')
+  if (cueEl) {
+    cueEl.hidden = !cue?.label
+    cueEl.textContent = cue?.label || ''
+  }
+  fireCue(gapCued, cue)
+  return remainingMs
 }
 
 function startGapClock() {
   clearGapClock()
+  resetCueBucket(gapCued)
   const gap = live.pendingGap
   if (!gap || gap.mode !== 'timed' || !Number.isFinite(gap.seconds)) return
-  if (paintGapTime() <= 0) {
+  if (paintGapTime() <= -REST_TAIL_MS) {
     completeTraslado()
     return
   }
   gapTimerId = window.setInterval(() => {
-    if (paintGapTime() <= 0) completeTraslado()
+    if (paintGapTime() <= -REST_TAIL_MS) completeTraslado()
   }, 250)
 }
 
@@ -2255,6 +2789,10 @@ function goToStrength() {
   clearGapClock()
   Promise.resolve(releaseWakeLock()).catch(() => {})
   ensureStrengthFocus()
+  if (spoterOn()) {
+    ensureLiveSpoter()
+    ensureSpoterTick()
+  }
   openSessionView('fuerza', { replace: true })
 }
 
@@ -2297,6 +2835,7 @@ function abortSession() {
   clearTestTimers(true)
   clearRest()
   clearGapClock()
+  clearSpoterTick()
   Promise.resolve(releaseWakeLock()).catch(() => {})
   clearStoredSession()
   clearLive()
@@ -2316,6 +2855,7 @@ function leaveSessionToTabs() {
   if (!sessionState) return
   clearRest()
   clearGapClock()
+  clearSpoterTick()
   if (live.view === 'curso' && sessionState.pausedAt == null) {
     pauseSession()
   }
@@ -2655,10 +3195,18 @@ function renderStrength() {
     : `Tren inferior · semana ${live.strength.legsWeek}`
   host.append(label)
   host.append(strengthCard(exercise, { focus: true }))
-  if (rest.active) {
+  if (spoterOn()) {
+    paintSpoterBoard()
+    ensureSpoterTick()
     const overlay = el('rest-overlay')
-    if (overlay) overlay.hidden = false
-    paintRest()
+    if (overlay) overlay.hidden = true
+  } else {
+    paintSpoterBoard()
+    if (rest.active) {
+      const overlay = el('rest-overlay')
+      if (overlay) overlay.hidden = false
+      paintRest()
+    }
   }
 }
 
@@ -2737,8 +3285,22 @@ function strengthCard(exercise, options = {}) {
       const confirm = document.createElement('button')
       confirm.type = 'button'
       confirm.className = 'btn primary block'
-      confirm.textContent = 'Confirmar serie'
+      confirm.textContent = spoterOn() && live.spoter?.focusId
+        ? `Confirmar · ${profileName(live.spoter.focusId)}`
+        : 'Confirmar serie'
+      confirm.disabled = confirmLocked()
       confirm.addEventListener('click', () => {
+        if (spoterOn()) {
+          const who = live.spoter?.focusId
+          if (!confirmSpoterSet(exercise, undefined)) return
+          if (who === activeUserId) {
+            const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
+            onStrengthSetConfirmed(fresh)
+          } else {
+            renderStrength()
+          }
+          return
+        }
         live.strength = confirmSet(live.strength, exercise.id, undefined, clockForSet())
         writeLive()
         const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
@@ -2755,6 +3317,7 @@ function strengthCard(exercise, options = {}) {
   omit.className = 'btn ghost block'
   omit.style.marginTop = '8px'
   omit.textContent = exercise.omitted ? 'Deshacer omitir' : 'Omitir'
+  omit.disabled = omitLocked()
   omit.addEventListener('click', () => {
     live.strength = omitExercise(live.strength, exercise.id)
     ensureStrengthFocus()
@@ -2781,8 +3344,22 @@ function sideStepper(exercise, side, title) {
     const confirm = document.createElement('button')
     confirm.type = 'button'
     confirm.className = 'btn primary block'
-    confirm.textContent = `Confirmar ${title.toLowerCase()}`
+    confirm.textContent = spoterOn() && live.spoter?.focusId
+      ? `Confirmar · ${profileName(live.spoter.focusId)}`
+      : `Confirmar ${title.toLowerCase()}`
+    confirm.disabled = confirmLocked()
     confirm.addEventListener('click', () => {
+      if (spoterOn()) {
+        const who = live.spoter?.focusId
+        if (!confirmSpoterSet(exercise, side)) return
+        if (who === activeUserId) {
+          const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
+          onStrengthSetConfirmed(fresh)
+        } else {
+          renderStrength()
+        }
+        return
+      }
       live.strength = confirmSet(live.strength, exercise.id, side, clockForSet())
       writeLive()
       const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
@@ -2934,6 +3511,26 @@ function renderSummary() {
     : '<div class="row"><span>Sin series</span><b>—</b></div>'
   forceCard.innerHTML = `<div class="sess-head"><span class="sess-name">Series × reps</span></div><div class="rows">${rows}</div>`
   host.append(forceCard)
+  const cfg = readSpoter()
+  const sumBox = el('sum-spoter')
+  const sumBody = el('sum-spoter-body')
+  const broSave = el('spoter-bro-save')
+  if (sumBox) {
+    const marks = collectSpoterMarks()
+    const show = cfg.on && marks.length > 0
+    sumBox.hidden = !show
+    if (show && sumBody) {
+      const [ownerId, broId] = spoterPairIds()
+      const sumKind = (who, kind) => marks.filter((mark) => mark.who === who && mark.kind === kind).reduce((a, m) => a + m.sec, 0)
+      sumBody.innerHTML = `<div class="sess-head"><span class="sess-name">Spoter</span></div>
+        <div class="rows">
+          <div class="row"><span>${profileName(ownerId)} serie</span><b class="num">${formatClock(sumKind(ownerId, 'set'))}</b></div>
+          <div class="row"><span>${profileName(broId)} serie</span><b class="num">${formatClock(sumKind(broId, 'set'))}</b></div>
+          <div class="row"><span>Tiempo muerto</span><b class="num">${formatClock(sumKind('dead', 'dead'))}</b></div>
+        </div>`
+    }
+  }
+  if (broSave) broSave.hidden = !cfg.broCanSave
 }
 
 function saveCurrentSession() {
@@ -2955,6 +3552,7 @@ function saveCurrentSession() {
     strength: countedStrength(live.strength),
     strengthStartedAt: live.strengthStartedAt,
     gapsRun: live.gapsRun || [],
+    spoterMarks: collectSpoterMarks(),
     feel,
     discomfort: hurt,
     discomfortNote: el('hurt-note')?.value || undefined,
@@ -3522,7 +4120,10 @@ function onCreateProfile(name, { select, statusId, inputId }) {
   if (input) input.value = ''
   setProfileStatus(statusId, '')
   if (select) activateProfile(result.user.id)
-  else renderProfiles()
+  else {
+    renderProfiles()
+    renderSpoterSettings()
+  }
 }
 
 function onProfileClick(event) {
@@ -3646,6 +4247,19 @@ function boot() {
     if (live.rest?.endedAt != null) return
     finishRest({ skipped: true })
   })
+  el('spoter-live')?.addEventListener('click', (event) => {
+    const play = event.target.closest('[data-spoter-play]')
+    if (play && !play.classList.contains('is-off')) {
+      onSpoterPlay(play.getAttribute('data-spoter-play'))
+      return
+    }
+    const card = event.target.closest('[data-spoter-focus]')
+    if (card) onSpoterFocus(card.getAttribute('data-spoter-focus'))
+  })
+  el('spoter-on')?.addEventListener('change', persistSpoterFromUi)
+  el('spoter-save')?.addEventListener('change', persistSpoterFromUi)
+  el('spoter-bro')?.addEventListener('change', persistSpoterFromUi)
+  el('spoter-bro-save')?.addEventListener('click', saveCurrentSession)
   el('gap-cta')?.addEventListener('click', () => {
     if (!live.pendingGap) return
     completeTraslado()
