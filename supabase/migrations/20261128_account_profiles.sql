@@ -63,3 +63,6 @@ end $$;
 
 comment on table public.account_profiles is
   'Sync aditivo por perfil. blob: SYNC_FIELDS (sin session/live). theme: lima|rosa|azul|rojo. user_blobs queda solo para recuperación legada.';
+
+grant select, insert, update, delete on table public.user_blobs to authenticated;
+grant select, insert, update, delete on table public.account_profiles to authenticated;
