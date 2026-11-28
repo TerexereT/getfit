@@ -30,10 +30,17 @@ test('Ajustes conserva ids de Sonido, Testeo, Reportar bug e instalación', () =
     'report-bug',
     'profiles-list',
     'profile-create',
+    'cuenta-status',
+    'cuenta-setup',
+    'cuenta-in',
+    'cuenta-up',
+    'cuenta-out',
+    'cuenta-recover',
   ]
   for (const id of ids) {
     assert.ok(ajustes.includes(`id="${id}"`), id)
   }
+  assert.match(ajustes, />Cuenta</)
   assert.match(ajustes, />Sonido</)
   assert.match(ajustes, />Permisos</)
   assert.match(ajustes, />Instalación</)

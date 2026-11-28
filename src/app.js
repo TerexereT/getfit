@@ -52,6 +52,15 @@ import {
   deleteUser,
   setActiveUser,
 } from './users.js'
+import { bumpUpdatedAt } from './sync.js'
+import {
+  bootCuenta,
+  renderCuenta,
+  signIn as cuentaSignIn,
+  signUp as cuentaSignUp,
+  signOut as cuentaSignOut,
+  recoverPassword as cuentaRecover,
+} from './supabaseClient.js'
 
 let store
 let activeKeys = STORAGE_KEYS
@@ -433,6 +442,10 @@ function bindUser(userId) {
   histAnchorMs = Date.now()
 }
 
+function cuentaCtx() {
+  return { storage: localStorage, keys: activeKeys, userId: activeUserId }
+}
+
 function route() {
   if (profileGate && !sessionState) {
     showProfileGate()
@@ -577,7 +590,10 @@ function readActiveJson(key) {
 function writeActiveJson(key, value) {
   if (!key) return
   try {
-    localStorage.setItem(key, JSON.stringify(value))
+    const next = JSON.stringify(value)
+    const prev = localStorage.getItem(key)
+    localStorage.setItem(key, next)
+    if (prev !== next) bumpUpdatedAt(localStorage, activeKeys)
   } catch { /* el estado sigue en memoria */ }
 }
 
@@ -1809,6 +1825,7 @@ function renderSettings() {
   if (diag) diag.textContent = buildReport(collectSnapshot())
   renderProfiles()
   renderSpoterSettings()
+  renderCuenta()
 }
 
 function renderSpoterSettings() {
@@ -4482,6 +4499,21 @@ function boot() {
   })
   el('profile-rename-save')?.addEventListener('click', confirmRenameProfile)
   el('profile-delete-confirm')?.addEventListener('click', confirmDeleteProfile)
+  el('cuenta-in')?.addEventListener('click', async () => {
+    const result = await cuentaSignIn(el('cuenta-email')?.value, el('cuenta-pass')?.value, cuentaCtx())
+    if (result.ok) route()
+  })
+  el('cuenta-up')?.addEventListener('click', async () => {
+    const result = await cuentaSignUp(el('cuenta-email')?.value, el('cuenta-pass')?.value, cuentaCtx())
+    if (result.ok && !result.confirmEmail) route()
+  })
+  el('cuenta-out')?.addEventListener('click', async () => {
+    await cuentaSignOut()
+    renderCuenta()
+  })
+  el('cuenta-recover')?.addEventListener('click', () => {
+    void cuentaRecover(el('cuenta-email')?.value)
+  })
   document.querySelectorAll('[data-close]').forEach((button) => {
     button.addEventListener('click', () => {
       closeModal(button.closest('.modal'))
@@ -4522,6 +4554,7 @@ function boot() {
   window.addEventListener('hashchange', () => {
     route()
   })
+  void bootCuenta(cuentaCtx(), { onApplied: () => route() })
   restoreOrRoute()
 }
 

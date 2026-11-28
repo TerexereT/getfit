@@ -1,5 +1,6 @@
 import { META_KEY, STORAGE_KEYS, keysFor } from './config.js'
 import { seedFor } from './routineConfig.js'
+import { updatedAtKey } from './sync.js'
 
 const USER_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const NAME_MAX = 40
@@ -115,6 +116,18 @@ export function renameUser(storage, userId, name) {
   return { ok: true, user: cloneUser(user) }
 }
 
+export function setCloudUid(storage, userId, cloudUid) {
+  const meta = loadMeta(storage)
+  if (!meta) return { ok: false, error: 'Sin perfiles' }
+  const user = meta.users.find((row) => row.id === userId)
+  if (!user) return { ok: false, error: 'Perfil no encontrado' }
+  if (cloudUid == null || cloudUid === '') delete user.cloudUid
+  else user.cloudUid = String(cloudUid)
+  user.updatedAt = Date.now()
+  saveMeta(storage, meta)
+  return { ok: true, user: cloneUser(user) }
+}
+
 export function deleteUser(storage, userId) {
   const meta = loadMeta(storage)
   if (!meta) return { ok: false, error: 'Sin perfiles' }
@@ -123,9 +136,11 @@ export function deleteUser(storage, userId) {
   }
   const index = meta.users.findIndex((row) => row.id === userId)
   if (index < 0) return { ok: false, error: 'Perfil no encontrado' }
-  for (const key of Object.values(keysFor(userId))) {
+  const profileKeys = keysFor(userId)
+  for (const key of Object.values(profileKeys)) {
     storage.removeItem(key)
   }
+  storage.removeItem(updatedAtKey(profileKeys))
   meta.users.splice(index, 1)
   if (meta.activeUserId === userId) meta.activeUserId = meta.users[0].id
   saveMeta(storage, meta)

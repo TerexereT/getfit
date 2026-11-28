@@ -2,6 +2,7 @@ import { STORAGE_KEYS } from './config.js'
 import { seedCalendar, addSoftDay } from './calendar.js'
 import { SEED_PLAN, snapshotPlan } from './plan.js'
 import { SEED_ROUTINES } from './routine.js'
+import { bumpUpdatedAt, SYNC_FIELDS } from './sync.js'
 
 const MSG_INT = 'Debe ser un número entero'
 const MSG_SEC = 'Entre 5 y 1800 s'
@@ -139,6 +140,14 @@ function sanitizeScheduleTime(value) {
  * `list()` siembra si la clave está vacía, ausente o el JSON no es un array.
  */
 export function createStore(storage, keys = STORAGE_KEYS) {
+  function domainFingerprint() {
+    return SYNC_FIELDS.map((field) => (keys[field] ? storage.getItem(keys[field]) : '') ?? '').join('\n')
+  }
+
+  function bumpIfChanged(before) {
+    if (domainFingerprint() !== before) bumpUpdatedAt(storage, keys)
+  }
+
   function readRawRoutines() {
     const raw = storage.getItem(keys.routines)
     if (raw == null || String(raw).trim() === '') return null
@@ -172,22 +181,26 @@ export function createStore(storage, keys = STORAGE_KEYS) {
   function create(data) {
     const result = validateRoutine(data)
     if (!result.ok) return { ok: false, errors: result.errors }
+    const before = domainFingerprint()
     const routines = list()
     const routine = { ...fieldsOf(data), id: newId(routines) }
     routines.push(routine)
     writeRoutines(routines)
+    bumpIfChanged(before)
     return { ok: true, routine: cloneRoutine(routine) }
   }
 
   function update(id, data) {
     const result = validateRoutine(data)
     if (!result.ok) return { ok: false, errors: result.errors }
+    const before = domainFingerprint()
     const routines = list()
     const index = routines.findIndex((routine) => routine.id === id)
     if (index < 0) return { ok: false, error: 'Rutina no encontrada' }
     const routine = { ...fieldsOf(data), id }
     routines[index] = routine
     writeRoutines(routines)
+    bumpIfChanged(before)
     return { ok: true, routine: cloneRoutine(routine) }
   }
 
@@ -215,8 +228,10 @@ export function createStore(storage, keys = STORAGE_KEYS) {
 
   function saveSettings(patch) {
     const extra = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {}
+    const before = domainFingerprint()
     const clean = sanitizeSettings({ ...readSettings(), ...extra }, list())
     writeSettings(clean)
+    bumpIfChanged(before)
     return clean
   }
 
@@ -228,9 +243,11 @@ export function createStore(storage, keys = STORAGE_KEYS) {
     if (!routines.some((routine) => routine.id === id)) {
       return { ok: false, error: 'Rutina no encontrada' }
     }
+    const before = domainFingerprint()
     const next = routines.filter((routine) => routine.id !== id)
     writeRoutines(next)
     writeSettings(sanitizeSettings(readSettings(), next))
+    bumpIfChanged(before)
     return { ok: true }
   }
 
@@ -248,6 +265,7 @@ export function createStore(storage, keys = STORAGE_KEYS) {
   }
 
   function resetSeeds() {
+    const before = domainFingerprint()
     const routines = list()
     for (const seed of SEED_ROUTINES) {
       const copy = { ...seed }
@@ -256,6 +274,7 @@ export function createStore(storage, keys = STORAGE_KEYS) {
       else routines.push(copy)
     }
     writeRoutines(routines)
+    bumpIfChanged(before)
     return list()
   }
 
@@ -287,8 +306,10 @@ export function createStore(storage, keys = STORAGE_KEYS) {
   }
 
   function savePlan(plan) {
+    const before = domainFingerprint()
     const snap = snapshotPlan(plan && typeof plan === 'object' ? plan : SEED_PLAN)
     writePlan(snap)
+    bumpIfChanged(before)
     return snapshotPlan(snap)
   }
 
@@ -326,14 +347,20 @@ export function createStore(storage, keys = STORAGE_KEYS) {
   }
 
   function saveCalendar(dates) {
+    const before = domainFingerprint()
     const list = Array.isArray(dates) ? dates.filter((item) => item && typeof item.atIso === 'string').map(cloneDay) : []
     writeCalendar(list)
+    bumpIfChanged(before)
     return getCalendar()
   }
 
   function addCalendarDay(candidate, clock) {
+    const before = domainFingerprint()
     const result = addSoftDay(getCalendar(), candidate, clock)
-    if (result.ok) writeCalendar(result.dates)
+    if (result.ok) {
+      writeCalendar(result.dates)
+      bumpIfChanged(before)
+    }
     return result
   }
 
@@ -361,8 +388,10 @@ export function createStore(storage, keys = STORAGE_KEYS) {
   }
 
   function saveHistory(rows) {
+    const before = domainFingerprint()
     const list = Array.isArray(rows) ? rows.map((row) => structuredClone(row)) : []
     writeHistory(list)
+    bumpIfChanged(before)
     return listHistory()
   }
 

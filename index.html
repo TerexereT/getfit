@@ -578,6 +578,22 @@
       <p class="set-help" id="profiles-status" aria-live="polite"></p>
     </div>
 
+    <div class="eyebrow section-label">Cuenta</div>
+    <div class="set-card card" id="cuenta-card">
+      <p class="set-help" id="cuenta-setup">Faltan la URL y la anon key de Supabase. Pegálas en <code>src/supabase.public.js</code>. Sin eso la app sigue en este teléfono.</p>
+      <div id="cuenta-form" hidden>
+        <label class="set-title" for="cuenta-email">Correo</label>
+        <input class="input" id="cuenta-email" type="email" autocomplete="username" style="margin-top:10px">
+        <label class="set-title" for="cuenta-pass" style="display:block;margin-top:12px">Contraseña</label>
+        <input class="input" id="cuenta-pass" type="password" autocomplete="current-password" style="margin-top:10px">
+        <button class="btn primary block" type="button" id="cuenta-in" style="margin-top:10px">Entrar</button>
+        <button class="btn block" type="button" id="cuenta-up" style="margin-top:8px">Registrar</button>
+        <button class="btn block" type="button" id="cuenta-recover" style="margin-top:8px">Recuperar clave</button>
+        <button class="btn block" type="button" id="cuenta-out" style="margin-top:8px" hidden>Cerrar sesión</button>
+      </div>
+      <p class="set-help" id="cuenta-status" aria-live="polite"></p>
+    </div>
+
     <div class="eyebrow section-label">Spoter</div>
     <div class="set-card card" id="spoter-card">
       <div class="switch-row">

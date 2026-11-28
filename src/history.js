@@ -2,6 +2,7 @@
 
 import { STORAGE_KEYS } from './config.js'
 import { TIME_ZONE, zonedIso, localYmd } from './calendar.js'
+import { bumpUpdatedAt } from './sync.js'
 
 const STATUSES = new Set(['complete', 'adapted', 'walk-only'])
 const GRAINS = new Set(['day', 'week', 'month', 'year'])
@@ -78,7 +79,10 @@ function readRows(storage, keys = STORAGE_KEYS) {
 }
 
 function writeRows(storage, rows, keys = STORAGE_KEYS) {
-  storage.setItem(keys.history, JSON.stringify(rows))
+  const next = JSON.stringify(rows)
+  const prev = storage.getItem(keys.history)
+  storage.setItem(keys.history, next)
+  if (prev !== next) bumpUpdatedAt(storage, keys)
 }
 
 function newId(rows) {
