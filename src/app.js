@@ -1078,8 +1078,7 @@ function renderSettings() {
   for (const input of document.querySelectorAll('input[name="sched-day"]')) {
     input.checked = days.has(Number(input.value))
   }
-  const hora = el('hora')
-  if (hora) hora.value = settings.scheduleTime
+  fillTimeSelects(settings.scheduleTime)
   const rem = el('reminders-enabled')
   if (rem) rem.checked = settings.remindersEnabled === true
   const reminder = applyReminderSync()
@@ -2334,9 +2333,50 @@ function renderHistory() {
   }
 }
 
+function parseScheduleTime(value) {
+  const match = String(value || '').match(/^(\d{1,2}):(\d{2})$/)
+  if (!match) return { hour: 16, minute: 30 }
+  return {
+    hour: Math.min(23, Math.max(0, Number(match[1]))),
+    minute: Math.min(59, Math.max(0, Number(match[2]))),
+  }
+}
+
+function fillTimeSelects(value) {
+  const hourEl = el('hora-h')
+  const minuteEl = el('hora-m')
+  if (!hourEl || !minuteEl) return
+  if (hourEl.options.length === 0) {
+    for (let hour = 0; hour < 24; hour += 1) {
+      const opt = document.createElement('option')
+      opt.value = String(hour).padStart(2, '0')
+      opt.textContent = opt.value
+      hourEl.append(opt)
+    }
+  }
+  if (minuteEl.options.length === 0) {
+    for (let minute = 0; minute < 60; minute += 5) {
+      const opt = document.createElement('option')
+      opt.value = String(minute).padStart(2, '0')
+      opt.textContent = opt.value
+      minuteEl.append(opt)
+    }
+  }
+  const { hour, minute } = parseScheduleTime(value)
+  const snapped = Math.round(minute / 5) * 5 % 60
+  hourEl.value = String(hour).padStart(2, '0')
+  minuteEl.value = String(snapped).padStart(2, '0')
+}
+
+function readScheduleTime() {
+  const hour = el('hora-h')?.value || '16'
+  const minute = el('hora-m')?.value || '30'
+  return `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`
+}
+
 function saveScheduleFromUi() {
   const days = [...document.querySelectorAll('input[name="sched-day"]:checked')].map((input) => Number(input.value))
-  const time = el('hora')?.value || '16:30'
+  const time = readScheduleTime()
   store.saveSettings({ scheduleDays: days, scheduleTime: time })
   const [hour, minute] = time.split(':').map(Number)
   const dates = store.getCalendar().map((day) => {
@@ -2424,7 +2464,8 @@ function boot() {
   for (const input of document.querySelectorAll('input[name="sched-day"]')) {
     input.addEventListener('change', saveScheduleFromUi)
   }
-  el('hora')?.addEventListener('change', saveScheduleFromUi)
+  el('hora-h')?.addEventListener('change', saveScheduleFromUi)
+  el('hora-m')?.addEventListener('change', saveScheduleFromUi)
   el('reminders-enabled')?.addEventListener('change', () => {
     toggleReminders(el('reminders-enabled').checked)
   })

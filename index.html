@@ -325,10 +325,14 @@
       </div>
       <p class="hint set-help">Dejar un día sin trote entre salidas. Un tercer día suave no alarga intervalos ni piernas.</p>
     </div>
-    <div class="set-card card time-card" style="margin-top:10px">
+    <div class="set-card card" style="margin-top:10px">
       <div class="field time-field" style="margin:0">
-        <label for="hora">Hora (America/Montevideo)</label>
-        <input class="input num" id="hora" type="time" value="16:30" step="60">
+        <span class="set-title" id="l-hora">Hora (America/Montevideo)</span>
+        <div class="time-row" role="group" aria-labelledby="l-hora">
+          <select id="hora-h" aria-label="Hora"></select>
+          <span class="time-sep" aria-hidden="true">:</span>
+          <select id="hora-m" aria-label="Minutos"></select>
+        </div>
       </div>
     </div>
 

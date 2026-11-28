@@ -32,42 +32,62 @@ export function measureEnvTopPx(doc = typeof document === 'undefined' ? undefine
   }
 }
 
+function isStandalone() {
+  return navigator.standalone === true
+    || window.matchMedia('(display-mode: standalone)').matches
+}
+
+/** Altura del marco de la PWA. En standalone no usar visualViewport (deja hueco negro abajo). */
+export function appFrameHeight({ standalone, innerHeight, visualHeight } = {}) {
+  const inner = Number(innerHeight)
+  const visual = Number(visualHeight)
+  if (standalone) {
+    if (Number.isFinite(inner) && inner > 0) return Math.round(inner)
+    if (Number.isFinite(visual) && visual > 0) return Math.round(visual)
+    return 0
+  }
+  const candidates = [inner, visual].filter((value) => Number.isFinite(value) && value > 0)
+  if (candidates.length === 0) return 0
+  return Math.round(Math.max(...candidates))
+}
+
 export function applyViewport() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return
   const isIPhone = /iPhone/.test(navigator.userAgent || '')
-  const standalone = navigator.standalone === true
-    || window.matchMedia('(display-mode: standalone)').matches
+  const standalone = isStandalone()
   const envTopPx = measureEnvTopPx(document)
   const vv = window.visualViewport
-  const height = Math.round(vv?.height || window.innerHeight || 0)
-  const offsetTop = Math.round(vv?.offsetTop || 0)
+  const height = appFrameHeight({
+    standalone,
+    innerHeight: window.innerHeight,
+    visualHeight: vv?.height,
+  })
   const fix = topInsetFix({
     standalone,
     envTopPx,
-    innerHeight: height,
+    innerHeight: height || window.innerHeight,
     screenHeight: window.screen?.height,
     isIPhone,
   })
   const root = document.documentElement
   root.style.setProperty('--sat-fix', `${fix}px`)
-  // Altura visible real: evita el hueco del chrome inferior del navegador.
   if (height > 0) root.style.setProperty('--app-height', `${height}px`)
+  else root.style.removeProperty('--app-height')
+
   if (document.body) {
-    document.body.style.top = offsetTop ? `${offsetTop}px` : '0'
+    document.body.style.top = '0'
+    document.body.style.height = height > 0 ? `${height}px` : ''
   }
   const app = document.getElementById('app')
   if (app) {
+    app.style.top = '0'
     app.style.height = height > 0 ? `${height}px` : ''
-    app.style.top = offsetTop ? `${offsetTop}px` : '0'
   }
   if (!viewportListening) {
     viewportListening = true
     window.addEventListener('resize', applyViewport)
     window.addEventListener('orientationchange', applyViewport)
     window.addEventListener('pageshow', applyViewport)
-    if (vv) {
-      vv.addEventListener('resize', applyViewport)
-      vv.addEventListener('scroll', applyViewport)
-    }
+    if (vv) vv.addEventListener('resize', applyViewport)
   }
 }

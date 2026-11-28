@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { topInsetFix } from '../src/viewport.js'
+import { topInsetFix, appFrameHeight } from '../src/viewport.js'
 
 const full = { innerHeight: 926, screenHeight: 926 }
 
@@ -29,6 +29,12 @@ test('B10 no aplica inset si env ya es 47, no es standalone o no es iPhone', () 
   assert.equal(topInsetFix({ standalone: true, isIPhone: true, envTopPx: 47, ...full }), 0)
   assert.equal(topInsetFix({ standalone: false, isIPhone: true, envTopPx: 0, ...full }), 0)
   assert.equal(topInsetFix({ standalone: true, isIPhone: false, envTopPx: 0, ...full }), 0)
+})
+
+test('en standalone usa innerHeight y no el visualViewport más chico', () => {
+  assert.equal(appFrameHeight({ standalone: true, innerHeight: 926, visualHeight: 800 }), 926)
+  assert.equal(appFrameHeight({ standalone: false, innerHeight: 800, visualHeight: 700 }), 800)
+  assert.equal(appFrameHeight({ standalone: false, innerHeight: 700, visualHeight: 800 }), 800)
 })
 
 test('no aplica 47 si la pantalla y la ventana difieren en 4 px o más', () => {
