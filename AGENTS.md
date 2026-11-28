@@ -2,7 +2,7 @@
 
 PWA de trote suave y barras (MVP). Stack: HTML + CSS + JavaScript en ES modules, sin build y sin dependencias. Tests con `node --test`.
 
-Pantallas: **Hoy · Historial · Ajustes**. El editor de rutinas libres vive en Ajustes › Rutinas avanzadas. El flujo principal es plan de niveles + fuerza, no el selector de semana.
+Pantallas: **Hoy · Historial · Ajustes**. El editor de rutinas libres vive en Ajustes › Rutinas avanzadas. El flujo principal es plan de niveles + fuerza, no el selector de semana. Usuarios, tab Rutina y Play central están solo en el prototipo del workspace (`.claude/prototypes/getfit-usuarios-rutina/index.html`, fuera de este repo); esta app sigue de usuario único hasta el plan de funciones de sistema.
 
 ## Comandos
 
