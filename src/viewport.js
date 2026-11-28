@@ -39,7 +39,7 @@ function isStandalone() {
 
 /**
  * Altura forzada por JS.
- * En standalone → null (CSS inset/100dvh; forzar px hace que el tabbar “suba” a los segundos).
+ * En standalone → null (el CSS usa inset + height:auto; 100dvh/px hacen subir el tabbar).
  * En navegador → max(inner, visual) para cubrir el chrome.
  */
 export function appFrameHeight({ standalone, innerHeight, visualHeight } = {}) {
@@ -54,32 +54,23 @@ function clearFrameHeight() {
   const root = document.documentElement
   root.style.removeProperty('--app-height')
   if (document.body) {
-    document.body.style.top = '0'
-    document.body.style.height = ''
+    document.body.style.removeProperty('top')
+    document.body.style.removeProperty('height')
   }
   const app = document.getElementById('app')
   if (app) {
-    app.style.top = ''
-    app.style.left = ''
-    app.style.right = ''
-    app.style.bottom = ''
-    app.style.height = ''
-    app.style.width = ''
+    app.style.removeProperty('top')
+    app.style.removeProperty('left')
+    app.style.removeProperty('right')
+    app.style.removeProperty('bottom')
+    app.style.removeProperty('height')
+    app.style.removeProperty('width')
   }
 }
 
 function applyFrameHeight(height) {
   const root = document.documentElement
   root.style.setProperty('--app-height', `${height}px`)
-  if (document.body) {
-    document.body.style.top = '0'
-    document.body.style.height = `${height}px`
-  }
-  const app = document.getElementById('app')
-  if (app) {
-    app.style.top = '0'
-    app.style.height = `${height}px`
-  }
 }
 
 export function applyViewport() {
