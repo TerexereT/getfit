@@ -75,8 +75,8 @@ test('E6 Semana 1 produce 36 cues únicas y la última es finish', () => {
     assert.ok(cues[i].atMs >= cues[i - 1].atMs)
   }
   assert.equal(cues.filter((cue) => cue.type === 'count').length, 27)
-  assert.equal(cues.filter((cue) => cue.type === 'start').length, 8)
-  assert.equal(cues.filter((cue) => cue.type === 'finish').length, 1)
+  assert.equal(cues.filter((cue) => cue.type === 'start').length, 4)
+  assert.equal(cues.filter((cue) => cue.type === 'finish').length, 5)
   const ends = new Set(tl.filter((segment) => segment.durationMs != null).map((segment) => segment.startMs + segment.durationMs))
   assert.equal(cues.some((cue) => ends.has(cue.atMs)), false)
   assert.equal(cues.at(-1).type, 'finish')
@@ -103,7 +103,7 @@ test('B2 un tiempo negativo equivale al instante 0', () => {
   assert.deepEqual(positionAt(tl, -500), positionAt(tl, 0))
 })
 
-test('B3 un trote de 5 s cabe con count×3 y start, sin cue en el límite', () => {
+test('B3 un trote de 5 s cabe con count×3 y finish, sin cue en el límite', () => {
   const routine = {
     id: 'b3', name: 'Mínimo', warmupSec: 0, jogSec: 5, walkSec: 90, blocks: 1, cooldownSec: null,
   }
@@ -112,7 +112,7 @@ test('B3 un trote de 5 s cabe con count×3 y start, sin cue en el límite', () =
   const delJog = cues.filter((cue) => cue.id.startsWith('0-'))
   assert.equal(delJog.length, 4)
   assert.deepEqual(delJog.map((cue) => cue.atMs), [1000, 2000, 3000, 4000])
-  assert.deepEqual(delJog.map((cue) => cue.type), ['count', 'count', 'count', 'start'])
+  assert.deepEqual(delJog.map((cue) => cue.type), ['count', 'count', 'count', 'finish'])
   assert.equal(cues.some((cue) => cue.atMs === 5000), false)
   for (const cue of cues) {
     const index = Number(cue.id.split('-')[0])
@@ -188,7 +188,7 @@ test('B12 un trote de 2 s solo emite los cues que caben desde su inicio', () => 
   const cues = cuesFor(tl)
   const jog = cues.filter((cue) => cue.id.startsWith('0-'))
   assert.deepEqual(jog.map((cue) => cue.atMs), [0, 1000])
-  assert.deepEqual(jog.map((cue) => cue.type), ['count', 'start'])
+  assert.deepEqual(jog.map((cue) => cue.type), ['count', 'finish'])
   assert.equal(cues.some((cue) => cue.atMs === 2000), false)
   for (const cue of cues) {
     const index = Number(cue.id.split('-')[0])

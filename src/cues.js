@@ -3,7 +3,7 @@ function tone(freq, durMs, offsetMs = 0) {
 }
 
 const COUNT = () => [tone(880, 100)]
-const START = () => [tone(1200, 180)]
+const START = () => [tone(1200, 520)]
 const FINISH = () => [tone(440, 520)]
 
 /**

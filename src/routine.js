@@ -107,7 +107,9 @@ export function cuesFor(timeline) {
     if (segment.durationMs == null) continue
     const end = segment.startMs + segment.durationMs
     const next = timeline[index + 1]
-    const closing = next?.kind === 'jog' || next?.kind === 'walk' ? 'start' : 'finish'
+    const closing = segment.kind === 'jog'
+      ? 'finish'
+      : (next?.kind === 'jog' || next?.kind === 'walk' ? 'start' : 'finish')
     const marks = [
       { seconds: 4, type: 'count' },
       { seconds: 3, type: 'count' },

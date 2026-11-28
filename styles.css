@@ -445,6 +445,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 .test-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .test-grid .btn { width: 100%; min-height: var(--tap); padding: 0 12px; }
 .test-grid .span2 { grid-column: 1 / -1; }
+.cycle-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cycle-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--tap); }
+.cycle-row .label { font-size: 15px; line-height: 1.35; flex: 1; }
+.cycle-row .btn { flex: none; min-height: var(--tap); padding: 0 14px; }
 .cue-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 2px; font-size: 15px; border-top: 1px solid var(--line); }
 .cue-row:first-child { border-top: 0; }
 .cue-row .wave { display: inline-flex; align-items: flex-end; gap: 4px; min-width: 56px; height: 18px; }

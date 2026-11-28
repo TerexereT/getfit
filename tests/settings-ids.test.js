@@ -25,6 +25,8 @@ test('Ajustes conserva ids de Sonido, Testeo, Reportar bug e instalación', () =
     'test-start',
     'test-finish',
     'test-demo',
+    'test-cycle-start',
+    'test-cycle-finish',
     'diag',
     'check-update',
     'report-bug',

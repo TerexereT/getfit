@@ -351,13 +351,18 @@ async function playTestCue(type) {
 }
 
 async function playTestDemo() {
+  return playTestCycle('start')
+}
+
+async function playTestCycle(closing) {
   clearTestTimers(!sessionState)
   const gen = testGen
   const settings = store.getSettings()
   setVolume(settings.volume)
   await unlockAudio({ mode: settings.audioMode, engine: settings.engine })
   if (gen !== testGen) return
-  for (const [type, delay] of [['count', 0], ['count', 1000], ['count', 2000], ['start', 3000]]) {
+  const end = closing === 'finish' ? 'finish' : 'start'
+  for (const [type, delay] of [['count', 0], ['count', 1000], ['count', 2000], [end, 3000]]) {
     const id = setTimeout(() => {
       if (gen !== testGen) return
       try { playCue(type) } catch { /* sigue el resto de la demo */ }
@@ -4479,6 +4484,8 @@ function boot() {
   el('test-start')?.addEventListener('click', () => { playTestCue('start') })
   el('test-finish')?.addEventListener('click', () => { playTestCue('finish') })
   el('test-demo')?.addEventListener('click', () => { playTestDemo() })
+  el('test-cycle-start')?.addEventListener('click', () => { playTestCycle('start') })
+  el('test-cycle-finish')?.addEventListener('click', () => { playTestCycle('finish') })
   el('test-sound').addEventListener('click', async () => {
     const settings = store.getSettings()
     setVolume(settings.volume)

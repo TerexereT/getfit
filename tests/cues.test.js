@@ -30,7 +30,7 @@ test('E19 paleta count, start y finish', () => {
   const finishFreq = Math.min(...finish.map((tone) => tone.freq))
   const startFreq = Math.max(...start.map((tone) => tone.freq))
   assert.ok(finishFreq < startFreq)
-  assert.ok(spanMs(finish) > spanMs(start))
+  assert.equal(spanMs(start), spanMs(finish))
 })
 
 test('X11 un tipo de cue desconocido no tiene tonos', () => {
