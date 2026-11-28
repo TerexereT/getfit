@@ -246,6 +246,19 @@ export function currentExerciseIndex(state) {
   return state.exercises.findIndex((exercise) => !isExerciseComplete(exercise))
 }
 
+/** Hay ≥1 ejercicio con ID y nombre para la semana vigente. */
+export function hasApplicableStrength(plan, legsWeek) {
+  const state = createStrengthState({
+    catalog: plan?.strength,
+    planSnapshot: plan,
+    legsWeek,
+  })
+  return state.exercises.some((item) => (
+    typeof item?.id === 'string' && item.id
+    && typeof item.name === 'string' && item.name.trim()
+  ))
+}
+
 /** Arreglo de ejercicios con sets contados (lo real, no lo prescrito) para history. */
 export function countedStrength(state) {
   if (!state || !Array.isArray(state.exercises)) return []

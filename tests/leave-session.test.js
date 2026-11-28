@@ -56,6 +56,15 @@ test('openJornadaDialog con sesión abre la sesión, no el diálogo', () => {
   assert.ok(body.indexOf('if (sessionState)') < body.indexOf("openDialog('dlg-jornada')"))
 })
 
+test('boot espera bootCuenta antes de restoreOrRoute', () => {
+  const body = fnBody('boot')
+  const awaitAt = body.indexOf('await bootCuenta')
+  const restoreAt = body.lastIndexOf('restoreOrRoute')
+  assert.ok(awaitAt >= 0, 'boot debe await bootCuenta')
+  assert.ok(restoreAt > awaitAt, 'restoreOrRoute va después de await bootCuenta')
+  assert.match(body, /rebindFromMeta\s*\(/)
+})
+
 test('sin pausa el elapsed sigue creciendo', () => {
   const state = session.start('s1', 1000)
   assert.equal(state.pausedAt, null)

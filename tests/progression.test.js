@@ -62,6 +62,34 @@ test('esfuerzo too_hard no ofrece subida', () => {
   assert.equal(result.level, undefined)
 })
 
+test('salidas strength-only no cuentan para ofrecer nivel', () => {
+  const result = suggestNext({
+    level: 1,
+    recentSessions: [
+      { level: 1, feel: 'comfortable', discomfort: false, mode: 'strength-only' },
+      { level: 1, feel: 'comfortable', discomfort: false, cardio: { mode: 'strength-only' } },
+    ],
+  })
+  assert.equal(result.action, 'none')
+  assert.equal(result.reason, 'no-sessions')
+})
+
+test('dos comfortable strength-only (solo cardio.mode) no ofrecen nivel', () => {
+  const rows = [
+    { level: 1, feel: 'comfortable', discomfort: false, cardio: { mode: 'strength-only' } },
+    { level: 1, feel: 'comfortable', discomfort: false, cardio: { mode: 'strength-only' } },
+  ]
+  const mapped = rows.map((row) => ({
+    level: row.level ?? row.levelId,
+    feel: row.feel,
+    discomfort: row.discomfort,
+    mode: row.mode ?? row.cardio?.mode,
+  }))
+  const result = suggestNext({ level: 1, recentSessions: mapped })
+  assert.notEqual(result.action, 'offer-level')
+  assert.equal(result.action, 'none')
+})
+
 test('una sola salida cómoda no ofrece subida', () => {
   const result = suggestNext({
     level: 1,

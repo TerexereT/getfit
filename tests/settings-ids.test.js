@@ -12,7 +12,7 @@ function section(name) {
   return match[0]
 }
 
-test('Ajustes conserva ids de Sonido, Testeo, Reportar bug e instalación', () => {
+test('Configuración conserva ids de Sonido, Testeo, Reportar bug e instalación', () => {
   const ajustes = section('ajustes')
   const ids = [
     'mode-seg',
@@ -30,19 +30,12 @@ test('Ajustes conserva ids de Sonido, Testeo, Reportar bug e instalación', () =
     'diag',
     'check-update',
     'report-bug',
-    'profiles-list',
-    'profile-create',
-    'cuenta-status',
-    'cuenta-setup',
-    'cuenta-in',
-    'cuenta-up',
-    'cuenta-out',
-    'cuenta-recover',
   ]
   for (const id of ids) {
     assert.ok(ajustes.includes(`id="${id}"`), id)
   }
-  assert.match(ajustes, />Cuenta</)
+  assert.match(ajustes, />Configuración</)
+  assert.match(ajustes, />Tema</)
   assert.match(ajustes, />Sonido</)
   assert.match(ajustes, />Permisos</)
   assert.match(ajustes, />Instalación</)
@@ -50,27 +43,38 @@ test('Ajustes conserva ids de Sonido, Testeo, Reportar bug e instalación', () =
   assert.match(ajustes, />Pitidos</)
   assert.match(ajustes, />Este dispositivo</)
   assert.match(ajustes, />Reportar bug</)
-  assert.match(ajustes, />Perfiles</)
+  assert.ok(ajustes.includes('id="profile-theme"'))
+  assert.ok(ajustes.includes('id="theme-seg"'))
   assert.doesNotMatch(ajustes, />Calendario</)
   assert.doesNotMatch(ajustes, />Señales</)
   assert.doesNotMatch(ajustes, />Plan activo</)
+  assert.doesNotMatch(ajustes, />Spoter</)
+  assert.doesNotMatch(ajustes, /id="spoter-on"/)
   assert.doesNotMatch(ajustes, /Referencia del carrusel/)
   assert.doesNotMatch(ajustes, /Editor libre/)
+  assert.doesNotMatch(ajustes, /id="profiles-list"/)
+  assert.doesNotMatch(ajustes, /id="account-login"/)
+  assert.doesNotMatch(ajustes, />Claro</)
+  assert.doesNotMatch(ajustes, />Océano</)
   assert.ok(html.includes('id="bug-text"'))
   assert.ok(html.includes('id="bug-submit"'))
   assert.ok(html.includes('id="dlg-bug"'))
+  assert.match(ajustes, /href="#perfil"/)
 })
 
-test('Calendario, Señales, Plan activo y Editor libre viven en Rutina', () => {
+test('Calendario, Señales, Spoter, Plan activo y Editor libre viven en Rutina', () => {
   const rutina = section('rutina')
   assert.match(rutina, />Calendario</)
   assert.match(rutina, />Señales</)
+  assert.match(rutina, />Spoter</)
   assert.match(rutina, />Plan activo</)
+  assert.match(rutina, />Fuerza</)
+  assert.ok(rutina.includes('id="strength-editor"'))
   assert.match(rutina, /Referencia del carrusel/)
   assert.match(rutina, />Editor libre</)
   assert.match(rutina, />Tu plan</)
   assert.match(rutina, />Entre etapas</)
-  for (const id of ['sched-day', 'hora-h', 'hora-m', 'reminders-enabled', 'plan-active', 'prefs-reset-manual']) {
+  for (const id of ['sched-day', 'hora-h', 'hora-m', 'reminders-enabled', 'plan-active', 'prefs-reset-manual', 'spoter-on', 'spoter-bro', 'spoter-save']) {
     assert.ok(rutina.includes(`id="${id}"`) || rutina.includes(`name="${id}"`), id)
   }
   assert.ok(rutina.includes('href="#rutinas"'))
@@ -96,7 +100,10 @@ test('Tabbar de 5 y diálogo de jornada', () => {
   assert.match(html, /data-tab="hoy"/)
   assert.match(html, /data-tab="historial"/)
   assert.match(html, /data-tab="rutina"/)
-  assert.match(html, /data-tab="ajustes"/)
+  assert.match(html, /data-tab="perfil"/)
+  assert.doesNotMatch(html, /data-tab="ajustes"/)
+  assert.match(html, /href="#perfil"/)
+  assert.match(html, /href="#ajustes"/)
   assert.match(html, /id="dlg-jornada"/)
   assert.match(html, /id="dlg-start"/)
   assert.match(html, /id="dlg-walk"/)
@@ -108,4 +115,69 @@ test('Tabbar de 5 y diálogo de jornada', () => {
   assert.match(jornada, /id="dlg-start"/)
   assert.match(jornada, /id="dlg-walk"/)
   assert.match(jornada, /data-close/)
+})
+
+test('Perfil tiene cuenta, perfiles, rutinas, historial y datos al pie', () => {
+  const perfil = section('perfil')
+  assert.ok(perfil.includes('id="profiles-list"'))
+  assert.ok(perfil.includes('id="profile-create"'))
+  assert.ok(perfil.includes('id="profile-create-form"'))
+  assert.ok(perfil.includes('id="cuenta-status"'))
+  assert.ok(perfil.includes('id="cuenta-setup"'))
+  assert.ok(perfil.includes('id="account-login"'))
+  assert.ok(perfil.includes('id="account-signup"'))
+  assert.ok(perfil.includes('id="account-recover"'))
+  assert.ok(perfil.includes('id="account-password"'))
+  assert.ok(perfil.includes('id="profile-training"'))
+  assert.ok(perfil.includes('id="profile-recent"'))
+  assert.ok(perfil.includes('id="profile-data"'))
+  assert.ok(perfil.includes('id="profile-name"'))
+  assert.ok(perfil.includes('id="profile-city"'))
+  assert.ok(perfil.includes('id="profile-sex"'))
+  assert.match(perfil, />Cuenta</)
+  assert.match(perfil, />Perfiles</)
+  assert.match(perfil, />Rutinas e historial</)
+  assert.match(perfil, />Datos personales</)
+  const cuentaAt = perfil.indexOf('id="account-title"')
+  const perfilesAt = perfil.indexOf('id="profiles-title"')
+  const trainingAt = perfil.indexOf('id="profile-training"')
+  const personalAt = perfil.indexOf('id="profile-personal"')
+  assert.ok(cuentaAt < perfilesAt && perfilesAt < trainingAt && trainingAt < personalAt)
+  assert.match(perfil, /href="#ajustes"/)
+})
+
+test('Formularios de cuenta: ids, name, labels, autocomplete y submit nativo', () => {
+  const perfil = section('perfil')
+  for (const [formId, emailId, passId, passAuto] of [
+    ['account-login', 'login-email', 'login-password', 'current-password'],
+    ['account-signup', 'signup-email', 'signup-password', 'new-password'],
+  ]) {
+    assert.ok(perfil.includes(`id="${formId}"`))
+    assert.match(perfil, new RegExp(`<form id="${formId}"[^>]*>([\\s\\S]*?)</form>`))
+    const form = perfil.match(new RegExp(`<form id="${formId}"[\\s\\S]*?</form>`))[0]
+    assert.match(form, /method="post"/)
+    assert.match(form, /type="submit"/)
+    assert.match(form, new RegExp(`id="${emailId}"`))
+    assert.match(form, /name="email"/)
+    assert.match(form, /type="email"/)
+    assert.match(form, /autocomplete="username"/)
+    assert.match(form, new RegExp(`id="${passId}"`))
+    assert.match(form, /name="password"/)
+    assert.match(form, new RegExp(`autocomplete="${passAuto}"`))
+    assert.doesNotMatch(form, /onpaste=/)
+    assert.doesNotMatch(form, /autocomplete="off"/)
+  }
+  const recover = perfil.match(/<form id="account-recover"[\s\S]*?<\/form>/)[0]
+  assert.match(recover, /method="post"/)
+  assert.match(recover, /id="recover-email"/)
+  assert.match(recover, /autocomplete="username"/)
+  assert.match(recover, /type="submit"/)
+  const password = perfil.match(/<form id="account-password"[\s\S]*?<\/form>/)[0]
+  assert.match(password, /method="post"/)
+  assert.match(password, /id="new-password"/)
+  assert.match(password, /autocomplete="new-password"/)
+  assert.match(password, /type="submit"/)
+  assert.ok(perfil.includes('id="generate-password"'))
+  assert.ok(html.includes('id="hist-clear-session"'))
+  assert.ok(html.includes('Quitar filtro'))
 })

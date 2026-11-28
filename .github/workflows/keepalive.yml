@@ -2,8 +2,8 @@ name: keepalive
 
 on:
   schedule:
-    # Tres veces al día. Pages no tiene cron; este workflow corre en el mismo repo que la publica.
-    - cron: '15 11,18,23 * * *'
+    # Una vez por semana (lunes 12:15 UTC). Pages no tiene cron; este workflow corre en el mismo repo que la publica.
+    - cron: '15 12 * * 1'
   workflow_dispatch:
 
 jobs:

@@ -292,6 +292,17 @@ export function resolveRoutine(config, levels) {
   }
 }
 
+/** Play de fuerza sin cardio: orden `strength_only` o etapas sin cardio y con fuerza. */
+export function resolveRunMode(config, levels) {
+  const cfg = sanitizeConfig(config)
+  if (cfg.order === 'strength_only') return 'strength-only'
+  const resolved = resolveRoutine(cfg, levels)
+  const hasCardio = resolved.stages.some((stage) => stage.kind === 'cardio')
+  const hasStrength = resolved.stages.some((stage) => stage.kind === 'strength')
+  if (hasStrength && !hasCardio) return 'strength-only'
+  return 'intervals'
+}
+
 /** Pisa bloques y el nivel (pin o meta) cuando `source!=='manual'`. */
 export function applyResolvedDose(plan, { settings, resolved, source } = {}) {
   const next = structuredClone(plan && typeof plan === 'object' ? plan : {})

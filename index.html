@@ -15,6 +15,37 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="icon" href="./icons/icon-192.png">
+<script>
+(function () {
+  var themes = ['lima', 'rosa', 'azul', 'rojo']
+  var space = 'guest'
+  try {
+    var rawSpace = localStorage.getItem('getfit.space.v1')
+    if (rawSpace) {
+      var data = JSON.parse(rawSpace)
+      if (data && data.kind === 'account' && typeof data.uid === 'string' && data.uid) {
+        space = 'acct.' + data.uid
+      } else if (typeof data.spaceId === 'string' && data.spaceId.indexOf('acct.') === 0) {
+        space = data.spaceId
+      }
+    }
+    var metaKey = space === 'guest' ? 'getfit.meta.v1' : 'getfit.meta.' + space + '.v1'
+    var rawMeta = localStorage.getItem(metaKey)
+    if (!rawMeta) return
+    var meta = JSON.parse(rawMeta)
+    var users = meta && Array.isArray(meta.users) ? meta.users : []
+    var active = null
+    for (var i = 0; i < users.length; i++) {
+      if (users[i] && users[i].id === meta.activeUserId) { active = users[i]; break }
+    }
+    if (!active) active = users[0]
+    var theme = active && themes.indexOf(active.theme) !== -1 ? active.theme : 'lima'
+    document.documentElement.dataset.theme = theme
+    var color = document.querySelector('meta[name="theme-color"]')
+    if (color) color.setAttribute('content', '#080a09')
+  } catch (e) {}
+})()
+</script>
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -24,6 +55,8 @@
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" fill="currentColor"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.2"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 19c1.4-3 4-4.5 7-4.5S17.6 16 19 19"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 1-7.9A6 6 0 0 0 6.2 9 4 4 0 0 0 7 18z"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14" stroke-width="3"/></symbol>
     <symbol id="i-skip" viewBox="0 0 24 24"><path d="M6 6l8 6-8 6z"/><path d="M18 6v12"/></symbol>
@@ -256,7 +289,10 @@
       </button>
     </div>
     <div class="cal-panel glass" id="hist-cal"></div>
-    <p class="eyebrow section-label" id="hist-act-label">Actividades</p>
+    <div class="hist-act-head">
+      <p class="eyebrow section-label" id="hist-act-label">Actividades</p>
+      <button class="btn ghost hist-clear" type="button" id="hist-clear-session" hidden>Quitar filtro</button>
+    </div>
     <div class="glass act-list" id="history-list"></div>
   </section>
 
@@ -500,8 +536,39 @@
       <div class="note"><svg aria-hidden="true"><use href="#i-info"/></svg><span>Sin permiso: modo manual en Hoy («tocá Empezar a la hora»). Los cambios de fase van con texto, color y pitido; no se prometen con la pantalla apagada. Los recordatorios de horario no disparan fases de la sesión.</span></div>
     </div>
 
+    <div class="eyebrow section-label">Spoter</div>
+    <div class="set-card card" id="spoter-card">
+      <div class="switch-row">
+        <div>
+          <div class="set-title" id="l-spoter">Activar spoter</div>
+          <p class="set-help" style="margin:4px 0 0">Dos fichas en fuerza. El bro tiene que ser otro perfil.</p>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="spoter-on" role="switch" aria-labelledby="l-spoter">
+          <span></span>
+        </label>
+      </div>
+      <div id="spoter-fields" hidden>
+        <label class="set-title" for="spoter-bro" style="display:block;margin-top:12px">Bro</label>
+        <select id="spoter-bro" class="input" style="width:100%;margin-top:8px;min-height:var(--tap)"></select>
+        <div class="switch-row" style="margin-top:8px">
+          <div class="set-title" id="l-spoter-save">El bro puede guardar</div>
+          <label class="switch">
+            <input type="checkbox" id="spoter-save" role="switch" aria-labelledby="l-spoter-save">
+            <span></span>
+          </label>
+        </div>
+      </div>
+      <p class="set-help" id="spoter-help"></p>
+    </div>
+
     <div class="eyebrow section-label">Plan activo</div>
     <div class="ref card glow glass" id="plan-active"></div>
+
+    <div class="eyebrow section-label">Fuerza</div>
+    <p class="set-help" style="margin:0 4px 10px">Listas de tren superior y piernas (semana 1 y 2) del perfil activo. Agregar, quitar o reordenar no cambia la semilla ni otros perfiles.</p>
+    <p class="err" id="strength-editor-status" hidden></p>
+    <div id="strength-editor"></div>
 
     <div class="eyebrow section-label">Referencia del carrusel</div>
     <p class="set-help" style="margin:0 4px 10px">Solo lectura. No se agendan desde acá.</p>
@@ -567,62 +634,136 @@
     </div>
   </section>
 
-  <section class="screen scroll has-tabs" data-screen="ajustes" aria-label="Ajustes" hidden>
-    <h1 class="h1" style="margin-top:6px">Ajustes</h1>
-    <p class="muted" style="margin:0;font-size:15px">Perfiles, sonido y el dispositivo. Calendario y plan están en Rutina.</p>
-
-    <div class="eyebrow section-label">Perfiles</div>
-    <div class="profiles" id="profiles-list"></div>
-    <div class="set-card card" style="margin-top:10px">
-      <label class="set-title" for="profile-create-name">Crear perfil</label>
-      <input class="input" id="profile-create-name" maxlength="40" placeholder="Nombre" style="margin-top:10px">
-      <button class="btn primary block" type="button" id="profile-create" style="margin-top:10px">
-        <svg aria-hidden="true"><use href="#i-plus"/></svg>Crear perfil
-      </button>
-      <p class="set-help" id="profiles-status" aria-live="polite"></p>
+  <section class="screen scroll has-tabs" data-screen="perfil" aria-label="Perfil" hidden>
+    <div class="topbar">
+      <h1 class="h1" style="margin:0">Perfil</h1>
+      <a class="btn screen-action" href="#ajustes" aria-label="Configuración">
+        <svg aria-hidden="true"><use href="#i-gear"/></svg>
+      </a>
     </div>
-
-    <div class="eyebrow section-label">Cuenta</div>
-    <div class="set-card card" id="cuenta-card">
-      <p class="set-help" id="cuenta-setup">Faltan la URL y la anon key de Supabase. Pegálas en <code>src/supabase.public.js</code>. Sin eso la app sigue en este teléfono.</p>
-      <div id="cuenta-form" hidden>
-        <label class="set-title" for="cuenta-email">Correo</label>
-        <input class="input" id="cuenta-email" type="email" autocomplete="username" style="margin-top:10px">
-        <label class="set-title" for="cuenta-pass" style="display:block;margin-top:12px">Contraseña</label>
-        <input class="input" id="cuenta-pass" type="password" autocomplete="current-password" style="margin-top:10px">
-        <button class="btn primary block" type="button" id="cuenta-in" style="margin-top:10px">Entrar</button>
-        <button class="btn block" type="button" id="cuenta-up" style="margin-top:8px">Registrar</button>
-        <button class="btn block" type="button" id="cuenta-recover" style="margin-top:8px">Recuperar clave</button>
-        <button class="btn block" type="button" id="cuenta-out" style="margin-top:8px" hidden>Cerrar sesión</button>
-      </div>
-      <p class="set-help" id="cuenta-status" aria-live="polite"></p>
-    </div>
-
-    <div class="eyebrow section-label">Spoter</div>
-    <div class="set-card card" id="spoter-card">
-      <div class="switch-row">
-        <div>
-          <div class="set-title" id="l-spoter">Activar spoter</div>
-          <p class="set-help" style="margin:4px 0 0">Dos fichas en fuerza. El bro tiene que ser otro perfil.</p>
+    <div class="profile-layout">
+      <div aria-labelledby="account-title">
+        <h2 id="account-title">Cuenta</h2>
+        <div class="set-card card glass glow" id="cuenta-card">
+          <div class="account-header">
+            <svg aria-hidden="true"><use href="#i-cloud"/></svg>
+            <div>
+              <div class="set-title" id="account-state">Sin sesión</div>
+              <p class="set-help" id="account-help">Podés entrenar con tus perfiles locales.</p>
+            </div>
+          </div>
+          <p class="account-address" id="account-address" hidden></p>
+          <p class="set-help" id="cuenta-setup">Faltan la URL y la anon key de Supabase. Pegálas en <code>src/supabase.public.js</code>. Sin eso la app sigue en este teléfono.</p>
+          <div class="account-actions" id="account-guest" hidden>
+            <button class="btn" type="button" data-account-form="login">Entrar</button>
+            <button class="btn primary" type="button" data-account-form="signup">Crear cuenta</button>
+            <button class="btn ghost wide" type="button" data-account-form="recover">Recuperar contraseña</button>
+          </div>
+          <div class="account-actions" id="account-member" hidden>
+            <button class="btn" type="button" data-account-form="password">Cambiar contraseña</button>
+            <button class="btn ghost" type="button" id="account-signout">Cerrar sesión</button>
+          </div>
+          <form id="account-login" class="form-stack" method="post" action="#" aria-label="Entrar" hidden>
+            <label for="login-email">Correo
+              <input class="input" id="login-email" name="email" type="email" autocomplete="username" inputmode="email" required>
+            </label>
+            <label for="login-password">Contraseña
+              <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required>
+            </label>
+            <button class="btn primary" type="submit" id="cuenta-in">Entrar</button>
+          </form>
+          <form id="account-signup" class="form-stack" method="post" action="#" aria-label="Crear cuenta" hidden>
+            <label for="signup-email">Correo
+              <input class="input" id="signup-email" name="email" type="email" autocomplete="username" inputmode="email" required>
+            </label>
+            <label for="signup-password">Contraseña
+              <input class="input" id="signup-password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+            </label>
+            <button class="btn" type="button" id="generate-password">Generar contraseña</button>
+            <button class="btn primary" type="submit" id="cuenta-up">Crear cuenta</button>
+          </form>
+          <form id="account-recover" class="form-stack" method="post" action="#" aria-label="Recuperar contraseña" hidden>
+            <label for="recover-email">Correo
+              <input class="input" id="recover-email" name="email" type="email" autocomplete="username" inputmode="email" required>
+            </label>
+            <button class="btn primary" type="submit" id="cuenta-recover">Enviar enlace</button>
+          </form>
+          <form id="account-password" class="form-stack" method="post" action="#" aria-label="Cambiar contraseña" hidden>
+            <label for="new-password">Contraseña nueva
+              <input class="input" id="new-password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+            </label>
+            <button class="btn primary" type="submit" id="cuenta-password-save">Guardar contraseña</button>
+          </form>
+          <p class="account-feedback" id="cuenta-status" aria-live="polite"></p>
         </div>
-        <label class="switch">
-          <input type="checkbox" id="spoter-on" role="switch" aria-labelledby="l-spoter">
-          <span></span>
-        </label>
       </div>
-      <div id="spoter-fields" hidden>
-        <label class="set-title" for="spoter-bro" style="display:block;margin-top:12px">Bro</label>
-        <select id="spoter-bro" class="input" style="width:100%;margin-top:8px;min-height:48px"></select>
-        <div class="switch-row" style="margin-top:8px">
-          <div class="set-title" id="l-spoter-save">El bro puede guardar</div>
-          <label class="switch">
-            <input type="checkbox" id="spoter-save" role="switch" aria-labelledby="l-spoter-save">
-            <span></span>
+      <div aria-labelledby="profiles-title">
+        <h2 id="profiles-title">Perfiles</h2>
+        <p class="set-help" id="profiles-empty" hidden>Creá un perfil para empezar a entrenar.</p>
+        <div class="profiles" id="profiles-list"></div>
+        <form id="profile-create-form" class="set-card card form-stack" style="margin-top:10px">
+          <label for="profile-create-name">Nombre del perfil
+            <input class="input" id="profile-create-name" name="name" maxlength="40" required>
           </label>
-        </div>
+          <button class="btn primary block" type="submit" id="profile-create">
+            <svg aria-hidden="true"><use href="#i-plus"/></svg>Crear perfil
+          </button>
+          <p class="set-help" id="profiles-status" aria-live="polite"></p>
+        </form>
       </div>
-      <p class="set-help" id="spoter-help"></p>
+      <div id="profile-training" aria-labelledby="profile-training-title">
+        <h2 id="profile-training-title">Rutinas e historial</h2>
+        <h3>Rutina activa</h3>
+        <div class="glass act-list" id="profile-active-routine"></div>
+        <h3>Rutinas guardadas</h3>
+        <div class="glass act-list" id="profile-saved-routines"></div>
+        <h3>Últimas 5 sesiones</h3>
+        <div class="glass act-list" id="profile-recent"></div>
+      </div>
+      <div id="profile-personal" aria-labelledby="profile-personal-title">
+        <h2 id="profile-personal-title">Datos personales</h2>
+        <form class="set-card card glass form-stack" id="profile-data">
+          <label for="profile-name">Nombre
+            <input class="input" id="profile-name" name="name" required maxlength="40">
+          </label>
+          <label for="profile-city">Ciudad (opcional)
+            <input class="input" id="profile-city" name="city" maxlength="40">
+          </label>
+          <label for="profile-sex">Sexo (opcional)
+            <select class="input" id="profile-sex" name="sex">
+              <option value="">Sin indicar</option>
+              <option value="f">Femenino</option>
+              <option value="m">Masculino</option>
+              <option value="otro">Otro</option>
+            </select>
+          </label>
+          <button class="btn primary" type="submit">Guardar datos</button>
+          <p class="set-help" id="profile-data-status" aria-live="polite"></p>
+        </form>
+      </div>
     </div>
+  </section>
+
+  <section class="screen scroll" data-screen="ajustes" aria-label="Configuración" hidden>
+    <div class="topbar">
+      <h1 class="h1" style="margin:0">Configuración</h1>
+      <a class="btn screen-action" href="#perfil" aria-label="Volver a Perfil">
+        <svg aria-hidden="true"><use href="#i-back"/></svg>
+      </a>
+    </div>
+    <p class="muted" style="margin:0 0 8px;font-size:15px">Tema, sonido, permisos y este dispositivo. Calendario y plan están en Rutina.</p>
+
+    <div class="eyebrow section-label">Tema</div>
+    <fieldset class="set-card card glass" id="profile-theme" aria-labelledby="theme-title">
+      <legend class="sr-only" id="theme-title">Acento</legend>
+      <div class="seg theme-options" id="theme-seg" role="radiogroup" aria-labelledby="theme-title">
+        <label><input type="radio" name="theme" value="lima" checked>Lima</label>
+        <label><input type="radio" name="theme" value="rosa">Rosa</label>
+        <label><input type="radio" name="theme" value="azul">Azul eléctrico</label>
+        <label><input type="radio" name="theme" value="rojo">Rojo</label>
+      </div>
+      <p class="set-help" id="profile-theme-help">El color se guarda en el perfil activo.</p>
+    </fieldset>
 
     <div class="eyebrow section-label">Sonido</div>
     <div class="set-card card">
@@ -732,7 +873,7 @@
       <svg aria-hidden="true"><use href="#i-play"/></svg>
     </button>
     <a href="#rutina" data-tab="rutina"><svg aria-hidden="true"><use href="#i-cal"/></svg>Rutina</a>
-    <a href="#ajustes" data-tab="ajustes"><svg aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a>
+    <a href="#perfil" data-tab="perfil"><svg aria-hidden="true"><use href="#i-user"/></svg>Perfil</a>
   </nav>
   <button class="session-fab" type="button" id="session-fab" hidden>
     <svg aria-hidden="true"><use href="#i-play"/></svg>

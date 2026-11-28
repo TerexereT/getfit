@@ -34,6 +34,16 @@ test('restore devuelve null si el texto no es una sesión válida', () => {
   assert.equal(restore(JSON.stringify({ routineId: 's1', startedAt: 0, pausedAt: 'x', pausedTotalMs: 0 })), null)
 })
 
+test('start y restore conservan modo strength-only y el snapshot', () => {
+  const snap = { version: 1, strength: { upper: [{ id: 'pushup', name: 'Flexiones' }] } }
+  const started = start('level-1', 2000, { mode: 'strength-only', planSnapshot: snap })
+  assert.equal(started.mode, 'strength-only')
+  assert.equal(started.planSnapshot.strength.upper[0].name, 'Flexiones')
+  const restored = restore(serialize(started))
+  assert.deepEqual(restored, started)
+  assert.equal(restored.mode, 'strength-only')
+})
+
 test('restore back-compat: sesión vieja sin campos nuevos recibe defaults', () => {
   const restored = restore(JSON.stringify({
     routineId: 's1', startedAt: 1000, pausedAt: null, pausedTotalMs: 0,

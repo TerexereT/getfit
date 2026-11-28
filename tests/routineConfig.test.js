@@ -6,6 +6,7 @@ import {
   sanitizeConfig,
   seedFor,
   resolveRoutine,
+  resolveRunMode,
   effectiveGaps,
 } from '../src/routineConfig.js'
 import { createUser, migrateLegacyIfNeeded } from '../src/users.js'
@@ -169,7 +170,7 @@ test('createUser escribe semilla si no hay config y no pisa si ya hay', () => {
   const created = createUser(storage, 'Ana')
   assert.equal(created.ok, true)
   const key = keysFor(created.user.id).routineConfig
-  assert.deepEqual(JSON.parse(storage.getItem(key)), seedFor(created.user.id))
+  assert.deepEqual(JSON.parse(storage.getItem(key)), seedFor())
 
   const custom = { ...seedFor('invitado'), timeBudgetMin: 60, commute: 'home_gym' }
   const reserved = memory({
@@ -195,6 +196,42 @@ test('migración escribe semillas de armando y novia sin pisar', () => {
   migrateLegacyIfNeeded(withGlobals)
   assert.deepEqual(JSON.parse(withGlobals.getItem(keysFor('armando').routineConfig)), customArmando)
   assert.deepEqual(JSON.parse(withGlobals.getItem(keysFor('novia').routineConfig)), seedFor('novia'))
+})
+
+test('createUser Armando o Michelle recibe plantilla genérica, no la personal', () => {
+  const storage = memory()
+  const armando = createUser(storage, 'Armando')
+  const michelle = createUser(storage, 'Michelle')
+  assert.equal(armando.ok, true)
+  assert.equal(michelle.ok, true)
+  assert.deepEqual(JSON.parse(storage.getItem(keysFor(armando.user.id).routineConfig)), seedFor())
+  assert.deepEqual(JSON.parse(storage.getItem(keysFor(michelle.user.id).routineConfig)), seedFor())
+  assert.notDeepEqual(seedFor(), seedFor('armando'))
+})
+
+test('resolveRunMode es strength-only con cardio No o con orden Solo fuerza', () => {
+  const noneCardio = resolveRoutine({
+    commute: 'none',
+    cardio: 'none',
+    strength: 'bars',
+    order: 'cardio_then_strength',
+    timeBudgetMin: 30,
+    intensity: 'easy',
+    daysPerWeek: 3,
+    source: 'config',
+  }, levels)
+  assert.deepEqual(kindsOf(noneCardio), ['strength'])
+  assert.equal(resolveRunMode({
+    cardio: 'none',
+    strength: 'bars',
+    order: 'cardio_then_strength',
+  }, levels), 'strength-only')
+  assert.equal(resolveRunMode({
+    cardio: 'outdoor_intervals',
+    strength: 'bars',
+    order: 'strength_only',
+  }, levels), 'strength-only')
+  assert.equal(resolveRunMode(seedFor('armando'), levels), 'intervals')
 })
 
 test('dayPattern reparte n días con lun=0 y round(i*6/(n-1))', () => {

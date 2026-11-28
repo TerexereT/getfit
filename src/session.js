@@ -8,6 +8,13 @@ import { positionAt } from './routine.js'
 
 const MODE_INTERVALS = 'intervals'
 const MODE_WALK_ONLY = 'walk-only'
+const MODE_STRENGTH_ONLY = 'strength-only'
+
+function normalizeMode(mode) {
+  if (mode === MODE_WALK_ONLY) return MODE_WALK_ONLY
+  if (mode === MODE_STRENGTH_ONLY) return MODE_STRENGTH_ONLY
+  return MODE_INTERVALS
+}
 
 export function start(routineId, now, extras) {
   const extra = extras && typeof extras === 'object' && !Array.isArray(extras) ? extras : {}
@@ -17,7 +24,7 @@ export function start(routineId, now, extras) {
     pausedAt: null,
     pausedTotalMs: 0,
     skippedMs: 0,
-    mode: extra.mode === MODE_WALK_ONLY ? MODE_WALK_ONLY : MODE_INTERVALS,
+    mode: normalizeMode(extra.mode),
     planSnapshot: extra.planSnapshot ?? null,
     phaseLog: [],
     arrivedAt: null,
@@ -103,7 +110,7 @@ export function restore(str) {
     pausedAt: data.pausedAt,
     pausedTotalMs: data.pausedTotalMs,
     skippedMs: isFiniteNumber(data.skippedMs) ? data.skippedMs : 0,
-    mode: data.mode === MODE_WALK_ONLY ? MODE_WALK_ONLY : MODE_INTERVALS,
+    mode: normalizeMode(data.mode),
     planSnapshot: data.planSnapshot ?? null,
     phaseLog: restorePhaseLog(data.phaseLog),
     arrivedAt: isFiniteNumber(data.arrivedAt) ? data.arrivedAt : null,

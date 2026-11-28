@@ -29,6 +29,9 @@ import {
   summaries,
   acceptLevel,
   rangeBounds,
+  sessionDateMs,
+  buildHistoryFocus,
+  resolveHistoryFocus,
 } from '../src/history.js'
 
 function memory(initial = {}) {
@@ -481,4 +484,52 @@ test('applyResolvedDose pisa bloques y nivel si source!==manual', () => {
   })
   assert.equal(manual.source, 'manual')
   assert.equal(manual.levels.find((row) => row.id === 1).blocks, 4)
+})
+
+test('sessionDateMs usa startedAt y si falta savedAt', () => {
+  assert.equal(sessionDateMs({ startedAt: 10, savedAt: 99 }), 10)
+  assert.equal(sessionDateMs({ savedAt: 99 }), 99)
+  assert.equal(sessionDateMs({}), null)
+  assert.equal(sessionDateMs(null), null)
+})
+
+test('filtro de historial conserva el id y se limpia si falta la sesión o cambia el perfil', () => {
+  const storage = memory()
+  const older = saveSession(storage, {
+    startedAt: Date.parse(zonedIso(2026, 11, 28, 8, 0)),
+    planSnapshot: snapshotPlan(SEED_PLAN),
+    levelId: 1,
+    cardio: { actualJogMs: 1000 },
+    strength: [],
+    feel: 'comfortable',
+    discomfort: false,
+    status: 'complete',
+  })
+  const newer = saveSession(storage, {
+    startedAt: Date.parse(zonedIso(2026, 11, 28, 18, 0)),
+    planSnapshot: snapshotPlan(SEED_PLAN),
+    levelId: 1,
+    cardio: { actualJogMs: 1000 },
+    strength: [],
+    feel: 'comfortable',
+    discomfort: false,
+    status: 'complete',
+  })
+  const focus = buildHistoryFocus({
+    profileId: 'armando',
+    sessionId: older.id,
+    dateMs: sessionDateMs(older),
+  })
+  const ok = resolveHistoryFocus(focus, { profileId: 'armando', session: older })
+  assert.equal(ok.ok, true)
+  assert.equal(ok.session.id, older.id)
+  assert.equal(ok.dateMs, sessionDateMs(older))
+  assert.notEqual(ok.session.id, newer.id)
+  const missing = resolveHistoryFocus(focus, { profileId: 'armando', session: null })
+  assert.equal(missing.ok, false)
+  assert.equal(missing.reason, 'missing')
+  const switched = resolveHistoryFocus(focus, { profileId: 'michelle', session: older })
+  assert.equal(switched.ok, false)
+  assert.equal(switched.reason, 'profile')
+  assert.equal(buildHistoryFocus({ profileId: '', sessionId: older.id }), null)
 })

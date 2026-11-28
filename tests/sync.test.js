@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { keysFor } from '../src/config.js'
+import { accountSpaceId, keysFor, readSpaceId } from '../src/config.js'
 import { createStore } from '../src/store.js'
 import {
   pickSyncBlob,
@@ -11,18 +11,33 @@ import {
   applyBlob,
   readBlob,
   readUpdatedAt,
+  readRevision,
+  remapSpoterForImport,
+  revisionKey,
+  setLastRemoteRevision,
   SYNC_FIELDS,
 } from '../src/sync.js'
+import { createUser, deleteUser, listTombstones, listUsers, setAccountContext } from '../src/users.js'
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../src/supabase.public.js'
 import {
   hasPublicConfig,
   getClient,
   bootCuenta,
   signIn,
+  signUp,
+  recoverPassword,
+  updatePassword,
+  generateSuggestedPassword,
+  appAuthRedirectUrl,
   getAccountStatus,
+  getSyncConflicts,
+  importLegacyBlob,
   pullMergePush,
+  pushLocalBlob,
+  retryPendingPushes,
   formatSyncError,
   setSdkImport,
+  spaceKeysAfterAuth,
 } from '../src/supabaseClient.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -38,6 +53,48 @@ function memory(initial = {}) {
     },
     removeItem(key) {
       data.delete(key)
+    },
+  }
+}
+
+function query(result) {
+  const q = {
+    select() { return q },
+    eq() { return q },
+    maybeSingle: async () => result,
+    then(resolve, reject) { return Promise.resolve(result).then(resolve, reject) },
+  }
+  return q
+}
+
+function accountClient({ profiles = [], blob = null, onUpsert, blobUpserts } = {}) {
+  const state = { profiles: profiles.slice(), blob }
+  return {
+    from(table) {
+      if (table === 'user_blobs') {
+        return {
+          ...query({ data: state.blob, error: null }),
+          upsert: async (row) => {
+            if (blobUpserts) blobUpserts.push(row)
+            throw new Error('user_blobs no es destino')
+          },
+        }
+      }
+      return {
+        select() { return query({ data: state.profiles, error: null }) },
+        eq() { return query({ data: state.profiles, error: null }) },
+        upsert: async (row) => {
+          const result = onUpsert ? await onUpsert(row) : { error: null }
+          if (!result?.error) {
+            state.profiles = state.profiles.filter((item) => item.profile_id !== row.profile_id)
+            state.profiles.push(row)
+          }
+          return result || { error: null }
+        },
+      }
+    },
+    auth: {
+      getSession: async () => ({ data: { session: { user: { id: 'uid-1' } } } }),
     },
   }
 }
@@ -132,6 +189,88 @@ test('config pública desde env; sin args explícitos vacíos no valida', async 
   assert.ok(await getClient())
 })
 
+test('genera contraseña sugerida distinta y suficientemente larga', () => {
+  const a = generateSuggestedPassword()
+  const b = generateSuggestedPassword()
+  assert.equal(a.length, 24)
+  assert.equal(b.length, 24)
+  assert.match(a, /^[0-9a-f]+$/)
+  assert.notEqual(a, b)
+})
+
+test('registro sin sesión pide confirmar el correo', async () => {
+  const fake = {
+    auth: {
+      signUp: async () => ({
+        data: { session: null, user: { id: 'u1' } },
+        error: null,
+      }),
+    },
+  }
+  const result = await signUp('a@b.c', 'clave-larga', { storage: memory(), keys: keysFor('armando') }, fake)
+  assert.equal(result.ok, true)
+  assert.equal(result.confirmEmail, true)
+  assert.match(getAccountStatus(), /correo/)
+})
+
+test('recuperar clave envía redirectTo a getFit', async () => {
+  const prev = globalThis.location
+  globalThis.location = { origin: 'https://example.github.io', pathname: '/trote-pwa/' }
+  const calls = []
+  const fake = {
+    auth: {
+      resetPasswordForEmail: async (email, opts) => {
+        calls.push({ email, opts })
+        return { error: null }
+      },
+    },
+  }
+  try {
+    const result = await recoverPassword('a@b.c', fake)
+    assert.equal(result.ok, true)
+    assert.equal(calls[0].email, 'a@b.c')
+    assert.equal(calls[0].opts.redirectTo, 'https://example.github.io/trote-pwa/?recovery=1')
+    assert.equal(appAuthRedirectUrl({ recovery: true }), 'https://example.github.io/trote-pwa/?recovery=1')
+  } finally {
+    globalThis.location = prev
+  }
+})
+
+test('cambiar contraseña usa updateUser y muestra error de Auth', async () => {
+  const fake = {
+    auth: {
+      updateUser: async () => ({ error: { message: 'Invalid login credentials' } }),
+    },
+  }
+  const result = await updatePassword('nueva-clave', fake)
+  assert.equal(result.ok, false)
+  assert.equal(getAccountStatus(), 'Correo o clave incorrectos.')
+})
+
+test('signIn ok no se tira si sync falla; space y keys quedan de cuenta', async () => {
+  const storage = memory()
+  createUser(storage, 'Invitado')
+  const guestKeys = keysFor('invitado')
+  const fake = {
+    auth: {
+      signInWithPassword: async () => ({
+        data: { session: { user: { id: 'uid-1', email: 'a@b.c' } }, user: { id: 'uid-1' } },
+        error: null,
+      }),
+    },
+    from() {
+      return query({ data: null, error: { message: 'failed to fetch' } })
+    },
+  }
+  const result = await signIn('a@b.c', 'x', { storage, keys: guestKeys, userId: 'invitado' }, fake)
+  assert.equal(result.ok, true)
+  assert.equal(result.syncOk, false)
+  assert.equal(readSpaceId(storage), accountSpaceId('uid-1'))
+  const bound = spaceKeysAfterAuth(storage)
+  assert.equal(bound.spaceId, accountSpaceId('uid-1'))
+  assert.ok(String(bound.keys.history).includes('acct.uid-1'))
+})
+
 test('login inválido deja las claves locales y escribe status', async () => {
   const keys = keysFor('armando')
   const storage = memory({
@@ -154,43 +293,38 @@ test('login inválido deja las claves locales y escribe status', async () => {
 })
 
 test('pull con live en curso actualiza historial y no pisa session/live', async () => {
-  const keys = keysFor('armando')
-  const storage = memory({
-    [keys.session]: JSON.stringify({ run: 1 }),
-    [keys.live]: JSON.stringify({ view: 'fuerza' }),
-    [keys.history]: JSON.stringify([{ id: 'h-local' }]),
-  })
-  let upserted = 0
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const keys = keysFor('armando', spaceId)
+  storage.setItem(keys.session, JSON.stringify({ run: 1 }))
+  storage.setItem(keys.live, JSON.stringify({ view: 'fuerza' }))
+  storage.setItem(keys.history, JSON.stringify([{ id: 'h-local' }]))
+  setLastRemoteRevision(storage, keys, 1)
+  storage.setItem(revisionKey(keys), '1')
+  const upserts = []
   const remoteAt = Date.now() + 1000
-  const fake = {
-    from() {
-      return {
-        select() {
-          return {
-            eq() {
-              return {
-                maybeSingle: async () => ({
-                  data: {
-                    updated_at_ms: remoteAt,
-                    blob: { history: [{ id: 'h-remote' }], updatedAt: remoteAt },
-                  },
-                  error: null,
-                }),
-              }
-            },
-          }
-        },
-        upsert: async () => {
-          upserted += 1
-          return { error: null }
-        },
-      }
+  const fake = accountClient({
+    profiles: [{
+      user_id: 'uid-1',
+      profile_id: 'armando',
+      display_name: 'Armando',
+      theme: 'lima',
+      revision: 2,
+      updated_at_ms: remoteAt,
+      deleted: false,
+      blob: { history: [{ id: 'h-remote' }], updatedAt: remoteAt },
+      legacy_blob_imported: false,
+    }],
+    onUpsert: async (row) => {
+      upserts.push(row)
+      return { error: null }
     },
-  }
+  })
   const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
   assert.equal(result.ok, true)
   assert.equal(result.applied, 'remote')
-  assert.equal(upserted, 0)
+  assert.equal(upserts.length, 0)
   assert.deepEqual(JSON.parse(storage.getItem(keys.history)), [{ id: 'h-remote' }])
   assert.deepEqual(JSON.parse(storage.getItem(keys.session)), { run: 1 })
   assert.deepEqual(JSON.parse(storage.getItem(keys.live)), { view: 'fuerza' })
@@ -222,4 +356,434 @@ test('user_blobs.sql tiene tabla y RLS por auth.uid', () => {
   assert.match(sql, /to authenticated/)
   assert.match(sql, /using \(auth\.uid\(\) = user_id\)/)
   assert.match(sql, /with check \(auth\.uid\(\) = user_id\)/)
+})
+
+test('migración account_profiles tiene RLS y no reemplaza user_blobs.sql', () => {
+  const sql = readFileSync(join(root, 'supabase', 'migrations', '20261128_account_profiles.sql'), 'utf8')
+  const legacy = readFileSync(join(root, 'supabase', 'user_blobs.sql'), 'utf8')
+  assert.match(sql, /create table if not exists public\.user_blobs/)
+  assert.match(sql, /create table if not exists public\.account_profiles/)
+  assert.match(sql, /primary key \(user_id, profile_id\)/)
+  assert.match(sql, /theme text not null default 'lima'/)
+  assert.match(sql, /legacy_blob_imported boolean not null default false/)
+  assert.match(sql, /policy user_blobs_own/)
+  assert.match(sql, /policy account_profiles_own/)
+  assert.match(sql, /using \(auth\.uid\(\) = user_id\)/)
+  assert.match(sql, /with check \(auth\.uid\(\) = user_id\)/)
+  assert.match(legacy, /enable row level security/)
+  assert.match(legacy, /using \(auth\.uid\(\) = user_id\)/)
+})
+
+test('sync por profile_id no pisa otro perfil', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  createUser(storage, 'Michelle')
+  const keysA = keysFor('armando', spaceId)
+  const keysM = keysFor('michelle', spaceId)
+  storage.setItem(keysA.history, JSON.stringify([{ id: 'h-a' }]))
+  storage.setItem(keysM.history, JSON.stringify([{ id: 'h-m' }]))
+  storage.setItem(revisionKey(keysA), '1')
+  storage.setItem(revisionKey(keysM), '1')
+  setLastRemoteRevision(storage, keysA, 1)
+  setLastRemoteRevision(storage, keysM, 1)
+  const upserts = []
+  const fake = accountClient({
+    profiles: [
+      {
+        user_id: 'uid-1',
+        profile_id: 'armando',
+        display_name: 'Armando',
+        theme: 'lima',
+        revision: 2,
+        updated_at_ms: 20,
+        deleted: false,
+        blob: { history: [{ id: 'h-a-remote' }], updatedAt: 20 },
+      },
+      {
+        user_id: 'uid-1',
+        profile_id: 'michelle',
+        display_name: 'Michelle',
+        theme: 'rosa',
+        revision: 1,
+        updated_at_ms: 10,
+        deleted: false,
+        blob: { history: [{ id: 'h-m' }], updatedAt: 10 },
+      },
+    ],
+    onUpsert: async (row) => {
+      upserts.push(row)
+      return { error: null }
+    },
+  })
+  const result = await pullMergePush(storage, keysA, fake, { user: { id: 'uid-1' } })
+  assert.equal(result.ok, true)
+  assert.deepEqual(JSON.parse(storage.getItem(keysA.history)), [{ id: 'h-a-remote' }])
+  assert.deepEqual(JSON.parse(storage.getItem(keysM.history)), [{ id: 'h-m' }])
+  assert.equal(upserts.some((row) => row.profile_id === 'michelle' && JSON.stringify(row.blob?.history) !== JSON.stringify([{ id: 'h-m' }])), false)
+})
+
+test('conflicto: remote revision mayor y local dirty conserva pending', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const keys = keysFor('armando', spaceId)
+  storage.setItem(keys.history, JSON.stringify([{ id: 'h-local' }]))
+  storage.setItem(revisionKey(keys), '2')
+  setLastRemoteRevision(storage, keys, 1)
+  const upserts = []
+  const fake = accountClient({
+    profiles: [{
+      user_id: 'uid-1',
+      profile_id: 'armando',
+      display_name: 'Armando',
+      theme: 'lima',
+      revision: 3,
+      updated_at_ms: 30,
+      deleted: false,
+      blob: { history: [{ id: 'h-remote' }], updatedAt: 30 },
+    }],
+    onUpsert: async (row) => {
+      upserts.push(row)
+      return { error: null }
+    },
+  })
+  const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
+  assert.equal(result.ok, true)
+  assert.equal(result.applied, 'conflict')
+  assert.equal(result.conflicts[0].using, 'local')
+  assert.equal(getSyncConflicts()[0].using, 'local')
+  assert.deepEqual(JSON.parse(storage.getItem(keys.history)), [{ id: 'h-local' }])
+  assert.equal(readRevision(storage, keys), 2)
+  assert.equal(upserts.length, 0)
+})
+
+test('import legacy idempotente marca legacy_blob_imported', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  const blobUpserts = []
+  let profiles = []
+  const fake = {
+    from(table) {
+      if (table === 'user_blobs') {
+        return {
+          ...query({
+            data: { blob: { history: [{ id: 'h-legacy' }], updatedAt: 5 }, updated_at_ms: 5 },
+            error: null,
+          }),
+          upsert: async (row) => {
+            blobUpserts.push(row)
+            throw new Error('user_blobs no es destino')
+          },
+        }
+      }
+      return {
+        select() { return query({ data: profiles, error: null }) },
+        upsert: async (row) => {
+          profiles = profiles.filter((item) => item.profile_id !== row.profile_id)
+          profiles.push(row)
+          return { error: null }
+        },
+      }
+    },
+  }
+  const session = { user: { id: 'uid-1' } }
+  const first = await importLegacyBlob(storage, fake, session, { targetProfileId: 'armando' })
+  assert.equal(first.ok, true)
+  assert.equal(first.skipped, undefined)
+  const keys = keysFor('armando', spaceId)
+  assert.deepEqual(JSON.parse(storage.getItem(keys.history)), [{ id: 'h-legacy' }])
+  assert.equal(profiles[0].legacy_blob_imported, true)
+  storage.setItem(keys.history, JSON.stringify([{ id: 'h-local-after' }]))
+  const second = await importLegacyBlob(storage, fake, session, { targetProfileId: 'armando' })
+  assert.equal(second.ok, true)
+  assert.equal(second.skipped, true)
+  assert.equal(second.reason, 'already-imported')
+  assert.deepEqual(JSON.parse(storage.getItem(keys.history)), [{ id: 'h-local-after' }])
+  assert.equal(blobUpserts.length, 0)
+})
+
+test('remap Spoter solo entre perfiles importados', () => {
+  const both = remapSpoterForImport({ on: true, broId: 'novia', broCanSave: true }, { armando: 'armando', novia: 'novia' }, new Set(['armando', 'novia']))
+  assert.equal(both.broId, 'novia')
+  assert.equal(both.on, true)
+  const solo = remapSpoterForImport({ on: true, broId: 'novia', broCanSave: true }, { armando: 'armando' }, new Set(['armando']))
+  assert.equal(solo.on, false)
+  assert.equal(solo.broId, null)
+})
+
+test('push por perfil reintenta el mismo id y no escribe user_blobs', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const keys = keysFor('armando', spaceId)
+  storage.setItem(keys.history, JSON.stringify([{ id: 'h-1' }]))
+  const profileUpserts = []
+  const blobUpserts = []
+  let fail = true
+  const fake = {
+    from(table) {
+      if (table === 'user_blobs') {
+        return {
+          ...query({ data: null, error: null }),
+          upsert: async (row) => {
+            blobUpserts.push(row)
+            return { error: null }
+          },
+        }
+      }
+      return {
+        select() { return query({ data: [], error: null }) },
+        upsert: async (row) => {
+          profileUpserts.push(row.profile_id)
+          if (fail) {
+            fail = false
+            return { error: { message: 'Failed to fetch', name: 'TypeError' } }
+          }
+          return { error: null }
+        },
+      }
+    },
+    auth: {
+      getSession: async () => ({ data: { session: { user: { id: 'uid-1' } } } }),
+      signInWithPassword: async () => ({
+        data: { session: { user: { id: 'uid-1', email: 'a@b.c' } } },
+        error: null,
+      }),
+    },
+  }
+  const login = await signIn('a@b.c', 'x', { storage, keys, userId: 'armando' }, fake)
+  assert.equal(login.ok, true)
+  assert.equal(login.syncOk, false)
+  assert.deepEqual(profileUpserts, ['armando'])
+  const retried = await retryPendingPushes(fake)
+  assert.equal(retried.ok, true)
+  assert.deepEqual(profileUpserts, ['armando', 'armando'])
+  assert.equal(blobUpserts.length, 0)
+  const pushed = await pushLocalBlob(storage, keys, fake)
+  assert.equal(pushed.ok, true)
+  assert.equal(blobUpserts.length, 0)
+})
+
+test('baja remota quita el perfil local sin tombstone', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  createUser(storage, 'Michelle')
+  const keysM = keysFor('michelle', spaceId)
+  storage.setItem(keysM.history, JSON.stringify([{ id: 'h-m' }]))
+  const fake = accountClient({
+    profiles: [
+      {
+        user_id: 'uid-1',
+        profile_id: 'armando',
+        display_name: 'Armando',
+        theme: 'lima',
+        revision: 1,
+        updated_at_ms: 10,
+        deleted: false,
+        blob: { history: [{ id: 'h-a' }], updatedAt: 10 },
+      },
+      {
+        user_id: 'uid-1',
+        profile_id: 'michelle',
+        display_name: 'Michelle',
+        theme: 'rosa',
+        revision: 4,
+        updated_at_ms: 40,
+        deleted: true,
+        blob: {},
+      },
+    ],
+  })
+  const result = await pullMergePush(storage, keysFor('armando', spaceId), fake, { user: { id: 'uid-1' } })
+  assert.equal(result.ok, true)
+  assert.equal(listUsers(storage).some((user) => user.id === 'michelle'), false)
+  assert.equal(listUsers(storage).some((user) => user.id === 'armando'), true)
+  assert.equal(listTombstones(storage).length, 0)
+  assert.equal(storage.getItem(keysM.history), null)
+})
+
+test('Armando en conflicto y Michelle limpia aplica solo el remoto de Michelle', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  createUser(storage, 'Michelle')
+  const keysA = keysFor('armando', spaceId)
+  const keysM = keysFor('michelle', spaceId)
+  storage.setItem(keysA.history, JSON.stringify([{ id: 'h-a-local' }]))
+  storage.setItem(keysM.history, JSON.stringify([{ id: 'h-m-local' }]))
+  storage.setItem(revisionKey(keysA), '2')
+  storage.setItem(revisionKey(keysM), '1')
+  setLastRemoteRevision(storage, keysA, 1)
+  setLastRemoteRevision(storage, keysM, 1)
+  const upserts = []
+  const fake = accountClient({
+    profiles: [
+      {
+        user_id: 'uid-1',
+        profile_id: 'armando',
+        display_name: 'Armando',
+        theme: 'lima',
+        revision: 3,
+        updated_at_ms: 30,
+        deleted: false,
+        blob: { history: [{ id: 'h-a-remote' }], updatedAt: 30 },
+      },
+      {
+        user_id: 'uid-1',
+        profile_id: 'michelle',
+        display_name: 'Michelle',
+        theme: 'rosa',
+        revision: 2,
+        updated_at_ms: 20,
+        deleted: false,
+        blob: { history: [{ id: 'h-m-remote' }], updatedAt: 20 },
+      },
+    ],
+    onUpsert: async (row) => {
+      upserts.push(row)
+      return { error: null }
+    },
+  })
+  const result = await pullMergePush(storage, keysA, fake, { user: { id: 'uid-1' } })
+  assert.equal(result.ok, true)
+  assert.equal(result.applied, 'mixed')
+  assert.equal(result.conflicts[0].profileId, 'armando')
+  assert.deepEqual(JSON.parse(storage.getItem(keysA.history)), [{ id: 'h-a-local' }])
+  assert.deepEqual(JSON.parse(storage.getItem(keysM.history)), [{ id: 'h-m-remote' }])
+  assert.equal(upserts.length, 0)
+})
+
+test('pushLocalBlob no pisa si hay conflicto de revision', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const keys = keysFor('armando', spaceId)
+  storage.setItem(keys.history, JSON.stringify([{ id: 'h-local' }]))
+  storage.setItem(revisionKey(keys), '2')
+  setLastRemoteRevision(storage, keys, 1)
+  const upserts = []
+  const fake = accountClient({
+    profiles: [{
+      user_id: 'uid-1',
+      profile_id: 'armando',
+      display_name: 'Armando',
+      theme: 'lima',
+      revision: 3,
+      updated_at_ms: 30,
+      deleted: false,
+      blob: { history: [{ id: 'h-remote' }], updatedAt: 30 },
+    }],
+    onUpsert: async (row) => {
+      upserts.push(row)
+      return { error: null }
+    },
+  })
+  fake.auth.getSession = async () => ({ data: { session: { user: { id: 'uid-1' } } } })
+  await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
+  const pushed = await pushLocalBlob(storage, keys, fake)
+  assert.equal(pushed.ok, true)
+  assert.equal(pushed.conflict, true)
+  assert.equal(pushed.skipped, true)
+  assert.deepEqual(JSON.parse(storage.getItem(keys.history)), [{ id: 'h-local' }])
+  assert.equal(upserts.length, 0)
+})
+
+test('import legacy no marca already-imported si el push falla', async () => {
+  const storage = memory()
+  setAccountContext(storage, 'uid-1')
+  let profiles = []
+  let fail = true
+  const fake = {
+    from(table) {
+      if (table === 'user_blobs') {
+        return query({
+          data: { blob: { history: [{ id: 'h-legacy' }], updatedAt: 5 }, updated_at_ms: 5 },
+          error: null,
+        })
+      }
+      return {
+        select() { return query({ data: profiles, error: null }) },
+        upsert: async (row) => {
+          if (fail) return { error: { message: 'Failed to fetch', name: 'TypeError' } }
+          profiles = profiles.filter((item) => item.profile_id !== row.profile_id)
+          profiles.push(row)
+          return { error: null }
+        },
+      }
+    },
+  }
+  const session = { user: { id: 'uid-1' } }
+  const first = await importLegacyBlob(storage, fake, session, { targetProfileId: 'armando' })
+  assert.equal(first.ok, false)
+  assert.equal(listUsers(storage)[0].legacyBlobImported, undefined)
+  fail = false
+  const second = await importLegacyBlob(storage, fake, session, { targetProfileId: 'armando' })
+  assert.equal(second.ok, true)
+  assert.equal(second.skipped, undefined)
+  assert.equal(profiles[0].legacy_blob_imported, true)
+  assert.equal(listUsers(storage)[0].legacyBlobImported, true)
+})
+
+test('retry tombstone pushea deleted aunque el perfil ya no esté en listUsers', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  createUser(storage, 'Michelle')
+  deleteUser(storage, 'michelle')
+  assert.equal(listUsers(storage).some((user) => user.id === 'michelle'), false)
+  assert.ok(listTombstones(storage).some((row) => row.profile_id === 'michelle'))
+  const deletedRows = []
+  let failTomb = true
+  const fake = {
+    from(table) {
+      if (table === 'user_blobs') return query({ data: null, error: null })
+      return {
+        select() { return query({ data: [], error: null }) },
+        upsert: async (row) => {
+          if (row.deleted) {
+            deletedRows.push(row)
+            if (failTomb) {
+              failTomb = false
+              return { error: { message: 'Failed to fetch', name: 'TypeError' } }
+            }
+          }
+          return { error: null }
+        },
+      }
+    },
+    auth: {
+      getSession: async () => ({ data: { session: { user: { id: 'uid-1' } } } }),
+      signInWithPassword: async () => ({
+        data: { session: { user: { id: 'uid-1', email: 'a@b.c' } } },
+        error: null,
+      }),
+    },
+  }
+  const keys = keysFor('armando', spaceId)
+  const login = await signIn('a@b.c', 'x', { storage, keys, userId: 'armando' }, fake)
+  assert.equal(login.ok, true)
+  assert.equal(login.syncOk, false)
+  assert.equal(deletedRows.length, 1)
+  const retried = await retryPendingPushes(fake)
+  assert.equal(retried.ok, true)
+  assert.ok(deletedRows.filter((row) => row.profile_id === 'michelle' && row.deleted === true).length >= 2)
+})
+
+test('cuenta y guest no comparten claves; session queda en el dueño', () => {
+  const storage = memory()
+  createUser(storage, 'Armando')
+  const guestKeys = keysFor('armando')
+  storage.setItem(guestKeys.session, JSON.stringify({ run: 'guest' }))
+  storage.setItem(guestKeys.history, JSON.stringify([{ id: 'h-guest' }]))
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const acctKeys = keysFor('armando', spaceId)
+  storage.setItem(acctKeys.history, JSON.stringify([{ id: 'h-acct' }]))
+  assert.notEqual(guestKeys.history, acctKeys.history)
+  assert.deepEqual(JSON.parse(storage.getItem(guestKeys.session)), { run: 'guest' })
+  assert.equal(storage.getItem(acctKeys.session), null)
+  assert.deepEqual(JSON.parse(storage.getItem(guestKeys.history)), [{ id: 'h-guest' }])
+  assert.deepEqual(JSON.parse(storage.getItem(acctKeys.history)), [{ id: 'h-acct' }])
 })
