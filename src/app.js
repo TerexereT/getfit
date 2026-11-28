@@ -111,6 +111,7 @@ const EDITOR_FIELDS = [
 ]
 
 let sessionState = null
+let pendingSwitchUserId = null
 let editorId = 'nueva'
 let pendingDeleteId = null
 let announcedKey = null
@@ -1540,6 +1541,7 @@ function renderHome() {
   if (banner) banner.hidden = reminder.mode !== 'manual'
   const resumeCard = el('resume-card')
   if (resumeCard) resumeCard.hidden = true
+  paintOtherSessionBanner()
   setText(el('h-title'), outing ? formatOuting(outing.atIso) : 'Sin salida planificada')
   setText(el('h-desc'), `${TIME_ZONE} · 1,5 km de ida al parque (dato informativo, sin GPS).`)
   setText(el('h-level'), `Nivel ${level.id}`)
@@ -4101,30 +4103,80 @@ function renderProfiles() {
   fillProfileList(el('profiles-list'), { actions: true })
 }
 
-function activateProfile(userId) {
-  if (sessionState && userId !== activeUserId) {
-    const message = 'Hay una rutina en progreso. Parala o guardala primero.'
-    setProfileStatus('profiles-status', message)
-    setProfileStatus('gate-status', message)
+function readStoredSession(userId) {
+  try {
+    const raw = localStorage.getItem(keysFor(userId).session)
+    if (!raw) return null
+    return session.restore(JSON.parse(raw))
+  } catch {
+    return null
+  }
+}
+
+function otherBusyProfiles() {
+  return listUsers(localStorage).filter((user) => {
+    if (!user?.id || user.id === activeUserId) return false
+    return Boolean(readStoredSession(user.id))
+  })
+}
+
+function paintOtherSessionBanner() {
+  const banner = el('other-session-banner')
+  const copy = el('other-session-copy')
+  if (!banner) return
+  const others = otherBusyProfiles()
+  if (!others.length || sessionState) {
+    banner.hidden = true
     return
   }
+  const names = others.map((user) => user.name || user.id).join(', ')
+  setText(copy, `${names} tiene una salida en curso. Este perfil no la ve en el historial.`)
+  banner.hidden = false
+}
+
+function commitActivateProfile(userId, { force = false } = {}) {
   if (userId !== activeUserId) {
+    if (force && sessionState) {
+      // Deja la sesión del perfil actual en sus claves; solo suelta el estado en memoria.
+      stopLoops()
+      clearRest()
+      try { clearGapClock() } catch { /* ok */ }
+      try { clearAudioWatch() } catch { /* ok */ }
+      Promise.resolve(releaseWakeLock()).catch(() => {})
+      sessionState = null
+      live = { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
+    }
     const result = setActiveUser(localStorage, userId)
     if (!result.ok) {
       setProfileStatus('profiles-status', result.error)
       setProfileStatus('gate-status', result.error)
-      return
+      return false
     }
     bindUser(userId)
     live = { strength: null, view: null, scheduledIds: [], focusIndex: 0, ...readLive() }
+    const restored = session.restore(readSessionRaw())
+    sessionState = restored || null
     setVolume(store.getSettings().volume)
     applyReminderSync()
   }
   profileGate = false
+  pendingSwitchUserId = null
   setProfileStatus('profiles-status', '')
   setProfileStatus('gate-status', '')
   setHash('#hoy', true)
   route()
+  return true
+}
+
+function activateProfile(userId) {
+  if (sessionState && userId !== activeUserId) {
+    pendingSwitchUserId = userId
+    const name = listUsers(localStorage).find((row) => row.id === userId)?.name || userId
+    setText(el('dlg-switch-busy-copy'), `Seguir deja la salida acá. Cambiar igual pasa a ${name} y deja la rutina en este perfil.`)
+    openDialog('dlg-switch-busy')
+    return
+  }
+  commitActivateProfile(userId)
 }
 
 function onCreateProfile(name, { select, statusId, inputId }) {
@@ -4499,6 +4551,14 @@ function boot() {
   })
   el('profile-rename-save')?.addEventListener('click', confirmRenameProfile)
   el('profile-delete-confirm')?.addEventListener('click', confirmDeleteProfile)
+  el('switch-busy-force')?.addEventListener('click', () => {
+    const target = pendingSwitchUserId
+    closeModal(el('dlg-switch-busy'))
+    if (target) commitActivateProfile(target, { force: true })
+  })
+  el('switch-busy-stay')?.addEventListener('click', () => {
+    pendingSwitchUserId = null
+  })
   el('cuenta-in')?.addEventListener('click', async () => {
     const result = await cuentaSignIn(el('cuenta-email')?.value, el('cuenta-pass')?.value, cuentaCtx())
     if (result.ok) route()
