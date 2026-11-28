@@ -1692,6 +1692,11 @@ function leaveSessionToTabs() {
   route()
 }
 
+function askStopSession() {
+  if (!sessionState) return
+  openDialog('dlg-stop')
+}
+
 function finishSession() {
   abortSession()
 }
@@ -2379,6 +2384,13 @@ function boot() {
   el('resumen-back')?.addEventListener('click', () => {
     if (!sessionState) return
     openSessionView('fuerza', { replace: true })
+  })
+  el('curso-stop')?.addEventListener('click', askStopSession)
+  el('fuerza-stop')?.addEventListener('click', askStopSession)
+  el('resumen-stop')?.addEventListener('click', askStopSession)
+  el('stop-confirm')?.addEventListener('click', () => {
+    closeDialogs()
+    abortSession()
   })
   el('rest-skip')?.addEventListener('click', () => {
     if (!rest.active) return

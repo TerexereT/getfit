@@ -117,8 +117,9 @@
   <section class="screen run" id="curso" data-screen="curso" aria-label="En curso" hidden>
     <div class="run-top">
       <button class="back" type="button" id="curso-back" aria-label="Volver a Hoy"><svg aria-hidden="true"><use href="#i-back"/></svg>Hoy</button>
-      <span class="total num" id="run-total"><span class="muted">Total</span><span id="run-elapsed"></span><span class="muted" id="run-fixed-wrap"> / <span id="run-fixed"></span></span></span>
+      <button class="stop" type="button" id="curso-stop" aria-label="Parar y borrar la sesión"><svg aria-hidden="true"><use href="#i-stop"/></svg>Parar</button>
     </div>
+    <p class="total num" id="run-total" style="margin:0 0 8px;text-align:right"><span class="muted">Total</span><span id="run-elapsed"></span><span class="muted" id="run-fixed-wrap"> / <span id="run-fixed"></span></span></p>
     <p class="eyebrow" id="run-name" style="margin:4px 0 0"></p>
     <div class="tl big" id="run-bar" role="progressbar" aria-label="Progreso de la rutina" aria-valuemin="0"></div>
     <div class="slot-banner" id="banners"></div>
@@ -159,6 +160,7 @@
     <div class="page-top">
       <button class="back" type="button" id="fuerza-back"><svg aria-hidden="true"><use href="#i-back"/></svg>Hoy</button>
       <span class="eyebrow" style="margin:0" id="fuerza-progress">Salida en curso</span>
+      <button class="stop" type="button" id="fuerza-stop" aria-label="Parar y borrar la sesión"><svg aria-hidden="true"><use href="#i-stop"/></svg>Parar</button>
     </div>
     <h1 class="h1">Fuerza</h1>
     <p class="muted" style="margin:0 0 8px;font-size:15px">Un ejercicio a la vez. Las reps reales van al historial.</p>
@@ -175,6 +177,7 @@
   <section class="screen scroll" data-screen="resumen" aria-label="Resumen" hidden>
     <div class="page-top">
       <button class="back" type="button" id="resumen-back"><svg aria-hidden="true"><use href="#i-back"/></svg>Fuerza</button>
+      <button class="stop" type="button" id="resumen-stop" aria-label="Parar y borrar la sesión"><svg aria-hidden="true"><use href="#i-stop"/></svg>Parar</button>
     </div>
     <h1 class="h1" style="margin-top:6px">Resumen</h1>
     <p class="muted" style="margin:0 0 16px;font-size:15px">Se guarda lo hecho, aunque queden series incompletas.</p>
@@ -321,9 +324,11 @@
         <label><input type="checkbox" name="sched-day" value="0">Dom</label>
       </div>
       <p class="hint set-help">Dejar un día sin trote entre salidas. Un tercer día suave no alarga intervalos ni piernas.</p>
-      <div class="field" style="margin:16px 0 0">
+    </div>
+    <div class="set-card card time-card" style="margin-top:10px">
+      <div class="field time-field" style="margin:0">
         <label for="hora">Hora (America/Montevideo)</label>
-        <input class="input num" id="hora" type="time" value="16:30">
+        <input class="input num" id="hora" type="time" value="16:30" step="60">
       </div>
     </div>
 
@@ -476,6 +481,16 @@
     <div class="dlg-actions">
       <button class="btn" type="button" data-close>Seguir</button>
       <button class="btn danger-fill" type="button" id="end-confirm">Terminar</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="dlg-stop" role="dialog" aria-modal="true" aria-labelledby="dlg-stop-t" hidden>
+  <div class="modal-card">
+    <h2 id="dlg-stop-t">¿Parar y borrar la sesión?</h2>
+    <p>Se elimina esta salida. No se guarda en el historial.</p>
+    <div class="dlg-actions">
+      <button class="btn" type="button" data-close>Seguir</button>
+      <button class="btn danger-fill" type="button" id="stop-confirm">Parar</button>
     </div>
   </div>
 </div>

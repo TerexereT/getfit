@@ -63,7 +63,7 @@ Dos motores en Ajustes › Sonido:
 
 Paleta de pitidos (`src/cues.js`): `count` (4, 3 y 2), `start` (el «1» hacia trote/caminata), `finish` (el «1» de cierre, más largo y grave). La secuencia arranca a −4 s. Sin cue extra en el límite del segmento. Ajustes › **Testeo** reproduce esos tipos (y una Demo 4-3-2-1) sin crear sesión.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). El informe de Diagnóstico (Ajustes) incluye `ctxState`, `engine`, `sessionType`, `lastError` y `cache` (`getfit-v8` / `CACHE_NAME`). El SW hace `skipWaiting` al instalar y avisa a las ventanas. Ajustes › Diagnóstico › **Buscar y aplicar actualización** compara el `CACHE` de la red y, si difiere, desregistra el SW, limpia caches y recarga.
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). El informe de Diagnóstico (Ajustes) incluye `ctxState`, `engine`, `sessionType`, `lastError` y `cache` (`getfit-v9` / `CACHE_NAME`). El SW hace `skipWaiting` al instalar y avisa a las ventanas. Ajustes › Diagnóstico › **Buscar y aplicar actualización** compara el `CACHE` de la red y, si difiere, desregistra el SW, limpia caches y recarga.
 
 ## Ajustes permanentes (no borrar)
 

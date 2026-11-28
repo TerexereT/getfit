@@ -27,15 +27,17 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body {
-  margin: 0; height: 100%; width: 100%; overflow: hidden; overscroll-behavior: none;
+  margin: 0; width: 100%; height: 100%; height: 100dvh;
+  overflow: hidden; overscroll-behavior: none;
 }
 body {
   font-family: var(--font); background: var(--bg); color: var(--fg);
   -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
   position: fixed; inset: 0;
+  height: var(--app-height, 100dvh);
 }
 a { color: inherit; text-decoration: none; }
-button { font: inherit; color: inherit; }
+button { font: inherit; color: inherit; background: none; border: 0; }
 .num { font-variant-numeric: tabular-nums; }
 .muted { color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -47,7 +49,9 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
 .tagline { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--faint); font-weight: 500; }
 
 .app {
-  position: fixed; inset: 0; height: auto; overflow: hidden; overscroll-behavior: none;
+  position: fixed; left: 0; right: 0; top: 0;
+  height: var(--app-height, 100dvh);
+  overflow: hidden; overscroll-behavior: none;
   background: var(--bg); touch-action: manipulation;
 }
 .update-banner {
@@ -79,6 +83,7 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
   display: inline-flex; align-items: center; justify-content: center; gap: 10px;
   min-height: var(--tap); padding: 0 22px; border-radius: 16px; border: 1px solid var(--line-2);
   background: var(--surface-2); font-size: 17px; font-weight: 600; cursor: pointer;
+  -webkit-appearance: none; appearance: none;
 }
 .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; box-shadow: 0 8px 28px rgba(168,240,82,.22); }
 .btn.primary svg { fill: currentColor; stroke-width: 2.4; }
@@ -98,8 +103,24 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
 .brand b { font-size: 26px; font-weight: 700; letter-spacing: -.01em; display: block; line-height: 1.05; }
 .brand small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .page-top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-.back { display: inline-flex; align-items: center; gap: 2px; min-height: var(--tap); padding-right: 8px; color: var(--accent); font-size: 17px; font-weight: 600; }
-.back svg { width: 26px; height: 26px; }
+a.back, button.back {
+  display: inline-flex; align-items: center; gap: 2px; min-height: var(--tap);
+  margin: 0; padding: 0 8px 0 0; border: 0; border-radius: 0;
+  background: transparent; box-shadow: none; color: var(--accent);
+  font-size: 17px; font-weight: 600; cursor: pointer;
+  -webkit-appearance: none; appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+a.back:active, button.back:active { opacity: .72; background: transparent; }
+a.back:focus-visible, button.back:focus-visible { outline-offset: 4px; }
+.back svg { width: 26px; height: 26px; flex: none; }
+.page-top .stop {
+  margin-left: auto; min-height: 44px; padding: 0 12px; border-radius: 12px;
+  border: 1px solid rgba(255,107,107,.4); background: transparent; color: var(--danger);
+  font-size: 15px; font-weight: 600; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.page-top .stop svg { width: 18px; height: 18px; }
 .h1 { font-size: 32px; font-weight: 700; letter-spacing: -.02em; margin: 0 0 4px; }
 .editor-title { font-size: 28px; margin-bottom: 16px; }
 .section-label { margin: 22px 4px 10px; }
@@ -173,8 +194,9 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
 .run.walk .eyebrow, .run.cool .eyebrow { color: var(--phase); }
 .run.is-locked { overflow: hidden; }
 .run-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--tap); margin-bottom: 4px; }
-.run-top .back { flex: none; padding-left: 0; }
-.run-top .total { font-size: 15px; font-weight: 600; flex: none; }
+.run-top .back { flex: none; }
+.run-top .stop { flex: none; margin-left: 0; }
+.run-top + .total { font-size: 15px; font-weight: 600; }
 .run-head { text-align: center; margin-top: 10px; }
 .run-head .title { font-size: 46px; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; margin: 8px 0 0; color: var(--phase); }
 .run-head .title.compact { font-size: 38px; }
@@ -283,9 +305,21 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
   display: grid; grid-template-columns: 1fr 2fr; gap: 10px;
 }
 
-.set-card { padding: 16px; margin-bottom: 4px; }
+.set-card { padding: 16px; margin-bottom: 4px; overflow: hidden; }
+.set-card.time-card { overflow: visible; position: relative; z-index: 2; }
 .set-title { font-size: 16px; font-weight: 600; }
 .set-help { font-size: 14px; color: var(--muted); line-height: 1.45; margin: 10px 2px 0; }
+.time-field { margin: 0; }
+.time-field .input[type="time"] {
+  display: block; width: 100%; max-width: 100%; box-sizing: border-box;
+  min-height: var(--tap); padding: 0 14px; border-radius: 14px;
+  border: 1px solid var(--line-2); background: var(--surface-2); color: var(--fg);
+  color-scheme: dark; font: inherit; font-size: 18px; font-variant-numeric: tabular-nums;
+  -webkit-appearance: none; appearance: none; position: relative; z-index: 1;
+}
+.time-field .input[type="time"]::-webkit-calendar-picker-indicator {
+  opacity: .7; cursor: pointer; filter: invert(1);
+}
 .set-help b { color: var(--fg); font-weight: 600; }
 .note { display: flex; gap: 10px; margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--warn) 9%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent); font-size: 14px; line-height: 1.45; color: #f3dfa6; }
 .note svg { width: 20px; height: 20px; flex: none; color: var(--warn); }

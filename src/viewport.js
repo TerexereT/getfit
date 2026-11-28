@@ -38,18 +38,36 @@ export function applyViewport() {
   const standalone = navigator.standalone === true
     || window.matchMedia('(display-mode: standalone)').matches
   const envTopPx = measureEnvTopPx(document)
+  const vv = window.visualViewport
+  const height = Math.round(vv?.height || window.innerHeight || 0)
+  const offsetTop = Math.round(vv?.offsetTop || 0)
   const fix = topInsetFix({
     standalone,
     envTopPx,
-    innerHeight: window.innerHeight,
+    innerHeight: height,
     screenHeight: window.screen?.height,
     isIPhone,
   })
-  document.documentElement.style.setProperty('--sat-fix', `${fix}px`)
+  const root = document.documentElement
+  root.style.setProperty('--sat-fix', `${fix}px`)
+  // Altura visible real: evita el hueco del chrome inferior del navegador.
+  if (height > 0) root.style.setProperty('--app-height', `${height}px`)
+  if (document.body) {
+    document.body.style.top = offsetTop ? `${offsetTop}px` : '0'
+  }
+  const app = document.getElementById('app')
+  if (app) {
+    app.style.height = height > 0 ? `${height}px` : ''
+    app.style.top = offsetTop ? `${offsetTop}px` : '0'
+  }
   if (!viewportListening) {
     viewportListening = true
     window.addEventListener('resize', applyViewport)
     window.addEventListener('orientationchange', applyViewport)
     window.addEventListener('pageshow', applyViewport)
+    if (vv) {
+      vv.addEventListener('resize', applyViewport)
+      vv.addEventListener('scroll', applyViewport)
+    }
   }
 }
