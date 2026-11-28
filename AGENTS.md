@@ -54,6 +54,12 @@ Rutas relativas `./` porque Pages sirve en `/getfit/`.
 
 Al cambiar cualquier archivo del app shell, sube `CACHE` en `sw.js` (`getfit-v<N+1>`) y añade los archivos nuevos a `APP_SHELL`. Los iconos se regeneran con `npm run icons`.
 
+El banner «Nueva versión» y el reload automático solo corren si el `CACHE` de `./sw.js` en la red **difiere** del `CACHE_NAME` de la página. Un SW `waiting` con el mismo literal no debe mostrar el banner (iOS a veces reinstala por bytes distintos).
+
+## Viewport PWA iOS
+
+`apple-mobile-web-app-status-bar-style` lo fija iOS **al instalar** el ícono. Cambiar el meta en el HTML no alcanza: hay que borrar el ícono y volver a Añadir a pantalla de inicio. Preferir `default` (no `black-translucent`: abre un hueco negro bajo el tabbar). En standalone, anclar altura al máximo de probes `vh`/`lvh`/`screen` y no bajarla cuando `visualViewport` se encoja.
+
 ## Audio en iOS
 
 Dos motores en Ajustes › Sonido:
