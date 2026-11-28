@@ -8,9 +8,38 @@ import { requestWakeLock, releaseWakeLock, vibrate, capabilities, probeWakeLock 
 import { applyViewport, measureEnvTopPx } from './viewport.js'
 import { buildReport } from './diag.js'
 import { detectEnv, installGuide, shouldOffer } from './install.js'
+import { snapshotPlan, plannedJogSec } from './plan.js'
+import { TIME_ZONE, localYmd, zonedIso } from './calendar.js'
+import { suggestNext } from './progression.js'
+import {
+  createStrengthState,
+  bumpReps,
+  confirmSet,
+  editSet,
+  undoLastSet,
+  omitExercise,
+  setVariant,
+  setEccentrics,
+  countedStrength,
+} from './strength.js'
+import { saveSession as persistHistory, listSessions, summaries, acceptLevel } from './history.js'
+import { syncReminders } from './reminders.js'
 
 const store = createStore(localStorage)
-const TABS = new Set(['inicio', 'rutinas', 'ajustes'])
+const TABS = new Set(['hoy', 'historial', 'ajustes'])
+const SESSION_VIEWS = new Set(['curso', 'fuerza', 'resumen'])
+const VARIANT_LABEL = {
+  assisted: 'Asistida',
+  negative: 'Negativa',
+  row: 'Remo',
+  'omit-shoulder': 'Sin hombro',
+  'incline-pushup': 'Flexión inclinada',
+  standard: 'Estándar',
+  incline: 'Inclinada',
+  'bent-knees': 'Rodillas flexionadas',
+  'more-upright': 'Más vertical',
+  omit: 'Omitir',
+}
 const PHASE_COLOR = {
   warmup: 'var(--walk)',
   jog: 'var(--jog)',
@@ -53,6 +82,8 @@ const testTimers = []
 let updateArmed = false
 let installGate = false
 let deferredInstall = null
+let live = { strength: null, view: null, scheduledIds: [] }
+const reminderTimers = new Map()
 const modalReturn = new WeakMap()
 const modalProbes = new Map()
 
@@ -86,14 +117,14 @@ function parseHash() {
   } catch {
     raw = ''
   }
-  if (!raw) raw = 'inicio'
+  if (!raw || raw === 'inicio') raw = 'hoy'
   const slash = raw.indexOf('/')
   const head = slash === -1 ? raw : raw.slice(0, slash)
   const id = slash === -1 ? '' : raw.slice(slash + 1)
   if (head === 'editor') return { view: 'editor', id: id || 'nueva' }
   if (head === 'instalar') return { view: 'instalar', id: '' }
-  if (TABS.has(head)) return { view: head, id: '' }
-  return { view: 'inicio', id: '' }
+  if (TABS.has(head) || SESSION_VIEWS.has(head) || head === 'rutinas') return { view: head, id: '' }
+  return { view: 'hoy', id: '' }
 }
 
 function readInstallSkip() {
@@ -285,16 +316,27 @@ function showView(name) {
 }
 
 function route() {
-  if (sessionState) {
-    showView('curso')
-    return
-  }
-  if (installGate) {
+  if (installGate && !sessionState) {
     showView('instalar')
     renderInstall()
     return
   }
   const { view, id } = parseHash()
+  if (sessionState) {
+    if (view === 'fuerza') {
+      showView('fuerza')
+      renderStrength()
+      return
+    }
+    if (view === 'resumen') {
+      showView('resumen')
+      renderSummary()
+      return
+    }
+    showView('curso')
+    tickUI()
+    return
+  }
   if (view === 'instalar') {
     showView('instalar')
     renderInstall()
@@ -306,7 +348,8 @@ function route() {
     return
   }
   showView(view)
-  if (view === 'inicio') renderHome()
+  if (view === 'hoy') renderHome()
+  else if (view === 'historial') renderHistory()
   else if (view === 'rutinas') renderRoutines()
   else renderSettings()
 }
@@ -357,6 +400,118 @@ function clearStoredSession() {
   try {
     localStorage.removeItem(STORAGE_KEYS.session)
   } catch { /* nada que borrar */ }
+}
+
+function readLive() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.live)
+    if (!raw) return { strength: null, view: null, scheduledIds: [] }
+    const data = JSON.parse(raw)
+    if (!data || typeof data !== 'object') return { strength: null, view: null, scheduledIds: [] }
+    return {
+      strength: data.strength ?? null,
+      view: data.view ?? null,
+      scheduledIds: Array.isArray(data.scheduledIds) ? data.scheduledIds : [],
+    }
+  } catch {
+    return { strength: null, view: null, scheduledIds: [] }
+  }
+}
+
+function writeLive() {
+  try {
+    localStorage.setItem(STORAGE_KEYS.live, JSON.stringify(live))
+  } catch { /* el estado sigue en memoria */ }
+}
+
+function clearLive() {
+  live = { strength: null, view: null, scheduledIds: live.scheduledIds || [] }
+  writeLive()
+}
+
+function activeLevelOf(plan, settings) {
+  const id = settings.activeLevelId
+  return (plan.levels || []).find((level) => level.id === id) || plan.levels[0]
+}
+
+function snapshotForRun() {
+  const plan = store.getPlan()
+  const settings = store.getSettings()
+  const level = activeLevelOf(plan, settings)
+  const base = structuredClone(plan)
+  base.levelId = level.id
+  base.legsWeek = settings.legsWeek
+  return snapshotPlan(base)
+}
+
+function routineFromSession() {
+  if (!sessionState) return null
+  const snap = sessionState.planSnapshot || store.getPlan()
+  const levelId = snap.levelId || store.getSettings().activeLevelId
+  const level = (snap.levels || []).find((item) => item.id === levelId) || (snap.levels || [])[0]
+  if (!level) return store.get(sessionState.routineId)
+  if (sessionState.mode === 'walk-only') {
+    return {
+      id: sessionState.routineId,
+      name: 'Solo caminata',
+      warmupSec: level.warmupSec,
+      jogSec: level.jogSec,
+      walkSec: level.walkSec,
+      blocks: 0,
+      cooldownSec: null,
+    }
+  }
+  return {
+    id: sessionState.routineId,
+    name: `Nivel ${level.id}`,
+    warmupSec: level.warmupSec,
+    jogSec: level.jogSec,
+    walkSec: level.walkSec,
+    blocks: level.blocks,
+    cooldownSec: null,
+  }
+}
+
+function notificationPermission() {
+  if (typeof Notification === 'undefined') return 'denied'
+  return Notification.permission
+}
+
+function cancelReminderTag(tag) {
+  const timer = reminderTimers.get(tag)
+  if (timer) clearTimeout(timer)
+  reminderTimers.delete(tag)
+}
+
+function scheduleReminderTag(tag, fireAtMs) {
+  cancelReminderTag(tag)
+  const delay = fireAtMs - Date.now()
+  if (delay <= 0) return
+  const timer = setTimeout(() => {
+    reminderTimers.delete(tag)
+    if (notificationPermission() !== 'granted') return
+    try {
+      new Notification(APP_NAME, { tag, body: 'Hora de la salida suave. Tocá Empezar.' })
+    } catch { /* best-effort PWA */ }
+  }, Math.min(delay, 2147483647))
+  reminderTimers.set(tag, timer)
+}
+
+function applyReminderSync() {
+  const settings = store.getSettings()
+  const dates = store.getCalendar()
+  const result = syncReminders({
+    dates,
+    enabled: settings.remindersEnabled,
+    permission: notificationPermission(),
+    now: Date.now(),
+    scheduledIds: live.scheduledIds,
+    schedule: scheduleReminderTag,
+    cancel: cancelReminderTag,
+  })
+  live.scheduledIds = (result.scheduled || []).map((item) => item.id)
+  writeLive()
+  return result
 }
 
 function lengthLabel(routine) {
@@ -474,34 +629,81 @@ function renderSteps(host, timeline) {
   }
 }
 
-function renderHome() {
-  const routines = store.list()
-  const settings = store.getSettings()
-  const selected = store.get(settings.selectedRoutineId) || routines[0]
-  const chips = el('chips')
-  chips.replaceChildren()
-  for (const routine of routines) {
-    const label = document.createElement('label')
-    const input = document.createElement('input')
-    input.type = 'radio'
-    input.name = 'routine'
-    input.value = routine.id
-    input.checked = routine.id === selected.id
-    input.addEventListener('change', () => {
-      if (!input.checked) return
-      store.saveSettings({ selectedRoutineId: routine.id })
-      renderHome()
-    })
-    label.append(input, document.createTextNode(routine.name))
-    chips.append(label)
+function nextOuting() {
+  const now = Date.now()
+  return store.getCalendar()
+    .filter((day) => Date.parse(day.atIso) >= now)
+    .sort((a, b) => a.atIso.localeCompare(b.atIso))[0] || null
+}
+
+function formatOuting(iso) {
+  try {
+    return new Intl.DateTimeFormat('es-UY', {
+      timeZone: TIME_ZONE,
+      weekday: 'long',
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(iso))
+  } catch {
+    return iso
   }
-  setText(el('h-title'), selected.name)
-  setText(el('h-desc'), routineDescription(selected))
-  const totals = routineTotals(selected)
-  setText(el('h-total'), formatClock(totals.fixedSec))
-  setText(el('h-blocks'), String(totals.blocks))
-  setText(el('h-jog'), formatClock(totals.jogTotalSec))
-  renderSteps(el('h-steps'), buildTimeline(selected))
+}
+
+function renderHome() {
+  const settings = store.getSettings()
+  const plan = store.getPlan()
+  const level = activeLevelOf(plan, settings)
+  const outing = nextOuting()
+  const reminder = applyReminderSync()
+  const banner = el('manual-banner')
+  if (banner) banner.hidden = reminder.mode !== 'manual'
+  const resumeCard = el('resume-card')
+  if (resumeCard) resumeCard.hidden = true
+  setText(el('h-title'), outing ? formatOuting(outing.atIso) : 'Sin salida planificada')
+  setText(el('h-desc'), `${TIME_ZONE} · 1,5 km de ida al parque (dato informativo, sin GPS).`)
+  setText(el('h-level'), `Nivel ${level.id}`)
+  setText(el('h-blocks'), String(level.blocks))
+  setText(el('h-jog'), formatClock(plannedJogSec(level)))
+  const host = el('h-steps')
+  host.replaceChildren()
+  const routine = {
+    warmupSec: level.warmupSec,
+    jogSec: level.jogSec,
+    walkSec: level.walkSec,
+    blocks: level.blocks,
+    cooldownSec: null,
+  }
+  renderSteps(host, buildTimeline(routine))
+  const strength = createStrengthState({ planSnapshot: plan, legsWeek: settings.legsWeek })
+  let n = host.children.length + 1
+  for (const exercise of strength.exercises) {
+    const group = exercise.group === 'upper' ? 'Sup.' : 'Inf.'
+    const reps = exercise.side === 'LR'
+      ? `${exercise.prescribedSets} × ${exercise.repsMin} por lado`
+      : `${exercise.prescribedSets} × ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''}`
+    host.append(stepRow(n, exercise.group !== 'upper', exercise.name, reps, group))
+    n += 1
+  }
+  const sessions = listSessions(localStorage)
+  const suggestion = suggestNext({
+    level: level.id,
+    recentSessions: sessions.map((row) => ({
+      level: row.level ?? row.levelId,
+      feel: row.feel,
+      discomfort: row.discomfort,
+    })),
+  })
+  const offer = el('offer-card')
+  if (offer) {
+    const show = suggestion.action === 'offer-level'
+    offer.hidden = !show
+    if (show) {
+      setText(el('offer-title'), `Pasar a nivel ${suggestion.level}`)
+      setText(el('offer-copy'), 'Dos salidas cómodas y sin molestias. No se aplica solo. Las piernas siguen en semana 1 salvo que lo confirmes aparte.')
+    }
+  }
 }
 
 function actionButton(label, icon, className, onClick) {
@@ -588,7 +790,7 @@ function confirmDelete() {
     return
   }
   if (here.view === 'rutinas') renderRoutines()
-  else if (here.view === 'inicio') renderHome()
+  else if (here.view === 'hoy') renderHome()
 }
 
 function readDraft() {
@@ -738,6 +940,37 @@ function renderSettings() {
   }
   const diag = el('diag')
   if (diag) diag.textContent = buildReport(collectSnapshot())
+  const days = new Set(settings.scheduleDays)
+  for (const input of document.querySelectorAll('input[name="sched-day"]')) {
+    input.checked = days.has(Number(input.value))
+  }
+  const hora = el('hora')
+  if (hora) hora.value = settings.scheduleTime
+  const rem = el('reminders-enabled')
+  if (rem) rem.checked = settings.remindersEnabled === true
+  const reminder = applyReminderSync()
+  const remStatus = el('reminders-status')
+  if (remStatus) {
+    if (reminder.mode === 'off') remStatus.textContent = 'Apagados. Los avisos externos de la prueba no se duplican.'
+    else if (reminder.mode === 'manual') remStatus.textContent = 'Sin permiso: modo manual en Hoy.'
+    else remStatus.textContent = `${reminder.scheduled.length} aviso(s) de horario programados (best-effort con la app abierta).`
+  }
+  const plan = store.getPlan()
+  const level = activeLevelOf(plan, settings)
+  const planBox = el('plan-active')
+  if (planBox) {
+    planBox.replaceChildren()
+    const eyebrow = document.createElement('span')
+    eyebrow.className = 'eyebrow'
+    eyebrow.textContent = 'En uso'
+    const title = document.createElement('div')
+    title.className = 'set-title'
+    title.style.marginTop = '4px'
+    title.textContent = `Nivel ${level.id} · suave conversacional`
+    const p = document.createElement('p')
+    p.innerHTML = `<span class="num">${formatClock(level.warmupSec)}</span> caminata + ${level.blocks} × (<span class="num">${formatClock(level.jogSec)}</span> trote + <span class="num">${formatClock(level.walkSec)}</span> caminata). Trote máximo <span class="num">${formatClock(level.maxJogSec)}</span>. Piernas semana ${settings.legsWeek}. No hay botón para 400 m, tempo ni 45–75 min.`
+    planBox.append(eyebrow, title, p)
+  }
 }
 
 function setGrantRow(id, ok, detail) {
@@ -777,7 +1010,7 @@ function skipInstall() {
   writeInstallSkip()
   installGate = false
   if (location.hash.replace(/^#/, '') === 'instalar') {
-    location.hash = 'inicio'
+    location.hash = 'hoy'
     return
   }
   route()
@@ -813,8 +1046,7 @@ async function copyDiag() {
 }
 
 function currentRoutine() {
-  if (!sessionState) return null
-  return store.get(sessionState.routineId)
+  return routineFromSession()
 }
 
 function isFinished(timeline, elapsedMs) {
@@ -849,7 +1081,7 @@ function liveMessage(pos, routine) {
   if (seg.kind === 'warmup') return 'Calentamiento.'
   if (seg.kind === 'jog') return `Trotar. Bloque ${seg.block} de ${routine.blocks}.`
   if (seg.kind === 'walk') return `Caminar. Bloque ${seg.block} de ${routine.blocks}.`
-  if (seg.durationMs == null) return 'Enfriamiento libre. Rutina completada.'
+  if (seg.durationMs == null) return 'Caminá hasta llegar. Sin temporizador. Tocá Llegué al parque para pasar a fuerza.'
   return 'Enfriamiento.'
 }
 
@@ -872,7 +1104,7 @@ function headTitle(pos) {
   const kind = pos.segment?.kind
   if (kind === 'jog') return 'Trota'
   if (kind === 'walk' || kind === 'warmup') return 'Camina'
-  if (pos.openEnded) return 'Enfriamiento libre'
+  if (pos.openEnded) return 'Caminá hasta llegar'
   return 'Enfriamiento'
 }
 
@@ -898,7 +1130,7 @@ function renderNext(pos, timeline) {
     return
   }
   if (pos.openEnded) {
-    node.textContent = 'Camina a tu ritmo'
+    node.textContent = 'Sin temporizador'
     return
   }
   const next = timeline[pos.index + 1]
@@ -944,17 +1176,21 @@ function syncControls(mode) {
   const box = el('run-controls')
   box.replaceChildren()
   if (mode === 'paused') {
-    box.style.gridTemplateColumns = '1fr 76px'
-    box.append(goButton('Reanudar', 'i-play', false, resumeSession), tileButton('Terminar', 'i-stop', true, onEnd))
-  } else if (mode === 'free') {
-    box.style.gridTemplateColumns = '76px 1fr'
-    box.append(tileButton('Bloquear', 'i-lock', false, () => setLocked(true)), goButton('Terminar', 'i-check', false, finishSession))
-  } else {
-    box.style.gridTemplateColumns = '76px 1fr 76px'
+    box.style.gridTemplateColumns = 'minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr)'
     box.append(
-      tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
-      goButton('Pausa', 'i-pause', true, pauseSession),
-      tileButton('Terminar', 'i-stop', true, onEnd),
+      tileButton('Saltar tramo', 'i-skip', false, skipCurrent),
+      goButton('Reanudar', 'i-play', false, resumeSession),
+      tileButton('Llegué al parque', 'i-flag', false, arriveSession),
+    )
+  } else if (mode === 'free') {
+    box.style.gridTemplateColumns = '1fr'
+    box.append(goButton('Llegué al parque', 'i-flag', false, arriveSession))
+  } else {
+    box.style.gridTemplateColumns = 'minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr)'
+    box.append(
+      tileButton('Saltar tramo', 'i-skip', false, skipCurrent),
+      goButton('Pausar', 'i-pause', true, pauseSession),
+      tileButton('Llegué al parque', 'i-flag', false, arriveSession),
     )
   }
 }
@@ -1198,11 +1434,14 @@ function scheduleNow() {
   scheduler.tick(session.elapsed(sessionState, Date.now()))
 }
 
-function startSession() {
+function beginRun(mode) {
   const settings = store.getSettings()
-  const routine = store.get(settings.selectedRoutineId)
-  if (!routine) return
-  sessionState = session.start(routine.id, Date.now())
+  const snap = snapshotForRun()
+  const levelId = snap.levelId || settings.activeLevelId
+  sessionState = session.start(`level-${levelId}`, Date.now(), { mode, planSnapshot: snap })
+  live.strength = createStrengthState({ planSnapshot: snap, legsWeek: settings.legsWeek })
+  live.view = 'curso'
+  writeLive()
   writeSession(sessionState)
   resetRunChrome()
   setLocked(false)
@@ -1211,9 +1450,53 @@ function startSession() {
   askWake()
   watchAudioAfterStart()
   startLoops()
+  if (location.hash !== '#curso') location.hash = '#curso'
   showView('curso')
   tickUI()
   el('run-controls').querySelector('.go')?.focus()
+}
+
+function startSession() {
+  beginRun('intervals')
+}
+
+function startWalkOnly() {
+  beginRun('walk-only')
+}
+
+function skipCurrent() {
+  if (!sessionState) return
+  const routine = currentRoutine()
+  if (!routine) return
+  const timeline = buildTimeline(routine)
+  sessionState = session.skipSegment(sessionState, timeline, Date.now())
+  writeSession(sessionState)
+  clearTestTimers(true)
+  if (sessionState.pausedAt == null) scheduleNow()
+  tickUI()
+}
+
+function arriveSession() {
+  if (!sessionState) return
+  const routine = currentRoutine()
+  const timeline = routine ? buildTimeline(routine) : []
+  sessionState = session.arrive(sessionState, timeline, Date.now())
+  writeSession(sessionState)
+  clearTestTimers(true)
+  goToStrength()
+}
+
+function goToStrength() {
+  stopLoops()
+  setLocked(false)
+  clearBanners()
+  clearAudioWatch()
+  Promise.resolve(releaseWakeLock()).catch(() => {})
+  live.view = 'fuerza'
+  writeLive()
+  if (location.hash !== '#fuerza') location.hash = '#fuerza'
+  showView('fuerza')
+  renderStrength()
 }
 
 function pauseSession() {
@@ -1247,7 +1530,7 @@ function onEnd() {
   openDialog('dlg-end')
 }
 
-function finishSession() {
+function abortSession() {
   if (ending) return
   ending = true
   sessionState = null
@@ -1255,15 +1538,20 @@ function finishSession() {
   clearTestTimers(true)
   Promise.resolve(releaseWakeLock()).catch(() => {})
   clearStoredSession()
+  clearLive()
   stopLoops()
   setLocked(false)
   clearBanners()
   resetRunChrome()
   audioReady = false
   ending = false
-  if (location.hash !== '#inicio') location.hash = '#inicio'
+  if (location.hash !== '#hoy') location.hash = '#hoy'
   route()
   showUpdateBanner()
+}
+
+function finishSession() {
+  abortSession()
 }
 
 function setLocked(on) {
@@ -1340,21 +1628,29 @@ function onVisible() {
 }
 
 function restoreOrRoute() {
+  live = { ...live, ...readLive() }
   const raw = readSessionRaw()
   const restored = raw ? session.restore(raw) : null
-  const routine = restored ? store.get(restored.routineId) : null
-  if (!restored || !routine) {
+  if (!restored || !restored.planSnapshot) {
     if (raw) clearStoredSession()
     route()
-    return
-  }
-  if (isFinished(buildTimeline(routine), session.elapsed(restored, Date.now()))) {
-    clearStoredSession()
-    route()
+    applyReminderSync()
     return
   }
   sessionState = restored
+  if (!live.strength) {
+    live.strength = createStrengthState({
+      planSnapshot: restored.planSnapshot,
+      legsWeek: restored.planSnapshot.legsWeek,
+    })
+  }
   resetRunChrome()
+  if (live.view === 'fuerza' || live.view === 'resumen') {
+    showView(live.view)
+    if (live.view === 'fuerza') renderStrength()
+    else renderSummary()
+    return
+  }
   showResumeBanner()
   startLoops()
   showView('curso')
@@ -1511,6 +1807,384 @@ function registerServiceWorker() {
   window.addEventListener('pageshow', () => { void checkForUpdate() })
 }
 
+function variantLabel(id) {
+  return VARIANT_LABEL[id] || id
+}
+
+function renderStrength() {
+  const host = el('fuerza-list')
+  if (!host) return
+  if (!live.strength) {
+    live.strength = createStrengthState({
+      planSnapshot: sessionState?.planSnapshot || store.getPlan(),
+      legsWeek: store.getSettings().legsWeek,
+    })
+  }
+  host.replaceChildren()
+  let lastGroup = ''
+  for (const exercise of live.strength.exercises) {
+    if (exercise.group !== lastGroup) {
+      lastGroup = exercise.group
+      const label = document.createElement('p')
+      label.className = 'eyebrow block-label'
+      label.textContent = exercise.group === 'upper'
+        ? 'Tren superior'
+        : `Tren inferior · semana ${live.strength.legsWeek}`
+      host.append(label)
+    }
+    host.append(strengthCard(exercise))
+  }
+}
+
+function strengthCard(exercise) {
+  const article = document.createElement('article')
+  article.className = exercise.omitted ? 'ex card omitted' : 'ex card'
+  article.dataset.ex = exercise.id
+  const h2 = document.createElement('h2')
+  h2.textContent = exercise.name
+  article.append(h2)
+  if (exercise.variants.length > 1) {
+    const seg = document.createElement('div')
+    seg.className = 'seg'
+    seg.setAttribute('role', 'radiogroup')
+    seg.setAttribute('aria-label', `Variante de ${exercise.name}`)
+    for (const variant of exercise.variants) {
+      const lab = document.createElement('label')
+      const input = document.createElement('input')
+      input.type = 'radio'
+      input.name = `v-${exercise.id}`
+      input.value = variant
+      input.checked = exercise.variant === variant
+      input.addEventListener('change', () => {
+        if (!input.checked) return
+        live.strength = setVariant(live.strength, exercise.id, variant)
+        writeLive()
+        renderStrength()
+      })
+      lab.append(input, document.createTextNode(variantLabel(variant)))
+      seg.append(lab)
+    }
+    article.append(seg)
+  }
+  const tech = document.createElement('p')
+  tech.className = 'tech'
+  tech.textContent = exercise.cue
+  article.append(tech)
+  const omitFlag = document.createElement('p')
+  omitFlag.className = 'omit-flag'
+  omitFlag.textContent = 'Ejercicio omitido'
+  article.append(omitFlag)
+  const body = document.createElement('div')
+  body.className = 'ex-body'
+  if (exercise.side === 'LR') {
+    body.append(sideStepper(exercise, 'L', 'Izquierda'))
+    body.append(sideStepper(exercise, 'R', 'Derecha'))
+  } else {
+    const done = exercise.sets.length
+    const meta = document.createElement('p')
+    meta.className = 'ex-meta'
+    meta.textContent = `Serie actual ${done + 1} / ${exercise.prescribedSets} · prescrito ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''}`
+    body.append(meta)
+    body.append(repStepper(exercise, null))
+    if (exercise.variant === 'negative') {
+      const field = document.createElement('div')
+      field.className = 'field'
+      const lab = document.createElement('label')
+      const fid = `ecc-${exercise.id}`
+      lab.htmlFor = fid
+      lab.textContent = 'Segundos de bajada (opcional)'
+      const input = document.createElement('input')
+      input.className = 'input num'
+      input.id = fid
+      input.inputMode = 'numeric'
+      input.value = exercise.currentEccentricsSec != null ? String(exercise.currentEccentricsSec) : ''
+      input.addEventListener('change', () => {
+        const n = Number(input.value)
+        live.strength = setEccentrics(live.strength, exercise.id, Number.isFinite(n) ? n : 0)
+        writeLive()
+      })
+      field.append(lab, input)
+      body.append(field)
+    }
+    const confirm = document.createElement('button')
+    confirm.type = 'button'
+    confirm.className = 'btn primary block'
+    confirm.textContent = 'Confirmar serie'
+    confirm.addEventListener('click', () => {
+      live.strength = confirmSet(live.strength, exercise.id)
+      writeLive()
+      renderStrength()
+    })
+    body.append(confirm)
+  }
+  body.append(setsList(exercise))
+  article.append(body)
+  const omit = document.createElement('button')
+  omit.type = 'button'
+  omit.className = 'btn ghost block'
+  omit.style.marginTop = '8px'
+  omit.textContent = exercise.omitted ? 'Deshacer omitir' : 'Omitir'
+  omit.addEventListener('click', () => {
+    live.strength = omitExercise(live.strength, exercise.id)
+    writeLive()
+    renderStrength()
+  })
+  article.append(omit)
+  return article
+}
+
+function sideStepper(exercise, side, title) {
+  const wrap = document.createElement('div')
+  const done = exercise.sets.filter((set) => set.side === side).length
+  const meta = document.createElement('p')
+  meta.className = 'ex-meta'
+  meta.textContent = `${title} · serie ${done + 1} / ${exercise.prescribedSets} · prescrito ${exercise.repsMin}`
+  wrap.append(meta, repStepper(exercise, side))
+  const confirm = document.createElement('button')
+  confirm.type = 'button'
+  confirm.className = 'btn primary block'
+  confirm.textContent = `Confirmar ${title.toLowerCase()}`
+  confirm.addEventListener('click', () => {
+    live.strength = confirmSet(live.strength, exercise.id, side)
+    writeLive()
+    renderStrength()
+  })
+  wrap.append(confirm)
+  return wrap
+}
+
+function repStepper(exercise, side) {
+  const row = document.createElement('div')
+  row.className = 'rep-stepper'
+  const minus = document.createElement('button')
+  minus.type = 'button'
+  minus.className = 'icon-btn'
+  minus.textContent = '−'
+  minus.setAttribute('aria-label', 'Quitar una repetición')
+  const value = document.createElement('span')
+  value.className = 'rep num'
+  value.textContent = String(side === 'L' ? exercise.currentRepsL : side === 'R' ? exercise.currentRepsR : exercise.currentReps)
+  const plus = document.createElement('button')
+  plus.type = 'button'
+  plus.className = 'icon-btn'
+  plus.textContent = '+'
+  plus.setAttribute('aria-label', 'Sumar una repetición')
+  minus.addEventListener('click', () => {
+    live.strength = bumpReps(live.strength, exercise.id, -1, side)
+    writeLive()
+    renderStrength()
+  })
+  plus.addEventListener('click', () => {
+    live.strength = bumpReps(live.strength, exercise.id, 1, side)
+    writeLive()
+    renderStrength()
+  })
+  row.append(minus, value, plus)
+  return row
+}
+
+function setsList(exercise) {
+  const list = document.createElement('ul')
+  list.className = 'sets'
+  list.setAttribute('aria-label', 'Series ya contadas')
+  for (const set of exercise.sets) {
+    const li = document.createElement('li')
+    const label = document.createElement('span')
+    label.className = 'set-label'
+    const side = set.side === 'L' ? 'Izq · ' : set.side === 'R' ? 'Der · ' : ''
+    label.textContent = `${side}Serie ${set.setIndex} · ${variantLabel(set.variant)}`
+    const input = document.createElement('input')
+    input.className = 'num'
+    input.inputMode = 'numeric'
+    input.value = String(set.reps)
+    input.setAttribute('aria-label', `Repeticiones serie ${set.setIndex}`)
+    input.addEventListener('change', () => {
+      live.strength = editSet(live.strength, exercise.id, set.setIndex, { reps: Number(input.value) })
+      writeLive()
+      renderStrength()
+    })
+    li.append(label, input)
+    list.append(li)
+  }
+  if (exercise.sets.length > 0) {
+    const undo = document.createElement('button')
+    undo.type = 'button'
+    undo.className = 'btn ghost block'
+    undo.textContent = 'Deshacer última serie'
+    undo.addEventListener('click', () => {
+      live.strength = undoLastSet(live.strength, exercise.id)
+      writeLive()
+      renderStrength()
+    })
+    list.after?.()
+    const wrap = document.createElement('div')
+    wrap.append(list, undo)
+    return wrap
+  }
+  return list
+}
+
+function renderSummary() {
+  const cardio = sessionState || {}
+  const strength = countedStrength(live.strength)
+  const feel = document.querySelector('input[name="feel"]:checked')?.value || 'comfortable'
+  const hurt = document.querySelector('input[name="hurt"]:checked')?.value === 'yes'
+  const sessions = listSessions(localStorage)
+  const levelId = cardio.planSnapshot?.levelId || store.getSettings().activeLevelId
+  const suggestion = suggestNext({
+    level: levelId,
+    recentSessions: [
+      ...sessions.map((row) => ({ level: row.level ?? row.levelId, feel: row.feel, discomfort: row.discomfort })),
+      { level: levelId, feel, discomfort: hurt },
+    ],
+  })
+  if (suggestion.action === 'offer-level') {
+    setText(el('summary-next-title'), `Ofrecer nivel ${suggestion.level}`)
+    setText(el('summary-next-copy'), 'No se aplica solo. Las piernas siguen en semana 1.')
+  } else if (hurt || feel === 'too_hard') {
+    setText(el('summary-next-title'), 'Repetir este nivel')
+    setText(el('summary-next-copy'), 'Con molestias o demasiado esfuerzo no se ofrece subida.')
+  } else {
+    setText(el('summary-next-title'), 'Repetir este nivel')
+    setText(el('summary-next-copy'), 'Hace falta otra salida cómoda y sin molestias. No se aplica solo.')
+  }
+  const host = el('summary-body')
+  host.replaceChildren()
+  const cardioCard = document.createElement('div')
+  cardioCard.className = 'summary-card card'
+  const jog = formatClock(Math.floor((cardio.actualJogMs || 0) / 1000))
+  const status = cardio.arrivedAt ? 'Adaptada' : cardio.mode === 'walk-only' ? 'Solo caminata' : 'Completa'
+  cardioCard.innerHTML = `<div class="sess-head"><span class="sess-name">Cardio</span><span class="badge">${status}</span></div>
+    <div class="rows"><div class="row"><span>Trote real</span><b class="num">${jog}</b></div>
+    <div class="row"><span>Nivel usado</span><b>${levelId}</b></div></div>`
+  host.append(cardioCard)
+  const forceCard = document.createElement('div')
+  forceCard.className = 'summary-card card'
+  const rows = strength.length
+    ? strength.map((item) => {
+      if (item.omitted && item.sets.length === 0) return `<div class="row"><span>${item.exerciseId}</span><b>Omitido</b></div>`
+      const parts = item.sets.map((set) => {
+        const side = set.side ? `${set.side} ` : ''
+        return `${side}${set.reps}`
+      }).join(', ')
+      return `<div class="row"><span>${item.exerciseId} · ${variantLabel(item.variant)}</span><b>${parts || '—'}</b></div>`
+    }).join('')
+    : '<div class="row"><span>Sin series</span><b>—</b></div>'
+  forceCard.innerHTML = `<div class="sess-head"><span class="sess-name">Series × reps</span></div><div class="rows">${rows}</div>`
+  host.append(forceCard)
+}
+
+function saveCurrentSession() {
+  if (!sessionState) return
+  const feel = document.querySelector('input[name="feel"]:checked')?.value || 'comfortable'
+  const hurt = document.querySelector('input[name="hurt"]:checked')?.value === 'yes'
+  persistHistory(localStorage, {
+    planSnapshot: sessionState.planSnapshot,
+    levelId: sessionState.planSnapshot?.levelId,
+    legsWeek: sessionState.planSnapshot?.legsWeek,
+    cardio: {
+      mode: sessionState.mode,
+      actualJogMs: sessionState.actualJogMs,
+      arrivedAt: sessionState.arrivedAt,
+      jogEstimated: sessionState.jogEstimated,
+    },
+    strength: countedStrength(live.strength),
+    feel,
+    discomfort: hurt,
+    discomfortNote: el('hurt-note')?.value || undefined,
+    status: sessionState.arrivedAt ? 'adapted' : sessionState.mode === 'walk-only' ? 'walk-only' : 'complete',
+  })
+  abortSession()
+}
+
+function renderHistory() {
+  const sessions = listSessions(localStorage)
+  const stats = summaries(localStorage)
+  const calendar = store.getCalendar()
+  const label = el('history-week-label')
+  if (label) setText(label, `America/${TIME_ZONE.split('/')[1] || 'Montevideo'}`)
+  const weekHost = el('history-week')
+  if (weekHost) {
+    const now = new Date()
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(now)
+    const map = Object.fromEntries(parts.map((p) => [p.type, p.value]))
+    // render simple list of sessions + planned
+    weekHost.replaceChildren()
+    const wrap = document.createElement('div')
+    wrap.className = 'card'
+    wrap.style.padding = '14px 12px 16px'
+    const done = sessions.length
+    const planned = calendar.length
+    const p = document.createElement('p')
+    p.className = 'muted'
+    p.style.margin = '0'
+    p.textContent = `${done} hechas · ${planned} planificadas`
+    wrap.append(p)
+    weekHost.append(wrap)
+  }
+  const statsHost = el('history-stats')
+  if (statsHost) {
+    statsHost.replaceChildren()
+    const add = (icon, value, caption) => {
+      const div = document.createElement('div')
+      div.className = 'stat'
+      div.innerHTML = `<svg aria-hidden="true"><use href="#${icon}"/></svg><b class="num">${value}</b><span>${caption}</span>`
+      statsHost.append(div)
+    }
+    add('i-check', `${stats.sessionsDone}/${calendar.length || stats.sessionsDone}`, 'Salidas')
+    add('i-bolt', formatClock(Math.floor((stats.totalJogMs || 0) / 1000)), 'Trote')
+    add('i-bars', store.getSettings().activeLevelId, 'Nivel')
+  }
+  const list = el('history-list')
+  if (!list) return
+  list.replaceChildren()
+  for (const row of sessions.slice().reverse()) {
+    const article = document.createElement('article')
+    article.className = 'sess card'
+    const badge = row.status === 'adapted' ? 'Adaptada' : row.status === 'walk-only' ? 'Caminata' : 'Hecha'
+    const when = row.savedAt ? formatOuting(new Date(row.savedAt).toISOString()) : ''
+    const force = (row.strength || []).map((item) => {
+      if (item.omitted && (!item.sets || item.sets.length === 0)) return `<div class="row"><span>${item.exerciseId}</span><b>Omitido</b></div>`
+      const parts = (item.sets || []).map((set) => `${set.side ? `${set.side} ` : ''}${set.reps}`).join(', ')
+      return `<div class="row"><span>${item.exerciseId} · ${variantLabel(item.variant)}</span><b>${parts}</b></div>`
+    }).join('')
+    article.innerHTML = `<div class="sess-head"><span class="sess-name">${when || 'Sesión'}</span><span class="badge">${badge}</span></div>
+      <p class="muted" style="margin:6px 0 0;font-size:14px">${row.feel || ''} · ${row.discomfort ? 'molestias' : 'sin molestias'}</p>
+      <div class="rows"><div class="row"><span>Trote</span><b class="num">${formatClock(Math.floor((row.cardio?.actualJogMs || 0) / 1000))}</b></div>${force}</div>`
+    list.append(article)
+  }
+  for (const day of calendar) {
+    if (Date.parse(day.atIso) < Date.now()) continue
+    const article = document.createElement('article')
+    article.className = 'sess card'
+    article.innerHTML = `<div class="sess-head"><span class="sess-name">${formatOuting(day.atIso)}</span><span class="badge ok">Planificada</span></div>`
+    list.append(article)
+  }
+}
+
+function saveScheduleFromUi() {
+  const days = [...document.querySelectorAll('input[name="sched-day"]:checked')].map((input) => Number(input.value))
+  const time = el('hora')?.value || '16:30'
+  store.saveSettings({ scheduleDays: days, scheduleTime: time })
+  const [hour, minute] = time.split(':').map(Number)
+  const dates = store.getCalendar().map((day) => {
+    const ymd = localYmd(day.atIso)
+    const [year, month, dayNum] = ymd.split('-').map(Number)
+    return { id: day.id, atIso: zonedIso(year, month, dayNum, hour, minute || 0), kind: 'soft' }
+  })
+  store.saveCalendar(dates)
+  applyReminderSync()
+}
+
+async function toggleReminders(on) {
+  if (on && notificationPermission() !== 'granted' && typeof Notification !== 'undefined') {
+    try { await Notification.requestPermission() } catch { /* modo manual */ }
+  }
+  store.saveSettings({ remindersEnabled: on })
+  applyReminderSync()
+  renderSettings()
+}
+
 function boot() {
   applyViewport()
   window.__getfit = { report: () => buildReport(collectSnapshot()) }
@@ -1524,6 +2198,56 @@ function boot() {
     if (document.querySelector('[data-screen="instalar"]:not([hidden])')) renderInstall()
   })
   el('start').addEventListener('click', startSession)
+  el('walk-only')?.addEventListener('click', startWalkOnly)
+  el('resume-open')?.addEventListener('click', () => {
+    if (!sessionState) return
+    if (live.view === 'fuerza' || live.view === 'resumen') {
+      location.hash = `#${live.view}`
+      route()
+      return
+    }
+    location.hash = '#curso'
+    route()
+  })
+  el('fuerza-done')?.addEventListener('click', () => {
+    live.view = 'resumen'
+    writeLive()
+    location.hash = '#resumen'
+    route()
+  })
+  el('save-session')?.addEventListener('click', saveCurrentSession)
+  el('summary-home')?.addEventListener('click', abortSession)
+  el('offer-accept')?.addEventListener('click', () => {
+    const settings = store.getSettings()
+    const suggestion = suggestNext({
+      level: settings.activeLevelId,
+      recentSessions: listSessions(localStorage).map((row) => ({
+        level: row.level ?? row.levelId,
+        feel: row.feel,
+        discomfort: row.discomfort,
+      })),
+    })
+    if (suggestion.action !== 'offer-level') return
+    const patch = acceptLevel(settings, suggestion.level)
+    store.saveSettings(patch)
+    renderHome()
+  })
+  el('offer-reject')?.addEventListener('click', () => {
+    const offer = el('offer-card')
+    if (offer) offer.hidden = true
+  })
+  for (const input of document.querySelectorAll('input[name="sched-day"]')) {
+    input.addEventListener('change', saveScheduleFromUi)
+  }
+  el('hora')?.addEventListener('change', saveScheduleFromUi)
+  el('reminders-enabled')?.addEventListener('change', () => {
+    toggleReminders(el('reminders-enabled').checked)
+  })
+  for (const input of document.querySelectorAll('input[name="feel"], input[name="hurt"]')) {
+    input.addEventListener('change', () => {
+      if (el('summary-body')) renderSummary()
+    })
+  }
   el('end-confirm').addEventListener('click', finishSession)
   el('delete-confirm').addEventListener('click', confirmDelete)
   el('editor-delete').addEventListener('click', () => {
@@ -1659,10 +2383,6 @@ function boot() {
   document.addEventListener('visibilitychange', onVisible)
   registerServiceWorker()
   window.addEventListener('hashchange', () => {
-    if (sessionState) {
-      showView('curso')
-      return
-    }
     route()
   })
   restoreOrRoute()

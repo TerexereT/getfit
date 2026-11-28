@@ -23,6 +23,10 @@
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14" stroke-width="3"/></symbol>
+    <symbol id="i-skip" viewBox="0 0 24 24"><path d="M6 6l8 6-8 6z"/><path d="M18 6v12"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4m0 0h9l-1.5 4L14 12H5"/></symbol>
+    <symbol id="i-walk" viewBox="0 0 24 24"><circle cx="13" cy="5" r="2"/><path d="M8 21l3-8 3 3 3 5M11 13L8 10l4-3 4 2"/></symbol>
+    <symbol id="i-bars" viewBox="0 0 24 24"><path d="M4 6h16M4 18h16M8 6v12M16 6v12"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
@@ -64,29 +68,49 @@
     </div>
   </section>
 
-  <section class="screen scroll has-tabs" data-screen="inicio" aria-label="Inicio" hidden>
+  <section class="screen scroll has-tabs" data-screen="hoy" aria-label="Hoy" hidden>
     <div class="brand">
       <svg aria-hidden="true"><use href="#i-runner"/></svg>
-      <div><b id="brand-name"></b><small>Muévete. Avanza. Sigue.</small></div>
+      <div><b id="brand-name"></b><small>Trote suave y barras</small></div>
     </div>
-    <div class="chips" id="chips" role="radiogroup" aria-label="Rutina"></div>
-    <div class="hero card glow">
-      <span class="eyebrow">Rutina de hoy</span>
+    <div class="note" id="manual-banner" hidden>
+      <svg aria-hidden="true"><use href="#i-info"/></svg>
+      <span>Sin permiso de avisos: tocá Empezar a la hora. Los recordatorios de horario están en modo manual.</span>
+    </div>
+    <div class="resume card glow" id="resume-card" hidden>
+      <span class="eyebrow">Sesión abierta</span>
+      <p id="resume-copy">Hay una salida en curso.</p>
+      <button class="btn primary block" type="button" id="resume-open"><svg class="solid" aria-hidden="true"><use href="#i-play"/></svg>Reanudar</button>
+    </div>
+    <div class="hero card glow" id="next-card">
+      <span class="eyebrow">Próxima salida</span>
       <h2 id="h-title"></h2>
       <p id="h-desc"></p>
       <div class="stats">
-        <div class="stat"><svg aria-hidden="true"><use href="#i-clock"/></svg><b class="num" id="h-total"></b><span>Tiempo fijo</span></div>
+        <div class="stat"><svg aria-hidden="true"><use href="#i-bolt"/></svg><b id="h-level"></b><span>Nivel</span></div>
+        <div class="stat"><svg aria-hidden="true"><use href="#i-clock"/></svg><b class="num" id="h-jog"></b><span>Trote planeado</span></div>
         <div class="stat"><svg aria-hidden="true"><use href="#i-grid"/></svg><b class="num" id="h-blocks"></b><span>Bloques</span></div>
-        <div class="stat"><svg aria-hidden="true"><use href="#i-bolt"/></svg><b class="num" id="h-jog"></b><span>Trote total</span></div>
       </div>
-      <button class="btn primary xl block" type="button" id="start"><svg class="solid" aria-hidden="true"><use href="#i-play"/></svg>Empezar</button>
+      <div class="cta-stack">
+        <button class="btn primary xl block" type="button" id="start"><svg class="solid" aria-hidden="true"><use href="#i-play"/></svg>Empezar salida</button>
+        <button class="btn block" type="button" id="walk-only"><svg aria-hidden="true"><use href="#i-walk"/></svg>Solo caminata</button>
+      </div>
+    </div>
+    <div class="next card glow" id="offer-card" hidden>
+      <span class="eyebrow">Sugerencia</span>
+      <h3 id="offer-title">Subir de nivel</h3>
+      <p id="offer-copy"></p>
+      <div class="cta-stack" style="margin-top:12px">
+        <button class="btn primary block" type="button" id="offer-accept">Aceptar</button>
+        <button class="btn ghost block" type="button" id="offer-reject">Seguir con este nivel</button>
+      </div>
     </div>
     <div class="routine-list card">
-      <h3>Pasos</h3>
+      <h3>Hoy toca</h3>
       <div id="h-steps"></div>
     </div>
     <div class="home-foot">
-      <span class="accent-line"></span><span class="tagline">Más fuerte hoy · Mejor mañana</span>
+      <span class="accent-line"></span><span class="tagline">Dos salidas · sin prisa</span>
     </div>
   </section>
 
@@ -130,7 +154,53 @@
     </div>
   </section>
 
-  <section class="screen scroll has-tabs" data-screen="rutinas" aria-label="Rutinas" hidden>
+  <section class="screen scroll" data-screen="fuerza" aria-label="Fuerza" hidden>
+    <div class="page-top">
+      <span class="eyebrow" style="margin:0">Salida en curso</span>
+    </div>
+    <h1 class="h1">Fuerza</h1>
+    <p class="muted" style="margin:0 0 8px;font-size:15px">Contá las reps reales. Eso es lo que queda en el historial.</p>
+    <div id="fuerza-list"></div>
+    <button class="btn primary xl block" type="button" id="fuerza-done" style="margin:8px 0 12px"><svg aria-hidden="true"><use href="#i-check"/></svg>Ir al resumen</button>
+  </section>
+
+  <section class="screen scroll" data-screen="resumen" aria-label="Resumen" hidden>
+    <h1 class="h1" style="margin-top:6px">Resumen</h1>
+    <p class="muted" style="margin:0 0 16px;font-size:15px">Se guarda lo hecho, aunque queden series incompletas.</p>
+    <p class="feel-q" id="q-feel">¿Cómo te sentiste?</p>
+    <div class="seg" role="radiogroup" aria-labelledby="q-feel">
+      <label><input type="radio" name="feel" id="feel-comfortable" value="comfortable" checked>Cómodo</label>
+      <label><input type="radio" name="feel" id="feel-ok" value="ok">Justo</label>
+      <label><input type="radio" name="feel" id="feel-hard" value="too_hard">Demasiado</label>
+    </div>
+    <p class="feel-q" id="q-hurt" style="margin-top:22px">¿Hubo molestias?</p>
+    <div class="seg" role="radiogroup" aria-labelledby="q-hurt">
+      <label><input type="radio" name="hurt" id="hurt-no" value="no" checked>No</label>
+      <label><input type="radio" name="hurt" id="hurt-yes" value="yes">Sí</label>
+    </div>
+    <div class="field" style="margin-top:12px">
+      <label for="hurt-note">Nota (opcional)</label>
+      <input class="input" id="hurt-note" placeholder="Pisada, hombro, nada médico" autocomplete="off">
+    </div>
+    <div class="next card glow">
+      <span class="eyebrow">Siguiente paso</span>
+      <h3 id="summary-next-title"></h3>
+      <p id="summary-next-copy"></p>
+    </div>
+    <div id="summary-body"></div>
+    <button class="btn primary xl block" type="button" id="save-session" style="margin:18px 0 8px">Guardar salida</button>
+    <button class="btn ghost block" type="button" id="summary-home">Volver a Hoy</button>
+  </section>
+
+  <section class="screen scroll has-tabs" data-screen="historial" aria-label="Historial" hidden>
+    <h1 class="h1" style="margin-top:6px">Historial</h1>
+    <p class="muted" id="history-week-label" style="margin:0 0 14px;font-size:15px"></p>
+    <div id="history-week"></div>
+    <div class="stats card" style="padding:14px 0;margin-top:14px" id="history-stats"></div>
+    <div id="history-list"></div>
+  </section>
+
+  <section class="screen scroll has-tabs" data-screen="rutinas" aria-label="Rutinas avanzadas" hidden>
     <h1 class="h1" style="margin-top:6px">Rutinas</h1>
     <p class="muted" style="margin:0 0 18px;font-size:15px">Edita, duplica o crea las tuyas.</p>
     <div id="routine-list"></div>
@@ -225,7 +295,64 @@
 
   <section class="screen scroll has-tabs" data-screen="ajustes" aria-label="Ajustes" hidden>
     <h1 class="h1" style="margin-top:6px">Ajustes</h1>
-    <p class="muted" style="margin:0;font-size:15px">Tu entrenamiento, a tu manera.</p>
+    <p class="muted" style="margin:0;font-size:15px">Días, hora y señales. El plan no reescribe el historial. Sonido, Testeo y Diagnóstico se conservan.</p>
+
+    <div class="eyebrow section-label">Calendario</div>
+    <div class="set-card card">
+      <span class="set-title" id="l-days">Días de salida</span>
+      <div class="days" role="group" aria-labelledby="l-days" style="margin-top:10px">
+        <label><input type="checkbox" name="sched-day" value="1">Lun</label>
+        <label><input type="checkbox" name="sched-day" value="2">Mar</label>
+        <label><input type="checkbox" name="sched-day" value="3">Mié</label>
+        <label><input type="checkbox" name="sched-day" value="4">Jue</label>
+        <label><input type="checkbox" name="sched-day" value="5">Vie</label>
+        <label><input type="checkbox" name="sched-day" value="6">Sáb</label>
+        <label><input type="checkbox" name="sched-day" value="0">Dom</label>
+      </div>
+      <p class="hint set-help">Dejar un día sin trote entre salidas. Un tercer día suave no alarga intervalos ni piernas.</p>
+      <div class="field" style="margin:16px 0 0">
+        <label for="hora">Hora (America/Montevideo)</label>
+        <input class="input num" id="hora" type="time" value="16:30">
+      </div>
+    </div>
+
+    <div class="eyebrow section-label">Señales</div>
+    <div class="set-card card">
+      <div class="switch-row">
+        <div>
+          <div class="set-title" id="l-rem">Recordatorios de horario</div>
+          <p class="set-help" style="margin:4px 0 0">Off por defecto. No duplican los avisos externos de la prueba.</p>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="reminders-enabled" role="switch" aria-labelledby="l-rem">
+          <span></span>
+        </label>
+      </div>
+      <p class="set-help" id="reminders-status"></p>
+      <div class="note"><svg aria-hidden="true"><use href="#i-info"/></svg><span>Sin permiso: modo manual en Hoy («tocá Empezar a la hora»). Los cambios de fase van con texto, color y pitido; no se prometen con la pantalla apagada. Los recordatorios de horario no disparan fases de la sesión.</span></div>
+    </div>
+
+    <div class="eyebrow section-label">Plan activo</div>
+    <div class="ref card glow" id="plan-active"></div>
+
+    <div class="eyebrow section-label">Referencia del carrusel</div>
+    <p class="set-help" style="margin:0 4px 10px">Solo lectura. No se agendan desde acá.</p>
+    <article class="ref card locked">
+      <span class="lock-tag">Informativo</span>
+      <div class="set-title">Corta y fuerte · 8 × 400 m</div>
+      <p>No programar. Los 90 s de ahora recuperan un trote suave, no un 400 m rápido.</p>
+    </article>
+    <article class="ref card locked">
+      <span class="lock-tag">Informativo</span>
+      <div class="set-title">Tempo · 3 × 10 min</div>
+      <p>El MVP busca poder hablar con comodidad, no un esfuerzo sostenido exigente.</p>
+    </article>
+    <article class="ref card locked">
+      <span class="lock-tag">Informativo</span>
+      <div class="set-title">Larga fácil · 45–75 min</div>
+      <p>Se toma la prueba de conversación. No se exige esa duración ni se agenda.</p>
+    </article>
+
     <div class="eyebrow section-label">Sonido</div>
     <div class="set-card card">
       <span class="set-title" id="l-mode">Con tu música</span>
@@ -309,11 +436,20 @@
       <button class="btn block" type="button" id="copy-diag" style="margin-top:10px"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copiar informe</button>
       <p id="diag-copy-status" class="hint" aria-live="polite"></p>
     </div>
+
+    <div class="eyebrow section-label">Rutinas avanzadas</div>
+    <div class="set-card card nopad">
+      <a class="row-link" href="#rutinas">
+        <svg class="lead-i" aria-hidden="true"><use href="#i-list"/></svg>
+        <div><b>Editor libre</b><small>No es la vía de inicio del plan suave</small></div>
+        <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+      </a>
+    </div>
   </section>
 
   <nav class="tabbar" aria-label="Principal">
-    <a href="#inicio" data-tab="inicio"><svg aria-hidden="true"><use href="#i-home"/></svg>Inicio</a>
-    <a href="#rutinas" data-tab="rutinas"><svg aria-hidden="true"><use href="#i-list"/></svg>Rutinas</a>
+    <a href="#hoy" data-tab="hoy"><svg aria-hidden="true"><use href="#i-home"/></svg>Hoy</a>
+    <a href="#historial" data-tab="historial"><svg aria-hidden="true"><use href="#i-list"/></svg>Historial</a>
     <a href="#ajustes" data-tab="ajustes"><svg aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a>
   </nav>
 </div>

@@ -1,4 +1,5 @@
-/** Semillas de rutina. cooldownSec null = enfriamiento libre. */
+/** Semillas de rutina. cooldownSec null = enfriamiento libre («Caminá hasta llegar»).
+ * s1 mapea a nivel 1 (30 s), s2 a nivel 2 (45 s). */
 export const SEED_ROUTINES = [
   { id: 's1', name: 'Semana 1', warmupSec: 300, jogSec: 30, walkSec: 90, blocks: 4, cooldownSec: null },
   { id: 's2', name: 'Semana 2', warmupSec: 300, jogSec: 45, walkSec: 90, blocks: 4, cooldownSec: null },
@@ -25,6 +26,17 @@ export function buildTimeline(routine) {
   }
   push('cooldown', null, routine.cooldownSec)
   return timeline
+}
+
+/** Warmup + cooldown open-ended, sin jogs. `blocks: 0` omite el for de intervalos. */
+export function buildWalkOnlyTimeline({ warmupSec }) {
+  return buildTimeline({
+    warmupSec,
+    jogSec: 0,
+    walkSec: 0,
+    blocks: 0,
+    cooldownSec: null,
+  })
 }
 
 /** Suma los segmentos con duración fija. El enfriamiento libre no cuenta. */

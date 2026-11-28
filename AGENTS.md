@@ -1,6 +1,8 @@
 # getFit
 
-PWA de intervalos de trote y caminata. Stack: HTML + CSS + JavaScript en ES modules, sin build y sin dependencias. Tests con `node --test`.
+PWA de trote suave y barras (MVP). Stack: HTML + CSS + JavaScript en ES modules, sin build y sin dependencias. Tests con `node --test`.
+
+Pantallas: **Hoy · Historial · Ajustes**. El editor de rutinas libres vive en Ajustes › Rutinas avanzadas. El flujo principal es plan de niveles + fuerza, no el selector de semana.
 
 ## Comandos
 
@@ -61,7 +63,15 @@ Dos motores en Ajustes › Sonido:
 
 Paleta de pitidos (`src/cues.js`): `count` (4, 3 y 2), `start` (el «1» hacia trote/caminata), `finish` (el «1» de cierre, más largo y grave). La secuencia arranca a −4 s. Sin cue extra en el límite del segmento. Ajustes › **Testeo** reproduce esos tipos (y una Demo 4-3-2-1) sin crear sesión.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). El informe de Diagnóstico (Ajustes) incluye `ctxState`, `engine`, `sessionType`, `lastError` y `cache` (`getfit-v6` / `CACHE_NAME`). El SW hace `skipWaiting` al instalar y avisa a las ventanas. Ajustes › Diagnóstico › **Buscar y aplicar actualización** compara el `CACHE` de la red y, si difiere, desregistra el SW, limpia caches y recarga.
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). El informe de Diagnóstico (Ajustes) incluye `ctxState`, `engine`, `sessionType`, `lastError` y `cache` (`getfit-v7` / `CACHE_NAME`). El SW hace `skipWaiting` al instalar y avisa a las ventanas. Ajustes › Diagnóstico › **Buscar y aplicar actualización** compara el `CACHE` de la red y, si difiere, desregistra el SW, limpia caches y recarga.
+
+## Ajustes permanentes (no borrar)
+
+Sonido, Permisos, Instalación, **Testeo** (`test-count`, `test-start`, `test-finish`, `test-demo`), Pitidos, Este dispositivo y **Diagnóstico** (`diag`, `check-update`, `copy-diag`) son secciones permanentes. Las pantallas MVP (Calendario, Señales, Plan, referencia del carrusel, Rutinas avanzadas) se suman; no reemplazan las de test. Conservar los mismos `id` de controles: `mode-seg`, `engine-seg`, `vol`, `test-sound`, `grant`, `reopen-install`.
+
+## Avisos
+
+Cambios de fase en sesión: pitido + texto + color + wake lock / bloqueo táctil. No se prometen con la pantalla apagada. Recordatorios de horario (Ajustes › Señales) son opcionales, off por defecto, best-effort en PWA y no disparan fases de la sesión. Sin permiso de `Notification` → modo manual en Hoy.
 
 ## Instalación
 

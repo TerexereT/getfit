@@ -1,0 +1,210 @@
+/** Conteo de fuerza en sesión. Estado inmutable; el prescrito solo guía el stepper. */
+
+import { SEED_PLAN } from './plan.js'
+
+function asReps(value) {
+  if (!Number.isFinite(value)) return 0
+  return Math.max(0, Math.trunc(value))
+}
+
+function findExercise(state, exerciseId) {
+  return state?.exercises?.find((item) => item.id === exerciseId) ?? null
+}
+
+function cloneState(state) {
+  return structuredClone(state)
+}
+
+function replaceExercise(state, exerciseId, update) {
+  const current = findExercise(state, exerciseId)
+  if (!current) return state
+  const next = cloneState(state)
+  const index = next.exercises.findIndex((item) => item.id === exerciseId)
+  next.exercises[index] = update(next.exercises[index])
+  return next
+}
+
+function lowerList(strength, legsWeek) {
+  const week = legsWeek === 2 ? 2 : 1
+  const lower = strength?.lower
+  if (!lower || typeof lower !== 'object') return []
+  const list = week === 2 ? lower.semana2 : lower.semana1
+  return Array.isArray(list) ? list : []
+}
+
+function toExercise(item, group) {
+  const variants = Array.isArray(item.variants) ? item.variants.slice() : []
+  const repsMin = Number.isInteger(item.repsMin) ? item.repsMin : 0
+  const repsMax = Number.isInteger(item.repsMax) ? item.repsMax : repsMin
+  const exercise = {
+    id: item.id,
+    name: item.name,
+    cue: item.cue,
+    group,
+    prescribedSets: item.sets,
+    repsMin,
+    repsMax,
+    restSec: item.restSec,
+    variants,
+    variant: variants[0] ?? item.id,
+    side: item.side ?? null,
+    currentReps: repsMin,
+    sets: [],
+    omitted: false,
+  }
+  if (item.side === 'LR') {
+    exercise.currentRepsL = repsMin
+    exercise.currentRepsR = repsMin
+  }
+  return exercise
+}
+
+function stepperOf(exercise, side) {
+  if (exercise.side === 'LR') {
+    return side === 'L' ? exercise.currentRepsL : exercise.currentRepsR
+  }
+  return exercise.currentReps
+}
+
+function withStepper(exercise, side, reps) {
+  if (exercise.side === 'LR') {
+    if (side === 'L') exercise.currentRepsL = reps
+    else exercise.currentRepsR = reps
+    return exercise
+  }
+  exercise.currentReps = reps
+  return exercise
+}
+
+function nextSetIndex(exercise) {
+  return exercise.sets.reduce((max, set) => Math.max(max, set.setIndex), 0) + 1
+}
+
+/**
+ * Stepper inicial = reps prescritas del catálogo (repsMin), no las hechas.
+ * `catalog` o `planSnapshot.strength`; si faltan, SEED_PLAN.strength.
+ */
+export function createStrengthState({ planSnapshot, catalog, legsWeek } = {}) {
+  const strength = catalog ?? planSnapshot?.strength ?? SEED_PLAN.strength
+  const week = legsWeek === 2 ? 2 : 1
+  const upper = Array.isArray(strength?.upper) ? strength.upper : []
+  const exercises = [
+    ...upper.map((item) => toExercise(item, 'upper')),
+    ...lowerList(strength, week).map((item) => toExercise(item, 'lower')),
+  ]
+  return { legsWeek: week, exercises }
+}
+
+export function bumpReps(state, exerciseId, delta, side) {
+  if (!Number.isFinite(delta)) return state
+  const current = findExercise(state, exerciseId)
+  if (!current) return state
+  if (current.side === 'LR' && side !== 'L' && side !== 'R') return state
+  return replaceExercise(state, exerciseId, (exercise) => (
+    withStepper(exercise, side, asReps(stepperOf(exercise, side) + delta))
+  ))
+}
+
+export function setVariant(state, exerciseId, variant) {
+  if (typeof variant !== 'string') return state
+  const current = findExercise(state, exerciseId)
+  if (!current) return state
+  if (current.variants.length > 0 && !current.variants.includes(variant)) return state
+  return replaceExercise(state, exerciseId, (exercise) => {
+    exercise.variant = variant
+    return exercise
+  })
+}
+
+export function setEccentrics(state, exerciseId, seconds) {
+  if (!Number.isFinite(seconds)) return state
+  const current = findExercise(state, exerciseId)
+  if (!current) return state
+  return replaceExercise(state, exerciseId, (exercise) => {
+    exercise.currentEccentricsSec = asReps(seconds)
+    return exercise
+  })
+}
+
+export function confirmSet(state, exerciseId, side) {
+  const current = findExercise(state, exerciseId)
+  if (!current) return state
+  if (current.side === 'LR' && side !== 'L' && side !== 'R') return state
+  return replaceExercise(state, exerciseId, (exercise) => {
+    const set = {
+      setIndex: nextSetIndex(exercise),
+      reps: asReps(stepperOf(exercise, side)),
+      variant: exercise.variant,
+    }
+    if (exercise.side === 'LR') set.side = side
+    if (exercise.currentEccentricsSec != null) set.eccentricsSec = exercise.currentEccentricsSec
+    exercise.sets.push(set)
+    exercise.omitted = false
+    return exercise
+  })
+}
+
+export function editSet(state, exerciseId, setIndex, patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return state
+  const current = findExercise(state, exerciseId)
+  if (!current) return state
+  if (!current.sets.some((set) => set.setIndex === setIndex)) return state
+  return replaceExercise(state, exerciseId, (exercise) => {
+    const set = exercise.sets.find((item) => item.setIndex === setIndex)
+    if ('reps' in patch) set.reps = asReps(patch.reps)
+    if ('eccentricsSec' in patch) {
+      if (patch.eccentricsSec == null) delete set.eccentricsSec
+      else set.eccentricsSec = asReps(patch.eccentricsSec)
+    }
+    if (typeof patch.variant === 'string') set.variant = patch.variant
+    if ('side' in patch) {
+      if (patch.side === 'L' || patch.side === 'R') set.side = patch.side
+      else delete set.side
+    }
+    if ('omitted' in patch) {
+      if (patch.omitted) set.omitted = true
+      else delete set.omitted
+    }
+    return exercise
+  })
+}
+
+export function undoLastSet(state, exerciseId) {
+  const current = findExercise(state, exerciseId)
+  if (!current || current.sets.length === 0) return state
+  return replaceExercise(state, exerciseId, (exercise) => {
+    exercise.sets.pop()
+    return exercise
+  })
+}
+
+export function omitExercise(state, exerciseId) {
+  const current = findExercise(state, exerciseId)
+  if (!current) return state
+  return replaceExercise(state, exerciseId, (exercise) => {
+    exercise.omitted = true
+    return exercise
+  })
+}
+
+/** Arreglo de ejercicios con sets contados (lo real, no lo prescrito) para history. */
+export function countedStrength(state) {
+  if (!state || !Array.isArray(state.exercises)) return []
+  return state.exercises
+    .filter((exercise) => exercise.omitted || exercise.sets.length > 0)
+    .map((exercise) => {
+      const row = {
+        exerciseId: exercise.id,
+        variant: exercise.variant,
+        sets: exercise.sets.map((set) => {
+          const copy = { setIndex: set.setIndex, reps: set.reps, variant: set.variant }
+          if (set.side) copy.side = set.side
+          if (set.eccentricsSec != null) copy.eccentricsSec = set.eccentricsSec
+          if (set.omitted) copy.omitted = true
+          return copy
+        }),
+      }
+      if (exercise.omitted) row.omitted = true
+      return row
+    })
+}

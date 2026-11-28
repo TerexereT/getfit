@@ -1,0 +1,125 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  TIME_ZONE,
+  seedCalendar,
+  addSoftDay,
+  localYmd,
+  localTime,
+  zonedIso,
+} from '../src/calendar.js'
+
+function partsOf(iso, timeZone = TIME_ZONE) {
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  })
+  const map = {}
+  for (const part of fmt.formatToParts(new Date(iso))) {
+    if (part.type !== 'literal') map[part.type] = part.value
+  }
+  return map
+}
+
+function assertLocal(iso, year, month, day, hour, minute) {
+  const parts = partsOf(iso)
+  assert.equal(parts.year, String(year))
+  assert.equal(parts.month, String(month).padStart(2, '0'))
+  assert.equal(parts.day, String(day).padStart(2, '0'))
+  assert.equal(parts.hour, String(hour).padStart(2, '0'))
+  assert.equal(parts.minute, String(minute).padStart(2, '0'))
+}
+
+const CLOCK = { now: () => Date.UTC(2026, 10, 1, 12, 0, 0), timeZone: TIME_ZONE }
+
+test('semilla 30/11, 3/12, 7/12 y 10/12 a las 16:30 en America/Montevideo', () => {
+  const dates = seedCalendar(CLOCK)
+  assert.equal(dates.length, 4)
+  for (const day of dates) {
+    assert.equal(day.kind, 'soft')
+    assert.match(day.id, /^soft-\d{4}-\d{2}-\d{2}$/)
+    assert.match(day.atIso, /^\d{4}-\d{2}-\d{2}T.*Z$/)
+  }
+  assertLocal(dates[0].atIso, 2026, 11, 30, 16, 30)
+  assertLocal(dates[1].atIso, 2026, 12, 3, 16, 30)
+  assertLocal(dates[2].atIso, 2026, 12, 7, 16, 30)
+  assertLocal(dates[3].atIso, 2026, 12, 10, 16, 30)
+  assert.equal(localYmd(dates[0].atIso), '2026-11-30')
+  assert.deepEqual(localTime(dates[0].atIso), { hour: 16, minute: 30 })
+  const rebuilt = zonedIso(2026, 11, 30, 16, 30)
+  assert.equal(rebuilt, dates[0].atIso)
+})
+
+test('addSoftDay acepta un hueco no contiguo y no muta el arreglo original', () => {
+  const dates = seedCalendar(CLOCK)
+  const copy = dates.map((day) => ({ ...day }))
+  const result = addSoftDay(dates, { year: 2026, month: 12, day: 14, hour: 16, minute: 30 }, CLOCK)
+  assert.equal(result.ok, true)
+  assert.equal(result.added.kind, 'soft')
+  assert.equal(localYmd(result.added.atIso), '2026-12-14')
+  assert.equal(result.dates.length, 5)
+  assert.equal(dates.length, 4)
+  assert.deepEqual(dates, copy)
+  assert.equal('jogSec' in result, false)
+  assert.equal('legsWeek' in result, false)
+})
+
+test('B2 3.er día consecutivo propone otro día', () => {
+  const dates = seedCalendar(CLOCK)
+  const result = addSoftDay(dates, { year: 2026, month: 12, day: 4, hour: 16, minute: 30 }, CLOCK)
+  assert.equal(result.ok, false)
+  assert.equal(result.reason, 'consecutive')
+  assert.equal(result.dates.length, 4)
+  assert.ok(result.alternative)
+  assert.equal(result.alternative.kind, 'soft')
+  const alt = localYmd(result.alternative.atIso)
+  assert.notEqual(alt, '2026-12-04')
+  const occupied = new Set(dates.map((day) => localYmd(day.atIso)))
+  occupied.add(alt)
+  const nums = [...occupied].map((ymd) => {
+    const [y, m, d] = ymd.split('-').map(Number)
+    return Date.UTC(y, m - 1, d) / 86400000
+  }).sort((a, b) => a - b)
+  for (let i = 1; i < nums.length; i += 1) {
+    assert.notEqual(nums[i] - nums[i - 1], 1, `días consecutivos tras proponer ${alt}`)
+  }
+  assertLocal(result.alternative.atIso, ...alt.split('-').map(Number), 16, 30)
+})
+
+test('B2 tres días seguidos: el tercero se rechaza y se propone uno no contiguo', () => {
+  const first = addSoftDay([], { year: 2026, month: 12, day: 1, hour: 16, minute: 30 }, CLOCK)
+  const second = addSoftDay(first.dates, { year: 2026, month: 12, day: 2, hour: 16, minute: 30 }, CLOCK)
+  assert.equal(second.ok, false)
+  assert.equal(second.reason, 'consecutive')
+  const thirdTry = addSoftDay(
+    [
+      { id: 'soft-2026-12-01', atIso: zonedIso(2026, 12, 1, 16, 30), kind: 'soft' },
+      { id: 'soft-2026-12-02', atIso: zonedIso(2026, 12, 2, 16, 30), kind: 'soft' },
+    ],
+    { year: 2026, month: 12, day: 3, hour: 16, minute: 30 },
+    CLOCK,
+  )
+  assert.equal(thirdTry.ok, false)
+  assert.ok(thirdTry.alternative)
+  const alt = localYmd(thirdTry.alternative.atIso)
+  assert.notEqual(alt, '2026-12-03')
+  assert.notEqual(alt, '2026-12-02')
+  assert.notEqual(alt, '2026-12-01')
+})
+
+test('reloj inyectado: la alternativa no cae antes de now', () => {
+  const dates = seedCalendar(CLOCK)
+  const now = new Date(zonedIso(2026, 12, 5, 18, 0)).getTime()
+  const result = addSoftDay(dates, { year: 2026, month: 12, day: 4, hour: 16, minute: 30 }, { now: () => now })
+  assert.equal(result.ok, false)
+  assert.ok(result.alternative)
+  assert.ok(new Date(result.alternative.atIso).getTime() >= now)
+  const alt = localYmd(result.alternative.atIso)
+  assert.notEqual(alt, '2026-12-04')
+  assert.notEqual(alt, '2026-12-05')
+})

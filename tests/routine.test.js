@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SEED_ROUTINES, buildTimeline, totalFixedMs, positionAt, cuesFor } from '../src/routine.js'
+import { SEED_ROUTINES, buildTimeline, buildWalkOnlyTimeline, totalFixedMs, positionAt, cuesFor } from '../src/routine.js'
 
 const s1 = SEED_ROUTINES.find((routine) => routine.id === 's1')
 const s2 = SEED_ROUTINES.find((routine) => routine.id === 's2')
@@ -170,6 +170,14 @@ test('E21 el «1» es finish hacia enfriamiento o si no hay segmento siguiente',
   assert.equal(cues.at(-1).type, 'finish')
   assert.equal(cues.at(-1).atMs, cooldown.startMs + cooldown.durationMs - 1000)
   assert.equal(cues.some((cue) => cue.atMs === totalFixedMs(fixed)), false)
+})
+
+test('walk-only timeline es warmup + cooldown open-ended, sin kind jog', () => {
+  const tl = buildWalkOnlyTimeline({ warmupSec: 300 })
+  assert.equal(tl.some((segment) => segment.kind === 'jog'), false)
+  assert.equal(tl.length, 2)
+  assert.deepEqual(tl[0], { kind: 'warmup', block: null, startMs: 0, durationMs: 300000 })
+  assert.deepEqual(tl[1], { kind: 'cooldown', block: null, startMs: 300000, durationMs: null })
 })
 
 test('B12 un trote de 2 s solo emite los cues que caben desde su inicio', () => {

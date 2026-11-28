@@ -1,14 +1,28 @@
 /**
  * Sesión inmutable. El tiempo se deriva de timestamps; las pausas no cuentan.
  * Quien llama persiste el JSON en localStorage['getfit.session.v1'].
+ * No importa audio: la cancelación de cues queda en el caller (app.js).
  */
 
-export function start(routineId, now) {
+import { positionAt } from './routine.js'
+
+const MODE_INTERVALS = 'intervals'
+const MODE_WALK_ONLY = 'walk-only'
+
+export function start(routineId, now, extras) {
+  const extra = extras && typeof extras === 'object' && !Array.isArray(extras) ? extras : {}
   return {
     routineId,
     startedAt: now,
     pausedAt: null,
     pausedTotalMs: 0,
+    skippedMs: 0,
+    mode: extra.mode === MODE_WALK_ONLY ? MODE_WALK_ONLY : MODE_INTERVALS,
+    planSnapshot: extra.planSnapshot ?? null,
+    phaseLog: [],
+    arrivedAt: null,
+    actualJogMs: 0,
+    jogEstimated: false,
   }
 }
 
@@ -28,7 +42,43 @@ export function resume(state, now) {
 
 export function elapsed(state, now) {
   const end = state.pausedAt != null ? state.pausedAt : now
-  return (end - state.startedAt) - state.pausedTotalMs
+  const skippedMs = state.skippedMs ?? 0
+  return (end - state.startedAt) - state.pausedTotalMs + skippedMs
+}
+
+export function skipSegment(state, timeline, now) {
+  const t = elapsed(state, now)
+  const pos = positionAt(timeline, t)
+  if (!pos.segment || pos.remainingMs == null || pos.remainingMs === 0) {
+    return { ...state }
+  }
+  const phaseLog = appendPhase(
+    flushCompleted(state.phaseLog, timeline, t),
+    pos.segment,
+    pos.inSegmentMs,
+    'skip',
+  )
+  const next = {
+    ...state,
+    phaseLog,
+    skippedMs: (state.skippedMs ?? 0) + pos.remainingMs,
+  }
+  return { ...next, actualJogMs: computeActualJogMs(next, timeline, now) }
+}
+
+export function arrive(state, timeline, now) {
+  const t = elapsed(state, now)
+  const pos = positionAt(timeline, t)
+  let phaseLog = flushCompleted(state.phaseLog, timeline, t)
+  if (pos.segment && !isClosed(phaseLog, pos.segment)) {
+    phaseLog = appendPhase(phaseLog, pos.segment, pos.inSegmentMs, 'arrive')
+  }
+  const next = {
+    ...state,
+    phaseLog,
+    arrivedAt: now,
+  }
+  return { ...next, actualJogMs: computeActualJogMs(next, timeline, now) }
 }
 
 export function serialize(state) {
@@ -52,7 +102,88 @@ export function restore(str) {
     startedAt: data.startedAt,
     pausedAt: data.pausedAt,
     pausedTotalMs: data.pausedTotalMs,
+    skippedMs: isFiniteNumber(data.skippedMs) ? data.skippedMs : 0,
+    mode: data.mode === MODE_WALK_ONLY ? MODE_WALK_ONLY : MODE_INTERVALS,
+    planSnapshot: data.planSnapshot ?? null,
+    phaseLog: restorePhaseLog(data.phaseLog),
+    arrivedAt: isFiniteNumber(data.arrivedAt) ? data.arrivedAt : null,
+    actualJogMs: isFiniteNumber(data.actualJogMs) ? data.actualJogMs : 0,
+    jogEstimated: data.jogEstimated === true,
   }
+}
+
+function restorePhaseLog(value) {
+  if (!Array.isArray(value)) return []
+  const log = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue
+    log.push({
+      kind: entry.kind,
+      block: entry.block ?? null,
+      plannedMs: entry.plannedMs ?? null,
+      actualMs: entry.actualMs,
+      endedBy: entry.endedBy,
+    })
+  }
+  return log
+}
+
+function appendPhase(phaseLog, segment, actualMs, endedBy) {
+  return [
+    ...phaseLog,
+    {
+      kind: segment.kind,
+      block: segment.block,
+      plannedMs: segment.durationMs,
+      actualMs,
+      endedBy,
+    },
+  ]
+}
+
+function isClosed(phaseLog, segment) {
+  return phaseLog.some((entry) => entry.kind === segment.kind && entry.block === segment.block)
+}
+
+function flushCompleted(phaseLog, timeline, t) {
+  const log = [...(phaseLog ?? [])]
+  if (!Array.isArray(timeline)) return log
+  for (const segment of timeline) {
+    if (segment.durationMs == null) continue
+    const end = segment.startMs + segment.durationMs
+    if (t < end) break
+    if (isClosed(log, segment)) continue
+    log.push({
+      kind: segment.kind,
+      block: segment.block,
+      plannedMs: segment.durationMs,
+      actualMs: segment.durationMs,
+      endedBy: 'complete',
+    })
+  }
+  return log
+}
+
+function computeActualJogMs(state, timeline, now) {
+  const t = elapsed(state, now)
+  const logged = new Map()
+  for (const entry of state.phaseLog ?? []) {
+    if (entry.kind === 'jog') logged.set(entry.block, entry.actualMs)
+  }
+  let total = 0
+  if (!Array.isArray(timeline)) return total
+  for (const segment of timeline) {
+    if (segment.kind !== 'jog') continue
+    if (logged.has(segment.block)) {
+      total += logged.get(segment.block)
+      continue
+    }
+    if (segment.durationMs == null) continue
+    const end = segment.startMs + segment.durationMs
+    if (t >= end) total += segment.durationMs
+    else if (t > segment.startMs) total += t - segment.startMs
+  }
+  return total
 }
 
 function isFiniteNumber(value) {

@@ -1,4 +1,4 @@
-const CACHE = 'getfit-v6'
+const CACHE = 'getfit-v7'
 
 const APP_SHELL = [
   './',
@@ -7,15 +7,21 @@ const APP_SHELL = [
   './manifest.webmanifest',
   './src/app.js',
   './src/audio.js',
+  './src/calendar.js',
   './src/config.js',
   './src/cues.js',
   './src/device.js',
   './src/diag.js',
   './src/format.js',
+  './src/history.js',
   './src/install.js',
+  './src/plan.js',
+  './src/progression.js',
+  './src/reminders.js',
   './src/routine.js',
   './src/schedule.js',
   './src/session.js',
+  './src/strength.js',
   './src/store.js',
   './src/viewport.js',
   './src/wav.js',

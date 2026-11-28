@@ -24,7 +24,7 @@ test('el SW hace skipWaiting al instalar', () => {
 })
 
 test('B14 CACHE_NAME coincide con el literal CACHE de sw.js', () => {
-  assert.equal(CACHE_NAME, 'getfit-v6')
+  assert.equal(CACHE_NAME, 'getfit-v7')
   const match = sw.match(/const CACHE = ['"]([^'"]+)['"]/)
   assert.ok(match, 'const CACHE')
   assert.equal(match[1], CACHE_NAME)

@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { start, pause, resume, elapsed, serialize, restore } from '../src/session.js'
+import { start, pause, resume, elapsed, serialize, restore, skipSegment, arrive } from '../src/session.js'
+import { SEED_ROUTINES, buildTimeline, positionAt } from '../src/routine.js'
+
+const s1 = SEED_ROUTINES.find((routine) => routine.id === 's1')
 
 test('E7 la pausa no cuenta: start 1000, pause 5000, resume 9000 → elapsed 5000 a los 10000', () => {
   const started = start('s1', 1000)
@@ -29,4 +32,54 @@ test('restore devuelve null si el texto no es una sesión válida', () => {
   assert.equal(restore('[]'), null)
   assert.equal(restore(JSON.stringify({ routineId: 1, startedAt: 0, pausedAt: null, pausedTotalMs: 0 })), null)
   assert.equal(restore(JSON.stringify({ routineId: 's1', startedAt: 0, pausedAt: 'x', pausedTotalMs: 0 })), null)
+})
+
+test('restore back-compat: sesión vieja sin campos nuevos recibe defaults', () => {
+  const restored = restore(JSON.stringify({
+    routineId: 's1', startedAt: 1000, pausedAt: null, pausedTotalMs: 0,
+  }))
+  assert.equal(restored.routineId, 's1')
+  assert.equal(restored.startedAt, 1000)
+  assert.equal(restored.pausedAt, null)
+  assert.equal(restored.pausedTotalMs, 0)
+  assert.equal(restored.skippedMs, 0)
+  assert.equal(restored.mode, 'intervals')
+  assert.equal(restored.planSnapshot, null)
+  assert.deepEqual(restored.phaseLog, [])
+  assert.equal(restored.arrivedAt, null)
+  assert.equal(restored.actualJogMs, 0)
+  assert.equal(restored.jogEstimated, false)
+  assert.equal(elapsed(restored, 6000), 5000)
+})
+
+test('E2 Llegué tras 2 jogs completos de 30 s → actualJogMs===60000', () => {
+  const tl = buildTimeline(s1)
+  const warmupMs = tl.find((segment) => segment.kind === 'warmup').durationMs
+  const jogMs = tl.find((segment) => segment.kind === 'jog').durationMs
+  const walkMs = tl.find((segment) => segment.kind === 'walk').durationMs
+  const startedAt = 1000
+  const state = start('s1', startedAt)
+  const now = startedAt + warmupMs + 2 * (jogMs + walkMs)
+  const arrived = arrive(state, tl, now)
+  assert.equal(arrived.actualJogMs, 60000)
+  assert.equal(arrived.arrivedAt, now)
+  assert.notEqual(state, arrived)
+  assert.equal(state.arrivedAt, null)
+})
+
+test('B1 skip a 12 s de un jog de 30 → actualJogMs += 12000 y positionAt pasa a walk', () => {
+  const tl = buildTimeline(s1)
+  const firstJog = tl.find((segment) => segment.kind === 'jog')
+  const startedAt = 1000
+  const state = start('s1', startedAt)
+  const now = startedAt + firstJog.startMs + 12000
+  assert.equal(positionAt(tl, elapsed(state, now)).segment.kind, 'jog')
+  const skipped = skipSegment(state, tl, now)
+  assert.equal(skipped.actualJogMs, (state.actualJogMs ?? 0) + 12000)
+  const pos = positionAt(tl, elapsed(skipped, now))
+  assert.equal(pos.segment.kind, 'walk')
+  assert.equal(pos.inSegmentMs, 0)
+  const jogSkip = skipped.phaseLog.find((entry) => entry.kind === 'jog' && entry.endedBy === 'skip')
+  assert.equal(jogSkip.actualMs, 12000)
+  assert.notEqual(state, skipped)
 })

@@ -1,0 +1,212 @@
+/** Salidas suaves en America/Montevideo. No toca intervalos ni dosis de piernas. */
+
+export const TIME_ZONE = 'America/Montevideo'
+
+const SEED_YMD = [
+  [2026, 11, 30],
+  [2026, 12, 3],
+  [2026, 12, 7],
+  [2026, 12, 10],
+]
+
+const DEFAULT_TIME = { hour: 16, minute: 30 }
+const LOOKAHEAD_DAYS = 60
+
+function pad2(value) {
+  return String(value).padStart(2, '0')
+}
+
+export function ymdKey(year, month, day) {
+  return `${year}-${pad2(month)}-${pad2(day)}`
+}
+
+function partsInZone(date, timeZone) {
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  })
+  const map = {}
+  for (const part of fmt.formatToParts(date)) {
+    if (part.type !== 'literal') map[part.type] = part.value
+  }
+  return map
+}
+
+function offsetMs(date, timeZone) {
+  const parts = partsInZone(date, timeZone)
+  const asUtc = Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour),
+    Number(parts.minute),
+    Number(parts.second),
+  )
+  return asUtc - date.getTime()
+}
+
+/** ISO UTC del instante que, en `timeZone`, es year-month-day hour:minute. */
+export function zonedIso(year, month, day, hour, minute, timeZone = TIME_ZONE) {
+  const utcGuess = Date.UTC(year, month - 1, day, hour, minute, 0)
+  let instant = utcGuess - offsetMs(new Date(utcGuess), timeZone)
+  instant = utcGuess - offsetMs(new Date(instant), timeZone)
+  return new Date(instant).toISOString()
+}
+
+export function localYmd(iso, timeZone = TIME_ZONE) {
+  const parts = partsInZone(new Date(iso), timeZone)
+  return ymdKey(Number(parts.year), Number(parts.month), Number(parts.day))
+}
+
+export function localTime(iso, timeZone = TIME_ZONE) {
+  const parts = partsInZone(new Date(iso), timeZone)
+  return { hour: Number(parts.hour), minute: Number(parts.minute) }
+}
+
+function parseTime(value) {
+  if (typeof value !== 'string') return { ...DEFAULT_TIME }
+  const match = value.trim().match(/^(\d{1,2}):(\d{2})$/)
+  if (!match) return { ...DEFAULT_TIME }
+  const hour = Number(match[1])
+  const minute = Number(match[2])
+  if (hour > 23 || minute > 59) return { ...DEFAULT_TIME }
+  return { hour, minute }
+}
+
+function resolveNow(clock) {
+  if (clock == null) return Date.now()
+  if (typeof clock === 'number' && Number.isFinite(clock)) return clock
+  if (typeof clock.now === 'function') return clock.now()
+  if (typeof clock.now === 'number' && Number.isFinite(clock.now)) return clock.now
+  return Date.now()
+}
+
+function resolveZone(clock) {
+  if (clock && typeof clock.timeZone === 'string' && clock.timeZone) return clock.timeZone
+  return TIME_ZONE
+}
+
+function dayNumber(ymd) {
+  const [year, month, day] = ymd.split('-').map(Number)
+  return Date.UTC(year, month - 1, day) / 86400000
+}
+
+function addDays(ymd, days) {
+  const [year, month, day] = ymd.split('-').map(Number)
+  const next = new Date(Date.UTC(year, month - 1, day + days))
+  return ymdKey(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate())
+}
+
+function splitYmd(ymd) {
+  const [year, month, day] = ymd.split('-').map(Number)
+  return { year, month, day }
+}
+
+function isAdjacent(a, b) {
+  return Math.abs(dayNumber(a) - dayNumber(b)) === 1
+}
+
+function isSafeDay(ymd, occupied) {
+  if (occupied.has(ymd)) return false
+  for (const other of occupied) {
+    if (isAdjacent(ymd, other)) return false
+  }
+  return true
+}
+
+function softDays(dates) {
+  return (Array.isArray(dates) ? dates : []).filter((item) => item && item.kind === 'soft' && typeof item.atIso === 'string')
+}
+
+function occupiedKeys(dates, timeZone) {
+  return new Set(softDays(dates).map((item) => localYmd(item.atIso, timeZone)))
+}
+
+function makeSoft(ymd, hour, minute, timeZone) {
+  const { year, month, day } = splitYmd(ymd)
+  return {
+    id: `soft-${ymd}`,
+    atIso: zonedIso(year, month, day, hour, minute, timeZone),
+    kind: 'soft',
+  }
+}
+
+function normalizeCandidate(candidate, clock, timeZone) {
+  if (typeof candidate === 'string') {
+    return { atIso: candidate, ymd: localYmd(candidate, timeZone), ...localTime(candidate, timeZone) }
+  }
+  if (candidate && typeof candidate.atIso === 'string') {
+    return { atIso: candidate.atIso, ymd: localYmd(candidate.atIso, timeZone), ...localTime(candidate.atIso, timeZone) }
+  }
+  const time = candidate && candidate.hour != null
+    ? { hour: Number(candidate.hour), minute: Number(candidate.minute ?? 0) }
+    : parseTime(clock?.time)
+  const year = Number(candidate?.year)
+  const month = Number(candidate?.month)
+  const day = Number(candidate?.day)
+  const atIso = zonedIso(year, month, day, time.hour, time.minute, timeZone)
+  return { atIso, ymd: ymdKey(year, month, day), hour: time.hour, minute: time.minute }
+}
+
+function findAlternative(occupied, fromYmd, hour, minute, timeZone, now) {
+  for (let offset = 1; offset <= LOOKAHEAD_DAYS; offset += 1) {
+    const ymd = addDays(fromYmd, offset)
+    if (!isSafeDay(ymd, occupied)) continue
+    const proposed = makeSoft(ymd, hour, minute, timeZone)
+    if (new Date(proposed.atIso).getTime() < now) continue
+    return proposed
+  }
+  return null
+}
+
+export function seedCalendar(clock = {}) {
+  const timeZone = resolveZone(clock)
+  const time = parseTime(clock.time)
+  return SEED_YMD.map(([year, month, day]) => makeSoft(ymdKey(year, month, day), time.hour, time.minute, timeZone))
+}
+
+/**
+ * Agrega un día suave si no queda contiguo a otro trote.
+ * No muta `dates` ni toca intervalos/piernas.
+ * Reloj inyectable: `{ now, timeZone, time }`.
+ * @returns {{ok:boolean, dates:object[], added?:object, alternative?:object|null, reason?:string}}
+ */
+export function addSoftDay(dates, candidate, clock = {}) {
+  const timeZone = resolveZone(clock)
+  const now = resolveNow(clock)
+  const current = softDays(dates).map((item) => ({
+    id: item.id,
+    atIso: item.atIso,
+    kind: 'soft',
+  }))
+  const occupied = occupiedKeys(current, timeZone)
+  const want = normalizeCandidate(candidate, clock, timeZone)
+
+  if (occupied.has(want.ymd)) {
+    return {
+      ok: false,
+      reason: 'duplicate',
+      dates: current,
+      alternative: findAlternative(occupied, want.ymd, want.hour, want.minute, timeZone, now),
+    }
+  }
+
+  if (!isSafeDay(want.ymd, occupied)) {
+    return {
+      ok: false,
+      reason: 'consecutive',
+      dates: current,
+      alternative: findAlternative(occupied, want.ymd, want.hour, want.minute, timeZone, now),
+    }
+  }
+
+  const added = makeSoft(want.ymd, want.hour, want.minute, timeZone)
+  const next = [...current, added].sort((a, b) => a.atIso.localeCompare(b.atIso))
+  return { ok: true, dates: next, added }
+}

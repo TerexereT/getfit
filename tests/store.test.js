@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { STORAGE_KEYS } from '../src/config.js'
+import { localYmd } from '../src/calendar.js'
+import { SEED_PLAN } from '../src/plan.js'
 import { SEED_ROUTINES } from '../src/routine.js'
 import { createStore } from '../src/store.js'
 
@@ -173,6 +175,11 @@ test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
     volume: 1,
     selectedRoutineId: 's1',
     engine: 'webaudio',
+    scheduleDays: [1, 4],
+    scheduleTime: '16:30',
+    remindersEnabled: false,
+    activeLevelId: 1,
+    legsWeek: 1,
   })
 
   const transient = store.saveSettings({ audioMode: 'transient', volume: -0.2 })
@@ -264,3 +271,91 @@ test('B13 audioMode playback se sanea a ambient', () => {
   const persisted = JSON.parse(storage.getItem(STORAGE_KEYS.settings))
   assert.equal(persisted.audioMode, 'ambient')
 })
+
+test('ajustes nuevos tienen defaults de horario, nivel y piernas', () => {
+  const store = createStore(memory())
+  const settings = store.getSettings()
+  assert.deepEqual(settings.scheduleDays, [1, 4])
+  assert.equal(settings.scheduleTime, '16:30')
+  assert.equal(settings.remindersEnabled, false)
+  assert.equal(settings.activeLevelId, 1)
+  assert.equal(settings.legsWeek, 1)
+  const saved = store.saveSettings({
+    scheduleDays: [1, 3, 4],
+    scheduleTime: '7:05',
+    remindersEnabled: true,
+    activeLevelId: 2,
+    legsWeek: 2,
+  })
+  assert.deepEqual(saved.scheduleDays, [1, 3, 4])
+  assert.equal(saved.scheduleTime, '07:05')
+  assert.equal(saved.remindersEnabled, true)
+  assert.equal(saved.activeLevelId, 2)
+  assert.equal(saved.legsWeek, 2)
+  const invalid = store.saveSettings({
+    scheduleDays: 'lun',
+    scheduleTime: '25:99',
+    remindersEnabled: 'sí',
+    activeLevelId: 9,
+    legsWeek: 0,
+  })
+  assert.deepEqual(invalid.scheduleDays, [1, 4])
+  assert.equal(invalid.scheduleTime, '16:30')
+  assert.equal(invalid.remindersEnabled, false)
+  assert.equal(invalid.activeLevelId, 1)
+  assert.equal(invalid.legsWeek, 1)
+})
+
+test('R1 JSON de history corrupto reinyecta lista vacía sin lanzar', () => {
+  for (const broken of ['{no json', '', 'null', '{"a":1}', '0']) {
+    const storage = memory({ [STORAGE_KEYS.history]: broken })
+    const store = createStore(storage)
+    assert.doesNotThrow(() => store.listHistory())
+    assert.deepEqual(store.listHistory(), [])
+    assert.deepEqual(JSON.parse(storage.getItem(STORAGE_KEYS.history)), [])
+  }
+})
+
+test('JSON de calendar corrupto reinyecta semillas sin lanzar', () => {
+  for (const broken of ['{no json', '', '[]', 'null', '{"a":1}']) {
+    const storage = memory({ [STORAGE_KEYS.calendar]: broken })
+    const store = createStore(storage)
+    assert.doesNotThrow(() => store.getCalendar())
+    const days = store.getCalendar()
+    assert.equal(days.length, 4)
+    assert.equal(days[0].kind, 'soft')
+    assert.equal(localYmd(days[0].atIso), '2026-11-30')
+  }
+})
+
+test('editar plan no toca history ni la sesión abierta', () => {
+  const history = [{ id: 'h1', planSnapshot: { levelId: 1, jogSec: 30 } }]
+  const session = JSON.stringify({ routineId: 's1', startedAt: 1, pausedAt: null, pausedTotalMs: 0 })
+  const storage = memory({
+    [STORAGE_KEYS.history]: JSON.stringify(history),
+    [STORAGE_KEYS.session]: session,
+  })
+  const store = createStore(storage)
+  const edited = structuredClone(store.getPlan())
+  edited.levels[0].jogSec = 99
+  store.savePlan(edited)
+  store.saveSettings({ activeLevelId: 2, legsWeek: 2 })
+  store.saveCalendar([{ id: 'soft-2026-12-14', atIso: '2026-12-14T19:30:00.000Z' }])
+  assert.deepEqual(JSON.parse(storage.getItem(STORAGE_KEYS.history)), history)
+  assert.equal(storage.getItem(STORAGE_KEYS.session), session)
+  assert.equal(store.getPlan().levels[0].jogSec, 99)
+  assert.equal(JSON.parse(storage.getItem(STORAGE_KEYS.history))[0].planSnapshot.jogSec, 30)
+  assert.equal(store.getPlan().version, SEED_PLAN.version)
+})
+
+test('history vacío se puede guardar y el plan semilla no lo pisa', () => {
+  const store = createStore(memory())
+  assert.deepEqual(store.listHistory(), [])
+  store.saveHistory([{ id: 'h2', feel: 'comfortable' }])
+  store.getPlan()
+  store.getCalendar()
+  store.saveSettings({ activeLevelId: 3 })
+  assert.equal(store.listHistory().length, 1)
+  assert.equal(store.listHistory()[0].id, 'h2')
+})
+
