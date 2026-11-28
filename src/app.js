@@ -8,6 +8,7 @@ import { unlockAudio, playCue, setVolume, onStateChange, cancelAll, testSound, g
 import { requestWakeLock, releaseWakeLock, vibrate, capabilities, probeWakeLock } from './device.js'
 import { applyViewport, measureCssViewportHeights, measureEnvTopPx } from './viewport.js'
 import { buildReport } from './diag.js'
+import { bugTitleFromText, buildBugIssueBody, buildBugIssueUrl } from './bugReport.js'
 import { detectEnv, installGuide, shouldOffer } from './install.js'
 import { snapshotPlan, plannedJogSec } from './plan.js'
 import { TIME_ZONE, localYmd, zonedIso } from './calendar.js'
@@ -1178,6 +1179,36 @@ async function copyDiag() {
   } catch {
     if (status) status.textContent = 'Selecciona el texto del informe y cópialo'
     el('diag')?.focus()
+  }
+}
+
+function openBugDialog() {
+  const area = el('bug-text')
+  if (area) area.value = ''
+  const status = el('diag-copy-status')
+  if (status) status.textContent = ''
+  openDialog('dlg-bug')
+  queueMicrotask(() => area?.focus())
+}
+
+function submitBugReport() {
+  const text = el('bug-text')?.value?.trim() || ''
+  const status = el('diag-copy-status')
+  if (!text) {
+    if (status) status.textContent = 'Escribí qué pasó antes de crear el ticket'
+    el('bug-text')?.focus()
+    return
+  }
+  const report = el('diag')?.textContent || buildReport(collectSnapshot())
+  const title = bugTitleFromText(text)
+  const body = buildBugIssueBody({ text, report, app: 'getFit PWA' })
+  const url = buildBugIssueUrl({ title, body })
+  closeModal(el('dlg-bug'))
+  const opened = window.open(url, '_blank', 'noopener,noreferrer')
+  if (status) {
+    status.textContent = opened
+      ? 'Ticket armado en GitHub — confirmá «Create» si pedía login.'
+      : 'No se pudo abrir GitHub. Revisá el bloqueador de ventanas.'
   }
 }
 
@@ -2648,6 +2679,12 @@ function boot() {
         status.textContent = 'Sin red para comprobar. Si sabés que hay versión nueva, tocá de nuevo.'
       }
     }
+  })
+  el('report-bug')?.addEventListener('click', () => {
+    openBugDialog()
+  })
+  el('bug-submit')?.addEventListener('click', () => {
+    submitBugReport()
   })
   el('copy-diag')?.addEventListener('click', () => {
     copyDiag()

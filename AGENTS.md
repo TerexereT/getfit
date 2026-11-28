@@ -69,11 +69,11 @@ Dos motores en Ajustes › Sonido:
 
 Paleta de pitidos (`src/cues.js`): `count` (4, 3 y 2), `start` (el «1» hacia trote/caminata), `finish` (el «1» de cierre, más largo y grave). La secuencia arranca a −4 s. Sin cue extra en el límite del segmento. Ajustes › **Testeo** reproduce esos tipos (y una Demo 4-3-2-1) sin crear sesión.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). El informe de Diagnóstico (Ajustes) incluye `ctxState`, `engine`, `sessionType`, `lastError` y `cache` (`getfit-v16` / `CACHE_NAME`). El SW hace `skipWaiting` al instalar y avisa a las ventanas. Ajustes › Diagnóstico › **Buscar y aplicar actualización** compara el `CACHE` de la red y, si difiere, desregistra el SW, limpia caches y recarga.
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `getfit-v17` / `CACHE_NAME`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
 
 ## Ajustes permanentes (no borrar)
 
-Sonido, Permisos, Instalación, **Testeo** (`test-count`, `test-start`, `test-finish`, `test-demo`), Pitidos, Este dispositivo y **Diagnóstico** (`diag`, `check-update`, `copy-diag`) son secciones permanentes. Las pantallas MVP (Calendario, Señales, Plan, referencia del carrusel, Rutinas avanzadas) se suman; no reemplazan las de test. Conservar los mismos `id` de controles: `mode-seg`, `engine-seg`, `vol`, `test-sound`, `grant`, `reopen-install`.
+Sonido, Permisos, Instalación, **Testeo** (`test-count`, `test-start`, `test-finish`, `test-demo`), Pitidos, Este dispositivo y **Reportar bug** (`report-bug`, `dlg-bug`, `bug-text`, `bug-submit`, `diag` oculto para el informe, `check-update`) son secciones permanentes. Las pantallas MVP (Calendario, Señales, Plan, referencia del carrusel, Rutinas avanzadas) se suman; no reemplazan las de test. Conservar los mismos `id` de controles: `mode-seg`, `engine-seg`, `vol`, `test-sound`, `grant`, `reopen-install`.
 
 ## Avisos
 

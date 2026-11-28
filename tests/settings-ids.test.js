@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.html'), 'utf8')
 
-test('Ajustes conserva ids de Sonido, Testeo, Diagnóstico e instalación', () => {
+test('Ajustes conserva ids de Sonido, Testeo, Reportar bug e instalación', () => {
   const ids = [
     'mode-seg',
     'engine-seg',
@@ -20,7 +20,10 @@ test('Ajustes conserva ids de Sonido, Testeo, Diagnóstico e instalación', () =
     'test-demo',
     'diag',
     'check-update',
-    'copy-diag',
+    'report-bug',
+    'bug-text',
+    'bug-submit',
+    'dlg-bug',
   ]
   for (const id of ids) {
     assert.ok(html.includes(`id="${id}"`), id)
@@ -31,7 +34,7 @@ test('Ajustes conserva ids de Sonido, Testeo, Diagnóstico e instalación', () =
   assert.match(html, />Testeo</)
   assert.match(html, />Pitidos</)
   assert.match(html, />Este dispositivo</)
-  assert.match(html, />Diagnóstico</)
+  assert.match(html, />Reportar bug</)
   assert.match(html, />Calendario</)
   assert.match(html, />Señales</)
   assert.match(html, />Plan activo</)

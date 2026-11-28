@@ -450,12 +450,12 @@
     </div>
     <p class="set-help" style="margin:12px 4px 4px">Con la pantalla apagada el iPhone detiene la app. Usa el bloqueo táctil y guarda el teléfono en el bolsillo.</p>
 
-    <div class="eyebrow section-label">Diagnóstico</div>
+    <div class="eyebrow section-label">Reportar bug</div>
     <div class="set-card card">
-      <p class="set-help" style="margin:0 2px 10px">Si algo no funciona, copia este informe y pégalo en el chat. Si el menú inferior deja un hueco negro: actualizá, <b>borrá el ícono</b> de getFit y volvé a <b>Añadir a pantalla de inicio</b> (iOS guarda el estilo de barra al instalar; solo actualizar no alcanza).</p>
-      <pre class="diag" id="diag" tabindex="0"></pre>
-      <button class="btn block" type="button" id="check-update" style="margin-top:12px">Buscar y aplicar actualización</button>
-      <button class="btn block" type="button" id="copy-diag" style="margin-top:10px"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copiar informe</button>
+      <p class="set-help" style="margin:0 2px 10px">Contá qué pasó y se abre un ticket en GitHub con un informe técnico automático. Si el menú inferior deja un hueco negro: actualizá, <b>borrá el ícono</b> de getFit y volvé a <b>Añadir a pantalla de inicio</b>.</p>
+      <button class="btn primary block" type="button" id="report-bug">Reportar bug</button>
+      <button class="btn block" type="button" id="check-update" style="margin-top:10px">Buscar y aplicar actualización</button>
+      <pre class="diag" id="diag" hidden tabindex="-1"></pre>
       <p id="diag-copy-status" class="hint" aria-live="polite"></p>
     </div>
 
@@ -516,6 +516,20 @@
     <p>Tiene que quedar al menos una. Puedes editarla o duplicarla.</p>
     <div class="dlg-actions one">
       <button class="btn" type="button" data-close>Entendido</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="dlg-bug" role="dialog" aria-modal="true" aria-labelledby="dlg-bug-t" hidden>
+  <div class="modal-card">
+    <h2 id="dlg-bug-t">Reportar bug</h2>
+    <p>Escribí qué pasó. Al enviar se arma un ticket en GitHub (repo getfit) con el informe técnico del dispositivo.</p>
+    <label class="field" for="bug-text" style="display:block;margin:0 0 16px">
+      <span class="sr-only">Qué pasó</span>
+      <textarea class="input" id="bug-text" rows="5" maxlength="4000" placeholder="Ej: al tocar Llegué no pasó a fuerza…" style="width:100%;min-height:120px;resize:vertical"></textarea>
+    </label>
+    <div class="dlg-actions">
+      <button class="btn" type="button" data-close>Cancelar</button>
+      <button class="btn primary" type="button" id="bug-submit">Crear ticket</button>
     </div>
   </div>
 </div>
