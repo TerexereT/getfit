@@ -1,4 +1,4 @@
-import { APP_NAME, CACHE_NAME, STORAGE_KEYS } from './config.js'
+import { APP_NAME, CACHE_NAME, STORAGE_KEYS, keysFor } from './config.js'
 import { parseCacheName, remoteIsNewer, withTimeout } from './update.js'
 import { createStore } from './store.js'
 import { formatClock, routineSummary, routineTotals } from './format.js'
@@ -29,8 +29,20 @@ import {
 } from './strength.js'
 import { saveSession as persistHistory, listSessions, summaries, acceptLevel } from './history.js'
 import { syncReminders } from './reminders.js'
+import {
+  migrateLegacyIfNeeded,
+  listUsers,
+  createUser,
+  renameUser,
+  deleteUser,
+  setActiveUser,
+} from './users.js'
 
-const store = createStore(localStorage)
+let store
+let activeKeys = STORAGE_KEYS
+let activeUserId = null
+let profileGate = false
+let pendingProfileId = null
 const TABS = new Set(['hoy', 'historial', 'ajustes'])
 const SESSION_VIEWS = new Set(['curso', 'fuerza', 'resumen'])
 const VARIANT_LABEL = {
@@ -361,7 +373,18 @@ function showView(name) {
   if (active) active.scrollTop = 0
 }
 
+function bindUser(userId) {
+  activeUserId = userId
+  activeKeys = keysFor(userId)
+  store = createStore(localStorage, activeKeys)
+}
+
 function route() {
+  if (profileGate && !sessionState) {
+    showProfileGate()
+    return
+  }
+  hideProfileGate()
   if (installGate && !sessionState) {
     syncSessionFab(false)
     showView('instalar')
@@ -451,7 +474,7 @@ function renderInstall() {
 
 function readSessionRaw() {
   try {
-    return localStorage.getItem(STORAGE_KEYS.session)
+    return localStorage.getItem(activeKeys.session)
   } catch {
     return null
   }
@@ -459,19 +482,19 @@ function readSessionRaw() {
 
 function writeSession(state) {
   try {
-    localStorage.setItem(STORAGE_KEYS.session, session.serialize(state))
+    localStorage.setItem(activeKeys.session, session.serialize(state))
   } catch { /* el cronómetro sigue en memoria */ }
 }
 
 function clearStoredSession() {
   try {
-    localStorage.removeItem(STORAGE_KEYS.session)
+    localStorage.removeItem(activeKeys.session)
   } catch { /* nada que borrar */ }
 }
 
 function readLive() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.live)
+    const raw = localStorage.getItem(activeKeys.live)
     if (!raw) return { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
     const data = JSON.parse(raw)
     if (!data || typeof data !== 'object') return { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
@@ -488,7 +511,7 @@ function readLive() {
 
 function writeLive() {
   try {
-    localStorage.setItem(STORAGE_KEYS.live, JSON.stringify(live))
+    localStorage.setItem(activeKeys.live, JSON.stringify(live))
   } catch { /* el estado sigue en memoria */ }
 }
 
@@ -824,7 +847,7 @@ function renderHome() {
     host.append(stepRow(n, exercise.group !== 'upper', exercise.name, reps, group))
     n += 1
   }
-  const sessions = listSessions(localStorage)
+  const sessions = listSessions(localStorage, activeKeys)
   const suggestion = suggestNext({
     level: level.id,
     recentSessions: sessions.map((row) => ({
@@ -1108,6 +1131,7 @@ function renderSettings() {
     p.innerHTML = `<span class="num">${formatClock(level.warmupSec)}</span> caminata + ${level.blocks} × (<span class="num">${formatClock(level.jogSec)}</span> trote + <span class="num">${formatClock(level.walkSec)}</span> caminata). Trote máximo <span class="num">${formatClock(level.maxJogSec)}</span>. Piernas semana ${settings.legsWeek}. No hay botón para 400 m, tempo ni 45–75 min.`
     planBox.append(eyebrow, title, p)
   }
+  renderProfiles()
 }
 
 function setGrantRow(id, ok, detail) {
@@ -1834,6 +1858,7 @@ function restoreOrRoute() {
   const restored = raw ? session.restore(raw) : null
   if (!restored || !restored.planSnapshot) {
     if (raw) clearStoredSession()
+    maybeOpenProfileGate()
     route()
     applyReminderSync()
     return
@@ -2292,7 +2317,7 @@ function renderSummary() {
   const strength = countedStrength(live.strength)
   const feel = document.querySelector('input[name="feel"]:checked')?.value || 'comfortable'
   const hurt = document.querySelector('input[name="hurt"]:checked')?.value === 'yes'
-  const sessions = listSessions(localStorage)
+  const sessions = listSessions(localStorage, activeKeys)
   const levelId = cardio.planSnapshot?.levelId || store.getSettings().activeLevelId
   const suggestion = suggestNext({
     level: levelId,
@@ -2356,13 +2381,13 @@ function saveCurrentSession() {
     discomfort: hurt,
     discomfortNote: el('hurt-note')?.value || undefined,
     status: sessionState.arrivedAt ? 'adapted' : sessionState.mode === 'walk-only' ? 'walk-only' : 'complete',
-  })
+  }, activeKeys)
   abortSession()
 }
 
 function renderHistory() {
-  const sessions = listSessions(localStorage)
-  const stats = summaries(localStorage)
+  const sessions = listSessions(localStorage, activeKeys)
+  const stats = summaries(localStorage, activeKeys)
   const calendar = store.getCalendar()
   const label = el('history-week-label')
   if (label) setText(label, `America/${TIME_ZONE.split('/')[1] || 'Montevideo'}`)
@@ -2489,6 +2514,196 @@ async function toggleReminders(on) {
   renderSettings()
 }
 
+function maybeOpenProfileGate() {
+  profileGate = listUsers(localStorage).length > 1
+}
+
+function hideProfileGate() {
+  const gate = el('gate')
+  if (gate) gate.hidden = true
+}
+
+function showProfileGate() {
+  syncSessionFab(false)
+  el('app').dataset.tabs = '0'
+  document.querySelectorAll('.screen').forEach((screen) => {
+    screen.hidden = true
+  })
+  const gate = el('gate')
+  if (gate) gate.hidden = false
+  renderGate()
+}
+
+function setProfileStatus(id, text) {
+  const node = el(id)
+  if (node) node.textContent = text || ''
+}
+
+function avatarLetter(name) {
+  const letter = String(name || '').trim().charAt(0)
+  return letter ? letter.toUpperCase() : '?'
+}
+
+function fillProfileList(host, { actions }) {
+  if (!host) return
+  host.replaceChildren()
+  const users = listUsers(localStorage)
+  for (const user of users) {
+    const block = document.createElement('div')
+    block.className = 'profile-block'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'profile'
+    button.dataset.userSwitch = user.id
+    button.setAttribute('aria-pressed', user.id === activeUserId ? 'true' : 'false')
+    const avatar = document.createElement('span')
+    avatar.className = 'avatar'
+    avatar.textContent = avatarLetter(user.name)
+    const meta = document.createElement('span')
+    meta.className = 'meta'
+    const name = document.createElement('b')
+    name.textContent = user.name
+    const small = document.createElement('small')
+    small.textContent = user.id === activeUserId ? 'Activo en este teléfono' : 'Datos propios'
+    meta.append(name, small)
+    button.append(avatar, meta)
+    block.append(button)
+    if (actions) {
+      const row = document.createElement('div')
+      row.className = 'profile-actions'
+      const rename = document.createElement('button')
+      rename.type = 'button'
+      rename.className = 'btn'
+      rename.dataset.userRename = user.id
+      rename.textContent = 'Renombrar'
+      const remove = document.createElement('button')
+      remove.type = 'button'
+      remove.className = 'btn danger'
+      remove.dataset.userDelete = user.id
+      remove.textContent = 'Borrar'
+      row.append(rename, remove)
+      block.append(row)
+    }
+    host.append(block)
+  }
+}
+
+function renderGate() {
+  fillProfileList(el('gate-list'), { actions: false })
+}
+
+function renderProfiles() {
+  fillProfileList(el('profiles-list'), { actions: true })
+}
+
+function activateProfile(userId) {
+  if (sessionState && userId !== activeUserId) {
+    const message = 'Hay una rutina en progreso. Parala o guardala primero.'
+    setProfileStatus('profiles-status', message)
+    setProfileStatus('gate-status', message)
+    return
+  }
+  if (userId !== activeUserId) {
+    const result = setActiveUser(localStorage, userId)
+    if (!result.ok) {
+      setProfileStatus('profiles-status', result.error)
+      setProfileStatus('gate-status', result.error)
+      return
+    }
+    bindUser(userId)
+    live = { strength: null, view: null, scheduledIds: [], focusIndex: 0, ...readLive() }
+    setVolume(store.getSettings().volume)
+    applyReminderSync()
+  }
+  profileGate = false
+  setProfileStatus('profiles-status', '')
+  setProfileStatus('gate-status', '')
+  setHash('#hoy', true)
+  route()
+}
+
+function onCreateProfile(name, { select, statusId, inputId }) {
+  const result = createUser(localStorage, name)
+  if (!result.ok) {
+    setProfileStatus(statusId, result.error)
+    return
+  }
+  const input = el(inputId)
+  if (input) input.value = ''
+  setProfileStatus(statusId, '')
+  if (select) activateProfile(result.user.id)
+  else renderProfiles()
+}
+
+function onProfileClick(event) {
+  const switchBtn = event.target.closest('[data-user-switch]')
+  if (switchBtn) {
+    activateProfile(switchBtn.dataset.userSwitch)
+    return
+  }
+  const renameBtn = event.target.closest('[data-user-rename]')
+  if (renameBtn) {
+    pendingProfileId = renameBtn.dataset.userRename
+    const user = listUsers(localStorage).find((row) => row.id === pendingProfileId)
+    const input = el('profile-rename-input')
+    if (input) input.value = user?.name || ''
+    openDialog('dlg-profile-rename')
+    input?.focus()
+    input?.select()
+    return
+  }
+  const deleteBtn = event.target.closest('[data-user-delete]')
+  if (!deleteBtn) return
+  pendingProfileId = deleteBtn.dataset.userDelete
+  const users = listUsers(localStorage)
+  if (users.length <= 1) {
+    setProfileStatus('profiles-status', 'No se puede eliminar el último perfil')
+    return
+  }
+  const user = users.find((row) => row.id === pendingProfileId)
+  const copy = el('dlg-profile-del-copy')
+  if (copy) copy.textContent = user
+    ? `Se borra el perfil «${user.name}» y sus datos de este teléfono.`
+    : 'Se borra el perfil y sus datos de este teléfono.'
+  openDialog('dlg-profile-delete')
+}
+
+function confirmRenameProfile() {
+  const name = el('profile-rename-input')?.value
+  const result = renameUser(localStorage, pendingProfileId, name)
+  if (!result.ok) {
+    setProfileStatus('profiles-status', result.error)
+    return
+  }
+  pendingProfileId = null
+  closeModal(el('dlg-profile-rename'))
+  renderProfiles()
+  renderGate()
+}
+
+function confirmDeleteProfile() {
+  const deletedId = pendingProfileId
+  const result = deleteUser(localStorage, deletedId)
+  closeModal(el('dlg-profile-delete'))
+  pendingProfileId = null
+  if (!result.ok) {
+    setProfileStatus('profiles-status', result.error)
+    return
+  }
+  setProfileStatus('profiles-status', '')
+  if (deletedId === activeUserId) {
+    bindUser(result.meta.activeUserId)
+    live = { strength: null, view: null, scheduledIds: [], focusIndex: 0, ...readLive() }
+    setVolume(store.getSettings().volume)
+    applyReminderSync()
+    setHash('#hoy', true)
+    route()
+    return
+  }
+  renderProfiles()
+  renderGate()
+}
+
 function boot() {
   // Quita el cache-bust de forceAppUpdate sin disparar otra navegación.
   try {
@@ -2499,6 +2714,8 @@ function boot() {
     }
   } catch { /* ignore */ }
   applyViewport()
+  const meta = migrateLegacyIfNeeded(localStorage)
+  bindUser(meta.activeUserId)
   window.__getfit = { report: () => buildReport(collectSnapshot()) }
   setText(el('brand-name'), APP_NAME)
   document.title = APP_NAME
@@ -2545,7 +2762,7 @@ function boot() {
     const settings = store.getSettings()
     const suggestion = suggestNext({
       level: settings.activeLevelId,
-      recentSessions: listSessions(localStorage).map((row) => ({
+      recentSessions: listSessions(localStorage, activeKeys).map((row) => ({
         level: row.level ?? row.levelId,
         feel: row.feel,
         discomfort: row.discomfort,
@@ -2689,6 +2906,16 @@ function boot() {
   el('copy-diag')?.addEventListener('click', () => {
     copyDiag()
   })
+  el('gate-list')?.addEventListener('click', onProfileClick)
+  el('profiles-list')?.addEventListener('click', onProfileClick)
+  el('gate-create')?.addEventListener('click', () => {
+    onCreateProfile(el('gate-name')?.value, { select: true, statusId: 'gate-status', inputId: 'gate-name' })
+  })
+  el('profile-create')?.addEventListener('click', () => {
+    onCreateProfile(el('profile-create-name')?.value, { select: false, statusId: 'profiles-status', inputId: 'profile-create-name' })
+  })
+  el('profile-rename-save')?.addEventListener('click', confirmRenameProfile)
+  el('profile-delete-confirm')?.addEventListener('click', confirmDeleteProfile)
   document.querySelectorAll('[data-close]').forEach((button) => {
     button.addEventListener('click', () => {
       closeModal(button.closest('.modal'))

@@ -129,9 +129,9 @@ function sanitizeScheduleTime(value) {
  * CRUD de rutinas y ajustes sobre un almacenamiento tipo localStorage.
  * `list()` siembra si la clave está vacía, ausente o el JSON no es un array.
  */
-export function createStore(storage) {
+export function createStore(storage, keys = STORAGE_KEYS) {
   function readRawRoutines() {
-    const raw = storage.getItem(STORAGE_KEYS.routines)
+    const raw = storage.getItem(keys.routines)
     if (raw == null || String(raw).trim() === '') return null
     try {
       const data = JSON.parse(raw)
@@ -143,7 +143,7 @@ export function createStore(storage) {
   }
 
   function writeRoutines(routines) {
-    storage.setItem(STORAGE_KEYS.routines, JSON.stringify(routines.map(cloneRoutine)))
+    storage.setItem(keys.routines, JSON.stringify(routines.map(cloneRoutine)))
   }
 
   function list() {
@@ -183,7 +183,7 @@ export function createStore(storage) {
   }
 
   function readSettings() {
-    const raw = storage.getItem(STORAGE_KEYS.settings)
+    const raw = storage.getItem(keys.settings)
     if (raw == null || String(raw).trim() === '') return {}
     try {
       const data = JSON.parse(raw)
@@ -195,7 +195,7 @@ export function createStore(storage) {
   }
 
   function writeSettings(settings) {
-    storage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings))
+    storage.setItem(keys.settings, JSON.stringify(settings))
   }
 
   function getSettings() {
@@ -251,7 +251,7 @@ export function createStore(storage) {
   }
 
   function readPlan() {
-    const raw = storage.getItem(STORAGE_KEYS.plan)
+    const raw = storage.getItem(keys.plan)
     if (raw == null || String(raw).trim() === '') return null
     try {
       const data = JSON.parse(raw)
@@ -264,7 +264,7 @@ export function createStore(storage) {
   }
 
   function writePlan(plan) {
-    storage.setItem(STORAGE_KEYS.plan, JSON.stringify(plan))
+    storage.setItem(keys.plan, JSON.stringify(plan))
   }
 
   function getPlan() {
@@ -288,7 +288,7 @@ export function createStore(storage) {
   }
 
   function readCalendar() {
-    const raw = storage.getItem(STORAGE_KEYS.calendar)
+    const raw = storage.getItem(keys.calendar)
     if (raw == null || String(raw).trim() === '') return null
     try {
       const data = JSON.parse(raw)
@@ -303,7 +303,7 @@ export function createStore(storage) {
   }
 
   function writeCalendar(dates) {
-    storage.setItem(STORAGE_KEYS.calendar, JSON.stringify(dates.map(cloneDay)))
+    storage.setItem(keys.calendar, JSON.stringify(dates.map(cloneDay)))
   }
 
   function getCalendar() {
@@ -329,11 +329,11 @@ export function createStore(storage) {
   }
 
   function writeHistory(rows) {
-    storage.setItem(STORAGE_KEYS.history, JSON.stringify(rows))
+    storage.setItem(keys.history, JSON.stringify(rows))
   }
 
   function listHistory() {
-    const raw = storage.getItem(STORAGE_KEYS.history)
+    const raw = storage.getItem(keys.history)
     if (raw == null || String(raw).trim() === '') {
       writeHistory([])
       return []

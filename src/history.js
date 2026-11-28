@@ -4,8 +4,8 @@ import { STORAGE_KEYS } from './config.js'
 
 const STATUSES = new Set(['complete', 'adapted', 'walk-only'])
 
-function readRows(storage) {
-  const raw = storage.getItem(STORAGE_KEYS.history)
+function readRows(storage, keys = STORAGE_KEYS) {
+  const raw = storage.getItem(keys.history)
   if (raw == null || String(raw).trim() === '') return []
   try {
     const data = JSON.parse(raw)
@@ -16,8 +16,8 @@ function readRows(storage) {
   }
 }
 
-function writeRows(storage, rows) {
-  storage.setItem(STORAGE_KEYS.history, JSON.stringify(rows))
+function writeRows(storage, rows, keys = STORAGE_KEYS) {
+  storage.setItem(keys.history, JSON.stringify(rows))
 }
 
 function newId(rows) {
@@ -55,16 +55,16 @@ export function acceptLevel(settings, nextLevel) {
   }
 }
 
-export function listSessions(storage) {
-  return readRows(storage)
+export function listSessions(storage, keys = STORAGE_KEYS) {
+  return readRows(storage, keys)
 }
 
-export function getSession(storage, sessionId) {
-  return readRows(storage).find((row) => row.id === sessionId) ?? null
+export function getSession(storage, sessionId, keys = STORAGE_KEYS) {
+  return readRows(storage, keys).find((row) => row.id === sessionId) ?? null
 }
 
-export function saveSession(storage, payload = {}) {
-  const rows = readRows(storage)
+export function saveSession(storage, payload = {}, keys = STORAGE_KEYS) {
+  const rows = readRows(storage, keys)
   const planSnapshot = payload.planSnapshot != null ? structuredClone(payload.planSnapshot) : null
   const cardio = payload.cardio != null ? structuredClone(payload.cardio) : {}
   const session = {
@@ -84,7 +84,7 @@ export function saveSession(storage, payload = {}) {
   if (payload.discomfortNote != null) session.discomfortNote = payload.discomfortNote
   if (payload.recoveryNote != null) session.recoveryNote = payload.recoveryNote
   rows.push(session)
-  writeRows(storage, rows)
+  writeRows(storage, rows, keys)
   return structuredClone(session)
 }
 
@@ -98,8 +98,8 @@ const EDITABLE = new Set([
   'status',
 ])
 
-export function editSession(storage, sessionId, patch) {
-  const rows = readRows(storage)
+export function editSession(storage, sessionId, patch, keys = STORAGE_KEYS) {
+  const rows = readRows(storage, keys)
   const index = rows.findIndex((row) => row.id === sessionId)
   if (index < 0) return null
   const extra = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {}
@@ -113,14 +113,14 @@ export function editSession(storage, sessionId, patch) {
     else next[key] = extra[key] == null ? extra[key] : structuredClone(extra[key])
   }
   rows[index] = next
-  writeRows(storage, rows)
+  writeRows(storage, rows, keys)
   return structuredClone(next)
 }
 
-export function deleteSession(storage, sessionId) {
-  const rows = readRows(storage)
+export function deleteSession(storage, sessionId, keys = STORAGE_KEYS) {
+  const rows = readRows(storage, keys)
   const next = rows.filter((row) => row.id !== sessionId)
-  writeRows(storage, next)
+  writeRows(storage, next, keys)
   return next.map((row) => structuredClone(row))
 }
 
@@ -135,8 +135,8 @@ function seriesRepsLabel(reps) {
   return reps.join('+')
 }
 
-export function summaries(storage) {
-  const sessions = readRows(storage)
+export function summaries(storage, keys = STORAGE_KEYS) {
+  const sessions = readRows(storage, keys)
   let totalJogMs = 0
   const byVariant = new Map()
   for (const session of sessions) {

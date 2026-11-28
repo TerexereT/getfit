@@ -313,6 +313,17 @@
     <h1 class="h1" style="margin-top:6px">Ajustes</h1>
     <p class="muted" style="margin:0;font-size:15px">Días, hora y señales. El plan no reescribe el historial. Sonido, Testeo y Diagnóstico se conservan.</p>
 
+    <div class="eyebrow section-label">Perfiles</div>
+    <div class="profiles" id="profiles-list"></div>
+    <div class="set-card card" style="margin-top:10px">
+      <label class="set-title" for="profile-create-name">Crear perfil</label>
+      <input class="input" id="profile-create-name" maxlength="40" placeholder="Nombre" style="margin-top:10px">
+      <button class="btn primary block" type="button" id="profile-create" style="margin-top:10px">
+        <svg aria-hidden="true"><use href="#i-plus"/></svg>Crear perfil
+      </button>
+      <p class="set-help" id="profiles-status" aria-live="polite"></p>
+    </div>
+
     <div class="eyebrow section-label">Calendario</div>
     <div class="set-card card">
       <span class="set-title" id="l-days">Días de salida</span>
@@ -478,6 +489,17 @@
     <svg aria-hidden="true"><use href="#i-play"/></svg>
     Volver a la sesión
   </button>
+  <div class="gate" id="gate" role="dialog" aria-modal="true" aria-labelledby="gate-t" hidden>
+    <span class="eyebrow">Quién entrena</span>
+    <h1 class="h1" id="gate-t">Elegí perfil</h1>
+    <p class="lead">Hay más de un perfil en este teléfono. Los datos no se mezclan.</p>
+    <div class="profiles" id="gate-list"></div>
+    <input class="input" id="gate-name" maxlength="40" placeholder="Nombre" aria-label="Nombre del perfil" style="margin-top:16px">
+    <button class="btn primary block" type="button" id="gate-create" style="margin-top:10px">
+      <svg aria-hidden="true"><use href="#i-plus"/></svg>Agregar perfil
+    </button>
+    <p class="set-help" id="gate-status" aria-live="polite"></p>
+  </div>
 </div>
 
 <div class="modal" id="dlg-end" role="dialog" aria-modal="true" aria-labelledby="dlg-end-t" hidden>
@@ -507,6 +529,29 @@
     <div class="dlg-actions">
       <button class="btn" type="button" data-close>Cancelar</button>
       <button class="btn danger-fill" type="button" id="delete-confirm">Eliminar</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="dlg-profile-rename" role="dialog" aria-modal="true" aria-labelledby="dlg-profile-rename-t" hidden>
+  <div class="modal-card">
+    <h2 id="dlg-profile-rename-t">Nombre del perfil</h2>
+    <label class="field" for="profile-rename-input" style="display:block;margin:0 0 16px">
+      <span class="sr-only">Nombre</span>
+      <input class="input" id="profile-rename-input" maxlength="40" placeholder="Nombre">
+    </label>
+    <div class="dlg-actions">
+      <button class="btn" type="button" data-close>Cancelar</button>
+      <button class="btn primary" type="button" id="profile-rename-save">Guardar</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="dlg-profile-delete" role="dialog" aria-modal="true" aria-labelledby="dlg-profile-del-t" hidden>
+  <div class="modal-card">
+    <h2 id="dlg-profile-del-t">¿Eliminar el perfil?</h2>
+    <p id="dlg-profile-del-copy">Se borra el perfil y sus datos de este teléfono.</p>
+    <div class="dlg-actions">
+      <button class="btn" type="button" data-close>Cancelar</button>
+      <button class="btn danger-fill" type="button" id="profile-delete-confirm">Eliminar</button>
     </div>
   </div>
 </div>

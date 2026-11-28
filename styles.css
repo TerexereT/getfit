@@ -541,3 +541,33 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 .next p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
 .legend { display: flex; gap: 14px; margin-top: 12px; font-size: 13px; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+.gate {
+  display: flex; position: absolute; inset: 0; z-index: 55;
+  padding: calc(var(--sat) + 28px) 22px calc(var(--sab) + 24px);
+  background:
+    radial-gradient(80% 50% at 50% 0%, rgba(168,240,82,.16), transparent 60%),
+    var(--bg);
+  flex-direction: column; justify-content: center;
+}
+.gate .lead { margin: 0 0 16px; color: var(--muted); font-size: 16px; line-height: 1.45; }
+.profiles { display: grid; gap: 8px; }
+.profile-block { display: grid; gap: 8px; }
+.profile {
+  display: flex; align-items: center; gap: 12px; min-height: var(--tap); padding: 10px 12px;
+  border-radius: 16px; border: 1px solid var(--line); background: var(--surface);
+  cursor: pointer; text-align: left; color: inherit; font: inherit; width: 100%;
+}
+.profile[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.profile .meta { flex: 1; min-width: 0; }
+.profile b { display: block; font-size: 16px; }
+.profile small { color: var(--muted); font-size: 12px; }
+.avatar {
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent); color: var(--on-accent); font-size: 14px; font-weight: 800; flex: none;
+}
+.profile-actions { display: flex; gap: 8px; }
+.profile-actions .btn { flex: 1; min-height: 44px; font-size: 14px; }
