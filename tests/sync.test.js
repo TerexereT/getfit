@@ -22,6 +22,7 @@ import {
   getAccountStatus,
   pullMergePush,
   formatSyncError,
+  setSdkImport,
 } from '../src/supabaseClient.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -112,14 +113,23 @@ test('getSettings no bumpa updatedAt; save explícito que cambia JSON sí', () =
   assert.equal(readUpdatedAt(storage, keys), at)
 })
 
-test('config null no importa el cliente y boot no tira', async () => {
-  assert.equal(SUPABASE_URL, null)
-  assert.equal(SUPABASE_ANON_KEY, null)
-  assert.equal(hasPublicConfig(), false)
-  assert.equal(await getClient(), null)
+test('config pública desde env; sin args explícitos vacíos no valida', async () => {
+  assert.equal(typeof SUPABASE_URL, 'string')
+  assert.ok(SUPABASE_URL.startsWith('https://'))
+  assert.equal(typeof SUPABASE_ANON_KEY, 'string')
+  assert.ok(SUPABASE_ANON_KEY.length > 20)
+  assert.equal(hasPublicConfig(), true)
+  assert.equal(hasPublicConfig(null, null), false)
+  assert.equal(hasPublicConfig('', 'x'), false)
+  setSdkImport(async () => ({
+    createClient: () => ({
+      auth: { getSession: async () => ({ data: { session: null } }) },
+    }),
+  }))
   const result = await bootCuenta({ storage: memory(), keys: keysFor('armando'), userId: 'armando' })
   assert.equal(result.ok, true)
-  assert.equal(result.configured, false)
+  assert.equal(result.configured, true)
+  assert.ok(await getClient())
 })
 
 test('login inválido deja las claves locales y escribe status', async () => {

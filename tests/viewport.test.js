@@ -65,10 +65,14 @@ test('standalone elige el máximo (vh/lvh/screen) y respeta el pin', () => {
   }), 874)
 })
 
-test('iosDeadBandPx detecta el hueco ≈ status bar', () => {
+test('iosDeadBandPx detecta el hueco ≈ status bar solo con envTopPx alineado', () => {
   assert.equal(iosDeadBandPx({ screenHeight: 874, layoutHeight: 812, envTopPx: 62 }), 62)
-  assert.equal(iosDeadBandPx({ screenHeight: 874, layoutHeight: 820, envTopPx: 0 }), 54)
+  assert.equal(iosDeadBandPx({ screenHeight: 874, layoutHeight: 820, envTopPx: 0 }), 0)
   assert.equal(iosDeadBandPx({ screenHeight: 874, layoutHeight: 870, envTopPx: 0 }), 0)
+})
+
+test('informe issue #2: envTopPx 0 y gap 47 no desplaza el tabbar', () => {
+  assert.equal(iosDeadBandPx({ screenHeight: 926, layoutHeight: 879, envTopPx: 0 }), 0)
 })
 
 test('standalone con dead band estira al screen', () => {
