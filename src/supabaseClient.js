@@ -697,7 +697,12 @@ async function importGuestProfilesIfEmptyAccount(storage, client, session) {
   const destIds = new Set(listUsers(storage, destSpace).map((user) => user.id))
   const toImport = guests
     .map((user) => user.id)
-    .filter((id) => !map[id] && !destIds.has(id))
+    .filter((id) => {
+      const destId = map[id] || id
+      if (!destIds.has(destId)) return true
+      return readUpdatedAt(storage, keysFor(id, GUEST_SPACE))
+        > readUpdatedAt(storage, keysFor(destId, destSpace))
+    })
   if (!toImport.length) return
   await importSelectedProfiles(storage, client, session, {
     profileIds: toImport,

@@ -15,6 +15,7 @@ import {
   remapSpoterForImport,
   revisionKey,
   setLastRemoteRevision,
+  updatedAtKey,
   SYNC_FIELDS,
 } from '../src/sync.js'
 import { createUser, deleteUser, listTombstones, listUsers, loadImportMap, setAccountContext } from '../src/users.js'
@@ -816,6 +817,7 @@ test('signIn importa guest Novia faltante sin pisar Armando de cuenta', async ()
   createUser(storage, 'Novia')
   const guestA = keysFor('armando', GUEST_SPACE)
   storage.setItem(guestA.history, JSON.stringify([{ id: 'h-guest-armando' }]))
+  storage.setItem(updatedAtKey(guestA), '10')
   storage.setItem(keysFor('novia', GUEST_SPACE).history, JSON.stringify([{ id: 'h-novia' }]))
   const fake = accountClient({
     profiles: [{
@@ -849,4 +851,40 @@ test('signIn importa guest Novia faltante sin pisar Armando de cuenta', async ()
     [{ id: 'h-novia' }],
   )
   assert.deepEqual(loadImportMap(storage, 'uid-1'), { novia: 'novia' })
+})
+
+test('signIn pisa Armando de cuenta si guest tiene updatedAt más nuevo y trae Novia', async () => {
+  const storage = memory()
+  createUser(storage, 'Armando')
+  createUser(storage, 'Novia')
+  const guestA = keysFor('armando', GUEST_SPACE)
+  storage.setItem(guestA.history, JSON.stringify([{ id: 'h-guest-new' }]))
+  storage.setItem(updatedAtKey(guestA), '100')
+  storage.setItem(keysFor('novia', GUEST_SPACE).history, JSON.stringify([{ id: 'h-novia' }]))
+  const fake = accountClient({
+    profiles: [{
+      user_id: 'uid-1',
+      profile_id: 'armando',
+      display_name: 'Armando',
+      theme: 'lima',
+      revision: 3,
+      updated_at_ms: 30,
+      deleted: false,
+      blob: { history: [{ id: 'h-acct-old' }], updatedAt: 30 },
+    }],
+  })
+  fake.auth.signInWithPassword = async () => ({
+    data: { session: { user: { id: 'uid-1', email: 'a@b.c' } } },
+    error: null,
+  })
+  const result = await signIn('a@b.c', 'x', { storage, keys: guestA, userId: 'armando' }, fake)
+  assert.equal(result.ok, true)
+  const spaceId = accountSpaceId('uid-1')
+  const users = listUsers(storage, spaceId)
+  assert.equal(users.find((user) => user.id === 'armando')?.name, 'Armando')
+  assert.equal(users.find((user) => user.id === 'novia')?.name, 'Michelle')
+  assert.deepEqual(
+    JSON.parse(storage.getItem(keysFor('armando', spaceId).history)),
+    [{ id: 'h-guest-new' }],
+  )
 })
