@@ -8,7 +8,7 @@ Perfiles locales (`getfit.meta.v1` + claves `getfit.u.<id>.*.v1`). La cuenta Sup
 
 ## Comandos
 
-- `npm test` — ejecuta `node --test tests/`
+- `npm test` — ejecuta `node --test "./tests/*.test.js"` (el glob cubre `leave-session.test.js`; `node --test tests/` en Windows lo omitía)
 - `node --check src/<archivo>.js` — revisa la sintaxis de cada módulo
 
 Viewports: movil-primero
