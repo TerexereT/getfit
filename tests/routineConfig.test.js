@@ -1,0 +1,207 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { keysFor, STORAGE_KEYS } from '../src/config.js'
+import { SEED_PLAN } from '../src/plan.js'
+import {
+  sanitizeConfig,
+  seedFor,
+  resolveRoutine,
+  effectiveGaps,
+} from '../src/routineConfig.js'
+import { createUser, migrateLegacyIfNeeded } from '../src/users.js'
+
+const levels = SEED_PLAN.levels
+
+function memory(initial = {}) {
+  const data = new Map(Object.entries(initial))
+  return {
+    getItem(key) {
+      return data.has(key) ? data.get(key) : null
+    },
+    setItem(key, value) {
+      data.set(key, String(value))
+    },
+    removeItem(key) {
+      data.delete(key)
+    },
+  }
+}
+
+function kindsOf(resolved) {
+  return resolved.stages.map((stage) => stage.kind)
+}
+
+test('seedFor armando, novia y neutro', () => {
+  assert.deepEqual(seedFor('armando'), {
+    commute: 'home_park',
+    commuteMode: 'walk',
+    cardio: 'outdoor_intervals',
+    strength: 'bars',
+    order: 'cardio_then_strength',
+    timeBudgetMin: 30,
+    intensity: 'easy',
+    daysPerWeek: 3,
+    source: 'config',
+  })
+  assert.deepEqual(seedFor('novia'), {
+    commute: 'home_work',
+    commuteMode: 'walk',
+    cardio: 'none',
+    strength: 'none',
+    order: 'cardio_then_strength',
+    timeBudgetMin: 20,
+    intensity: 'easy',
+    daysPerWeek: 5,
+    source: 'config',
+  })
+  assert.deepEqual(seedFor('invitado'), {
+    commute: 'none',
+    commuteMode: 'walk',
+    cardio: 'outdoor_intervals',
+    strength: 'bars',
+    order: 'cardio_then_strength',
+    timeBudgetMin: 30,
+    intensity: 'easy',
+    daysPerWeek: 3,
+    source: 'config',
+  })
+  assert.notEqual(seedFor('armando'), seedFor('armando'))
+})
+
+test('Armando resuelto: commute, cardio, transfer, strength y gap g-park-bars', () => {
+  const resolved = resolveRoutine(seedFor('armando'), levels)
+  assert.deepEqual(kindsOf(resolved), ['commute', 'cardio', 'transfer', 'strength'])
+  assert.equal(resolved.gaps.length, 1)
+  assert.equal(resolved.gaps[0].id, 'g-park-bars')
+  assert.equal(resolved.gaps[0].after, 'cardio')
+  assert.equal(resolved.gaps[0].mode, 'libre')
+  assert.equal(resolved.gaps[0].label, 'Caminá hasta las barras')
+  assert.equal(resolved.gaps[0].cta, 'Empezar fuerza')
+  assert.equal(resolved.meta.levelId, 1)
+  assert.equal(resolved.blocks, 4)
+})
+
+test('Novia resuelta: solo commute', () => {
+  const resolved = resolveRoutine(seedFor('novia'), levels)
+  assert.deepEqual(kindsOf(resolved), ['commute'])
+  assert.deepEqual(resolved.gaps, [])
+})
+
+test('gym y cinta con strength_then_cardio inserta transfer', () => {
+  const resolved = resolveRoutine({
+    commute: 'none',
+    cardio: 'machine',
+    strength: 'gym',
+    order: 'strength_then_cardio',
+    timeBudgetMin: 30,
+    intensity: 'easy',
+    daysPerWeek: 3,
+    source: 'config',
+  }, levels)
+  assert.deepEqual(kindsOf(resolved), ['strength', 'transfer', 'cardio'])
+  assert.equal(resolved.gaps[0].id, 'g-gym-machine')
+  assert.equal(resolved.gaps[0].after, 'strength')
+  assert.equal(resolved.gaps[0].label, 'Pasá a la cinta')
+  assert.equal(resolved.gaps[0].cta, 'Continuar')
+})
+
+test('nivel 3 usa walk 90 del plan, no el catálogo del prototipo', () => {
+  const resolved = resolveRoutine({
+    commute: 'none',
+    cardio: 'outdoor_intervals',
+    strength: 'none',
+    order: 'cardio_then_strength',
+    timeBudgetMin: 45,
+    intensity: 'firm',
+    daysPerWeek: 3,
+    source: 'config',
+  }, levels)
+  assert.equal(resolved.meta.levelId, 3)
+  assert.equal(resolved.walkSec, 90)
+  assert.equal(resolved.jogSec, 60)
+  assert.equal(resolved.warmupSec, 300)
+  assert.equal(resolved.blocks, 5)
+  const cardio = resolved.stages.find((stage) => stage.kind === 'cardio')
+  assert.equal(cardio.walkSec, 90)
+  assert.notEqual(cardio.walkSec, 75)
+})
+
+test('sanitizeConfig recorta daysPerWeek y cardio desconocido', () => {
+  const low = sanitizeConfig({ daysPerWeek: 0, cardio: ' millas ' })
+  assert.equal(low.daysPerWeek, 1)
+  assert.equal(low.cardio, 'outdoor_intervals')
+  const high = sanitizeConfig({ daysPerWeek: 9, cardio: 'unknown' })
+  assert.equal(high.daysPerWeek, 7)
+  assert.equal(high.cardio, 'outdoor_intervals')
+})
+
+test('resolveRoutine no tira con config inválida', () => {
+  const resolved = resolveRoutine({ daysPerWeek: 0, cardio: 'nope', order: 'zzz' }, levels)
+  assert.ok(Array.isArray(resolved.stages))
+  assert.equal(resolved.daysPerWeek, 1)
+})
+
+test('effectiveGaps pisa label/cta/mode/seconds y omite dismissed', () => {
+  const resolved = resolveRoutine(seedFor('armando'), levels)
+  const patched = effectiveGaps(resolved, {
+    items: [{
+      id: 'g-park-bars',
+      label: 'Andá a las barras',
+      cta: 'Listo',
+      mode: 'timed',
+      seconds: 180,
+    }],
+    dismissed: [],
+  })
+  assert.equal(patched.length, 1)
+  assert.equal(patched[0].id, 'g-park-bars')
+  assert.equal(patched[0].after, 'cardio')
+  assert.equal(patched[0].label, 'Andá a las barras')
+  assert.equal(patched[0].cta, 'Listo')
+  assert.equal(patched[0].mode, 'timed')
+  assert.equal(patched[0].seconds, 180)
+  const hidden = effectiveGaps(resolved, { items: [], dismissed: ['g-park-bars'] })
+  assert.deepEqual(hidden, [])
+})
+
+test('createUser escribe semilla si no hay config y no pisa si ya hay', () => {
+  const storage = memory()
+  const created = createUser(storage, 'Ana')
+  assert.equal(created.ok, true)
+  const key = keysFor(created.user.id).routineConfig
+  assert.deepEqual(JSON.parse(storage.getItem(key)), seedFor(created.user.id))
+
+  const custom = { ...seedFor('invitado'), timeBudgetMin: 60, commute: 'home_gym' }
+  const reserved = memory({
+    [keysFor('ana').routineConfig]: JSON.stringify(custom),
+  })
+  const again = createUser(reserved, 'Ana')
+  assert.equal(again.ok, true)
+  assert.equal(again.user.id, 'ana')
+  assert.deepEqual(JSON.parse(reserved.getItem(keysFor('ana').routineConfig)), custom)
+})
+
+test('migración escribe semillas de armando y novia sin pisar', () => {
+  const empty = memory()
+  migrateLegacyIfNeeded(empty)
+  assert.deepEqual(JSON.parse(empty.getItem(keysFor('armando').routineConfig)), seedFor('armando'))
+  assert.equal(empty.getItem(keysFor('novia').routineConfig), null)
+
+  const customArmando = { ...seedFor('armando'), timeBudgetMin: 45 }
+  const withGlobals = memory({
+    [STORAGE_KEYS.routines]: JSON.stringify([{ id: 'r-old' }]),
+    [keysFor('armando').routineConfig]: JSON.stringify(customArmando),
+  })
+  migrateLegacyIfNeeded(withGlobals)
+  assert.deepEqual(JSON.parse(withGlobals.getItem(keysFor('armando').routineConfig)), customArmando)
+  assert.deepEqual(JSON.parse(withGlobals.getItem(keysFor('novia').routineConfig)), seedFor('novia'))
+})
+
+test('dayPattern reparte n días con lun=0 y round(i*6/(n-1))', () => {
+  const three = resolveRoutine({ ...seedFor('armando'), daysPerWeek: 3 }, levels)
+  assert.deepEqual(three.dayPattern, [1, 0, 0, 1, 0, 0, 1])
+  const one = resolveRoutine({ ...seedFor('armando'), daysPerWeek: 1 }, levels)
+  assert.deepEqual(one.dayPattern, [1, 0, 0, 0, 0, 0, 0])
+  const seven = resolveRoutine({ ...seedFor('armando'), daysPerWeek: 7 }, levels)
+  assert.deepEqual(seven.dayPattern, [1, 1, 1, 1, 1, 1, 1])
+})

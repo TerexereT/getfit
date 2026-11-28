@@ -1,4 +1,4 @@
-const CACHE = 'getfit-v17'
+const CACHE = 'getfit-v24'
 
 const APP_SHELL = [
   './',
@@ -20,11 +20,16 @@ const APP_SHELL = [
   './src/progression.js',
   './src/reminders.js',
   './src/routine.js',
+  './src/routineConfig.js',
   './src/schedule.js',
   './src/session.js',
   './src/strength.js',
   './src/store.js',
+  './src/supabase.public.js',
+  './src/supabaseClient.js',
+  './src/sync.js',
   './src/update.js',
+  './src/users.js',
   './src/viewport.js',
   './src/wav.js',
   './icons/icon-192.png',

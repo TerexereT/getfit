@@ -180,6 +180,8 @@ test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
     remindersEnabled: false,
     activeLevelId: 1,
     legsWeek: 1,
+    levelPinned: false,
+    historyGrain: 'week',
   })
 
   const transient = store.saveSettings({ audioMode: 'transient', volume: -0.2 })
@@ -270,6 +272,20 @@ test('B13 audioMode playback se sanea a ambient', () => {
   assert.equal(settings.selectedRoutineId, 's1')
   const persisted = JSON.parse(storage.getItem(STORAGE_KEYS.settings))
   assert.equal(persisted.audioMode, 'ambient')
+})
+
+test('historyGrain se sanea a day|week|month|year y default week', () => {
+  const store = createStore(memory())
+  assert.equal(store.getSettings().historyGrain, 'week')
+  assert.equal(store.saveSettings({ historyGrain: 'day' }).historyGrain, 'day')
+  assert.equal(store.saveSettings({ historyGrain: 'month' }).historyGrain, 'month')
+  assert.equal(store.saveSettings({ historyGrain: 'year' }).historyGrain, 'year')
+  assert.equal(store.getSettings().historyGrain, 'year')
+  assert.equal(store.saveSettings({ historyGrain: 'hora' }).historyGrain, 'week')
+  const persisted = memory({
+    [STORAGE_KEYS.settings]: JSON.stringify({ historyGrain: 'month' }),
+  })
+  assert.equal(createStore(persisted).getSettings().historyGrain, 'month')
 })
 
 test('ajustes nuevos tienen defaults de horario, nivel y piernas', () => {

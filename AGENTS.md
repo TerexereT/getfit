@@ -2,7 +2,9 @@
 
 PWA de trote suave y barras (MVP). Stack: HTML + CSS + JavaScript en ES modules, sin build y sin dependencias. Tests con `node --test`.
 
-Pantallas: **Hoy · Historial · Ajustes**. El editor de rutinas libres vive en Ajustes › Rutinas avanzadas. El flujo principal es plan de niveles + fuerza, no el selector de semana. Usuarios, tab Rutina y Play central están solo en el prototipo del workspace (`.claude/prototypes/getfit-usuarios-rutina/index.html`, fuera de este repo); esta app sigue de usuario único hasta el plan de funciones de sistema.
+Pantallas: **Hoy · Historial · Play (diálogo) · Rutina · Ajustes**. Play abre el diálogo de jornada sin cambiar el hash. Rutina concentra calendario, señales, plan, Tu plan, tramos y el editor libre. Ajustes conserva sonido, permisos, instalación, testeo, pitidos, dispositivo, reportar bug, perfiles y cuenta opcional. El flujo principal sigue siendo plan de niveles + fuerza.
+
+Perfiles locales (`getfit.meta.v1` + claves `getfit.u.<id>.*.v1`). La cuenta Supabase es opcional: sin URL/anon key el boot no falla. El nombre de la app sigue siendo getFit.
 
 ## Comandos
 
@@ -10,6 +12,10 @@ Pantallas: **Hoy · Historial · Ajustes**. El editor de rutinas libres vive en 
 - `node --check src/<archivo>.js` — revisa la sintaxis de cada módulo
 
 Viewports: movil-primero
+
+## Supabase MCP
+
+Único repo autorizado a usar el MCP Supabase de getFit. Config versionada (sin secretos): `.cursor/mcp.json`. Permisos y reglas para cualquier IA: skill `.cursor/skills/supabase-mcp/SKILL.md` (leelo antes de tocar schema, SQL, functions o branches). Auth OAuth local del cliente; nunca secretos en el repo.
 
 ## Convenciones visuales
 
@@ -69,15 +75,15 @@ Dos motores en Ajustes › Sonido:
 
 Paleta de pitidos (`src/cues.js`): `count` (4, 3 y 2), `start` (el «1» hacia trote/caminata), `finish` (el «1» de cierre, más largo y grave). La secuencia arranca a −4 s. Sin cue extra en el límite del segmento. Ajustes › **Testeo** reproduce esos tipos (y una Demo 4-3-2-1) sin crear sesión.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `getfit-v17` / `CACHE_NAME`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v24`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
 
 ## Ajustes permanentes (no borrar)
 
-Sonido, Permisos, Instalación, **Testeo** (`test-count`, `test-start`, `test-finish`, `test-demo`), Pitidos, Este dispositivo y **Reportar bug** (`report-bug`, `dlg-bug`, `bug-text`, `bug-submit`, `diag` oculto para el informe, `check-update`) son secciones permanentes. Las pantallas MVP (Calendario, Señales, Plan, referencia del carrusel, Rutinas avanzadas) se suman; no reemplazan las de test. Conservar los mismos `id` de controles: `mode-seg`, `engine-seg`, `vol`, `test-sound`, `grant`, `reopen-install`.
+Sonido, Permisos, Instalación, **Testeo** (`test-count`, `test-start`, `test-finish`, `test-demo`), Pitidos, Este dispositivo, **Reportar bug** (`report-bug`, `dlg-bug`, `bug-text`, `bug-submit`, `diag` oculto para el informe, `check-update`), Perfiles y Cuenta son secciones permanentes de Ajustes. Calendario, Señales, Plan, Tu plan, tramos y el editor libre viven en Rutina (mismos `id`). Conservar los `id` de controles: `mode-seg`, `engine-seg`, `vol`, `test-sound`, `grant`, `reopen-install`.
 
 ## Avisos
 
-Cambios de fase en sesión: pitido + texto + color + wake lock / bloqueo táctil. No se prometen con la pantalla apagada. Recordatorios de horario (Ajustes › Señales) son opcionales, off por defecto, best-effort en PWA y no disparan fases de la sesión. Sin permiso de `Notification` → modo manual en Hoy.
+Cambios de fase en sesión: pitido + texto + color + wake lock / bloqueo táctil. No se prometen con la pantalla apagada. Recordatorios de horario (Rutina › Señales) son opcionales, off por defecto, best-effort en PWA y no disparan fases de la sesión. Sin permiso de `Notification` → modo manual en Hoy.
 
 ## Instalación
 

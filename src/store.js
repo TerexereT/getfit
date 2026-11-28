@@ -2,6 +2,7 @@ import { STORAGE_KEYS } from './config.js'
 import { seedCalendar, addSoftDay } from './calendar.js'
 import { SEED_PLAN, snapshotPlan } from './plan.js'
 import { SEED_ROUTINES } from './routine.js'
+import { bumpUpdatedAt, SYNC_FIELDS } from './sync.js'
 
 const MSG_INT = 'Debe ser un número entero'
 const MSG_SEC = 'Entre 5 y 1800 s'
@@ -96,6 +97,13 @@ function sanitizeSettings(raw, routines) {
   const remindersEnabled = source.remindersEnabled === true
   const activeLevelId = source.activeLevelId === 2 || source.activeLevelId === 3 ? source.activeLevelId : 1
   const legsWeek = source.legsWeek === 2 ? 2 : 1
+  const levelPinned = source.levelPinned === true
+  const historyGrain = source.historyGrain === 'day'
+    || source.historyGrain === 'week'
+    || source.historyGrain === 'month'
+    || source.historyGrain === 'year'
+    ? source.historyGrain
+    : 'week'
   return {
     audioMode,
     volume,
@@ -106,6 +114,8 @@ function sanitizeSettings(raw, routines) {
     remindersEnabled,
     activeLevelId,
     legsWeek,
+    levelPinned,
+    historyGrain,
   }
 }
 
@@ -129,9 +139,17 @@ function sanitizeScheduleTime(value) {
  * CRUD de rutinas y ajustes sobre un almacenamiento tipo localStorage.
  * `list()` siembra si la clave está vacía, ausente o el JSON no es un array.
  */
-export function createStore(storage) {
+export function createStore(storage, keys = STORAGE_KEYS) {
+  function domainFingerprint() {
+    return SYNC_FIELDS.map((field) => (keys[field] ? storage.getItem(keys[field]) : '') ?? '').join('\n')
+  }
+
+  function bumpIfChanged(before) {
+    if (domainFingerprint() !== before) bumpUpdatedAt(storage, keys)
+  }
+
   function readRawRoutines() {
-    const raw = storage.getItem(STORAGE_KEYS.routines)
+    const raw = storage.getItem(keys.routines)
     if (raw == null || String(raw).trim() === '') return null
     try {
       const data = JSON.parse(raw)
@@ -143,7 +161,7 @@ export function createStore(storage) {
   }
 
   function writeRoutines(routines) {
-    storage.setItem(STORAGE_KEYS.routines, JSON.stringify(routines.map(cloneRoutine)))
+    storage.setItem(keys.routines, JSON.stringify(routines.map(cloneRoutine)))
   }
 
   function list() {
@@ -163,27 +181,31 @@ export function createStore(storage) {
   function create(data) {
     const result = validateRoutine(data)
     if (!result.ok) return { ok: false, errors: result.errors }
+    const before = domainFingerprint()
     const routines = list()
     const routine = { ...fieldsOf(data), id: newId(routines) }
     routines.push(routine)
     writeRoutines(routines)
+    bumpIfChanged(before)
     return { ok: true, routine: cloneRoutine(routine) }
   }
 
   function update(id, data) {
     const result = validateRoutine(data)
     if (!result.ok) return { ok: false, errors: result.errors }
+    const before = domainFingerprint()
     const routines = list()
     const index = routines.findIndex((routine) => routine.id === id)
     if (index < 0) return { ok: false, error: 'Rutina no encontrada' }
     const routine = { ...fieldsOf(data), id }
     routines[index] = routine
     writeRoutines(routines)
+    bumpIfChanged(before)
     return { ok: true, routine: cloneRoutine(routine) }
   }
 
   function readSettings() {
-    const raw = storage.getItem(STORAGE_KEYS.settings)
+    const raw = storage.getItem(keys.settings)
     if (raw == null || String(raw).trim() === '') return {}
     try {
       const data = JSON.parse(raw)
@@ -195,7 +217,7 @@ export function createStore(storage) {
   }
 
   function writeSettings(settings) {
-    storage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings))
+    storage.setItem(keys.settings, JSON.stringify(settings))
   }
 
   function getSettings() {
@@ -206,8 +228,10 @@ export function createStore(storage) {
 
   function saveSettings(patch) {
     const extra = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {}
+    const before = domainFingerprint()
     const clean = sanitizeSettings({ ...readSettings(), ...extra }, list())
     writeSettings(clean)
+    bumpIfChanged(before)
     return clean
   }
 
@@ -219,9 +243,11 @@ export function createStore(storage) {
     if (!routines.some((routine) => routine.id === id)) {
       return { ok: false, error: 'Rutina no encontrada' }
     }
+    const before = domainFingerprint()
     const next = routines.filter((routine) => routine.id !== id)
     writeRoutines(next)
     writeSettings(sanitizeSettings(readSettings(), next))
+    bumpIfChanged(before)
     return { ok: true }
   }
 
@@ -239,6 +265,7 @@ export function createStore(storage) {
   }
 
   function resetSeeds() {
+    const before = domainFingerprint()
     const routines = list()
     for (const seed of SEED_ROUTINES) {
       const copy = { ...seed }
@@ -247,11 +274,12 @@ export function createStore(storage) {
       else routines.push(copy)
     }
     writeRoutines(routines)
+    bumpIfChanged(before)
     return list()
   }
 
   function readPlan() {
-    const raw = storage.getItem(STORAGE_KEYS.plan)
+    const raw = storage.getItem(keys.plan)
     if (raw == null || String(raw).trim() === '') return null
     try {
       const data = JSON.parse(raw)
@@ -264,7 +292,7 @@ export function createStore(storage) {
   }
 
   function writePlan(plan) {
-    storage.setItem(STORAGE_KEYS.plan, JSON.stringify(plan))
+    storage.setItem(keys.plan, JSON.stringify(plan))
   }
 
   function getPlan() {
@@ -278,8 +306,10 @@ export function createStore(storage) {
   }
 
   function savePlan(plan) {
+    const before = domainFingerprint()
     const snap = snapshotPlan(plan && typeof plan === 'object' ? plan : SEED_PLAN)
     writePlan(snap)
+    bumpIfChanged(before)
     return snapshotPlan(snap)
   }
 
@@ -288,7 +318,7 @@ export function createStore(storage) {
   }
 
   function readCalendar() {
-    const raw = storage.getItem(STORAGE_KEYS.calendar)
+    const raw = storage.getItem(keys.calendar)
     if (raw == null || String(raw).trim() === '') return null
     try {
       const data = JSON.parse(raw)
@@ -303,7 +333,7 @@ export function createStore(storage) {
   }
 
   function writeCalendar(dates) {
-    storage.setItem(STORAGE_KEYS.calendar, JSON.stringify(dates.map(cloneDay)))
+    storage.setItem(keys.calendar, JSON.stringify(dates.map(cloneDay)))
   }
 
   function getCalendar() {
@@ -317,23 +347,29 @@ export function createStore(storage) {
   }
 
   function saveCalendar(dates) {
+    const before = domainFingerprint()
     const list = Array.isArray(dates) ? dates.filter((item) => item && typeof item.atIso === 'string').map(cloneDay) : []
     writeCalendar(list)
+    bumpIfChanged(before)
     return getCalendar()
   }
 
   function addCalendarDay(candidate, clock) {
+    const before = domainFingerprint()
     const result = addSoftDay(getCalendar(), candidate, clock)
-    if (result.ok) writeCalendar(result.dates)
+    if (result.ok) {
+      writeCalendar(result.dates)
+      bumpIfChanged(before)
+    }
     return result
   }
 
   function writeHistory(rows) {
-    storage.setItem(STORAGE_KEYS.history, JSON.stringify(rows))
+    storage.setItem(keys.history, JSON.stringify(rows))
   }
 
   function listHistory() {
-    const raw = storage.getItem(STORAGE_KEYS.history)
+    const raw = storage.getItem(keys.history)
     if (raw == null || String(raw).trim() === '') {
       writeHistory([])
       return []
@@ -352,8 +388,10 @@ export function createStore(storage) {
   }
 
   function saveHistory(rows) {
+    const before = domainFingerprint()
     const list = Array.isArray(rows) ? rows.map((row) => structuredClone(row)) : []
     writeHistory(list)
+    bumpIfChanged(before)
     return listHistory()
   }
 

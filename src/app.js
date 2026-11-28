@@ -1,8 +1,9 @@
-import { APP_NAME, CACHE_NAME, STORAGE_KEYS } from './config.js'
+import { APP_NAME, CACHE_NAME, STORAGE_KEYS, keysFor } from './config.js'
 import { parseCacheName, remoteIsNewer, withTimeout } from './update.js'
 import { createStore } from './store.js'
 import { formatClock, routineSummary, routineTotals } from './format.js'
 import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor } from './routine.js'
+import { countdownCue } from './cues.js'
 import * as session from './session.js'
 import { unlockAudio, playCue, setVolume, onStateChange, cancelAll, testSound, getAudioStatus, scheduler } from './audio.js'
 import { requestWakeLock, releaseWakeLock, vibrate, capabilities, probeWakeLock } from './device.js'
@@ -26,13 +27,55 @@ import {
   isExerciseComplete,
   currentExerciseIndex,
   setsDone,
+  attachRest,
+  REST_TAIL_MS,
+  restClosedAt,
+  restNextSetAt,
 } from './strength.js'
-import { saveSession as persistHistory, listSessions, summaries, acceptLevel } from './history.js'
+import { saveSession as persistHistory, listSessions, getSession, editSession, acceptLevel, rangeBounds } from './history.js'
+import {
+  sanitizeConfig,
+  seedFor,
+  resolveRoutine,
+  effectiveGaps,
+  applyResolvedDose,
+  gapAfterCardio,
+  startGapRun,
+  finishGapRun,
+} from './routineConfig.js'
 import { syncReminders } from './reminders.js'
+import {
+  migrateLegacyIfNeeded,
+  listUsers,
+  createUser,
+  renameUser,
+  deleteUser,
+  setActiveUser,
+} from './users.js'
+import { bumpUpdatedAt } from './sync.js'
+import {
+  bootCuenta,
+  renderCuenta,
+  signIn as cuentaSignIn,
+  signUp as cuentaSignUp,
+  signOut as cuentaSignOut,
+  recoverPassword as cuentaRecover,
+} from './supabaseClient.js'
 
-const store = createStore(localStorage)
-const TABS = new Set(['hoy', 'historial', 'ajustes'])
-const SESSION_VIEWS = new Set(['curso', 'fuerza', 'resumen'])
+let store
+let activeKeys = STORAGE_KEYS
+let activeUserId = null
+let profileGate = false
+let pendingProfileId = null
+const TABS = new Set(['hoy', 'historial', 'rutina', 'ajustes'])
+const TABBAR_ALSO = new Set(['rutinas', 'editor'])
+const GAP_AFTER = ['commute', 'cardio', 'strength']
+const GAP_AFTER_LABEL = {
+  commute: 'Desplazamiento',
+  cardio: 'Cardio',
+  strength: 'Fuerza',
+}
+const SESSION_VIEWS = new Set(['curso', 'fuerza', 'resumen', 'traslado'])
 const VARIANT_LABEL = {
   assisted: 'Asistida',
   negative: 'Negativa',
@@ -91,7 +134,23 @@ let live = { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
 const reminderTimers = new Map()
 const modalReturn = new WeakMap()
 const modalProbes = new Map()
-let rest = { timerId: 0, endsAt: 0, hint: '', active: false }
+let rest = { timerId: 0, endsAt: 0, hint: '', active: false, closing: false }
+let gapTimerId = 0
+let spoterTimerId = 0
+let restCued = new Set()
+let gapCued = new Set()
+const spoterCued = new Map()
+const SPOTER_PLAY_MS = 3000
+const SPOTER_DEAD = '_dead'
+let histAnchorMs = Date.now()
+let openOutingId = null
+const lastCustomCover = new Map()
+const HIST_GRAINS = ['day', 'week', 'month', 'year']
+const HIST_GRAIN_LABEL = { day: 'Día', week: 'Semana', month: 'Mes', year: 'Año' }
+const COVER_CYCLE = ['foto', 'lima', 'aurora', 'dusk', 'pista', 'custom']
+const COVER_MAX_PX = 720
+const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+const DOW_SHORT = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
 
 function el(id) {
   return document.getElementById(id)
@@ -129,6 +188,7 @@ function parseHash() {
   const id = slash === -1 ? '' : raw.slice(slash + 1)
   if (head === 'editor') return { view: 'editor', id: id || 'nueva' }
   if (head === 'instalar') return { view: 'instalar', id: '' }
+  if (head === 'jornada') return { view: 'jornada', id }
   if (TABS.has(head) || SESSION_VIEWS.has(head) || head === 'rutinas') return { view: head, id: '' }
   return { view: 'hoy', id: '' }
 }
@@ -321,8 +381,11 @@ function syncSessionFab(show) {
 }
 
 function sessionTarget() {
-  if (live.view === 'fuerza' || live.view === 'resumen' || live.view === 'curso') return live.view
-  if (sessionState?.arrivedAt) return 'fuerza'
+  if (live.pendingGap && live.pendingGap.endedAt == null) return 'traslado'
+  if (live.view === 'fuerza' || live.view === 'resumen' || live.view === 'curso' || live.view === 'traslado') {
+    return live.view
+  }
+  if (sessionState?.arrivedAt) return live.strengthStartedAt != null ? 'fuerza' : 'traslado'
   return 'curso'
 }
 
@@ -333,12 +396,22 @@ function openSessionView(name, { replace = true } = {}) {
   setHash(`#${view}`, replace)
   showView(view)
   syncSessionFab(false)
-  if (view === 'fuerza') renderStrength()
+  if (view === 'fuerza') {
+    resumeRestIfNeeded()
+    renderStrength()
+  }
   else if (view === 'resumen') {
     clearRest()
+    clearGapClock()
+    flushDead()
+    clearSpoterTick()
     renderSummary()
+  } else if (view === 'traslado') {
+    clearRest()
+    renderTraslado()
   } else {
     clearRest()
+    clearGapClock()
     tickUI()
   }
 }
@@ -351,9 +424,10 @@ function showView(name) {
   document.querySelectorAll('.screen').forEach((screen) => {
     screen.hidden = screen.dataset.screen !== name
   })
-  el('app').dataset.tabs = TABS.has(name) ? '1' : '0'
+  el('app').dataset.tabs = TABS.has(name) || TABBAR_ALSO.has(name) ? '1' : '0'
+  const tab = TABBAR_ALSO.has(name) ? 'rutina' : name
   document.querySelectorAll('.tabbar a').forEach((link) => {
-    if (link.dataset.tab === name) link.setAttribute('aria-current', 'page')
+    if (link.dataset.tab === tab) link.setAttribute('aria-current', 'page')
     else link.removeAttribute('aria-current')
   })
   closeDialogs()
@@ -361,7 +435,23 @@ function showView(name) {
   if (active) active.scrollTop = 0
 }
 
+function bindUser(userId) {
+  activeUserId = userId
+  activeKeys = keysFor(userId)
+  store = createStore(localStorage, activeKeys)
+  histAnchorMs = Date.now()
+}
+
+function cuentaCtx() {
+  return { storage: localStorage, keys: activeKeys, userId: activeUserId }
+}
+
 function route() {
+  if (profileGate && !sessionState) {
+    showProfileGate()
+    return
+  }
+  hideProfileGate()
   if (installGate && !sessionState) {
     syncSessionFab(false)
     showView('instalar')
@@ -375,6 +465,12 @@ function route() {
       return
     }
     // Tabs u otras pantallas con sesión abierta: no forzar curso (evita cuelgue al swipe-back).
+    if (view === 'jornada') {
+      showView('jornada')
+      renderJornada(id)
+      syncSessionFab(true)
+      return
+    }
     if (TABS.has(view) || view === 'rutinas' || view === 'editor' || view === 'instalar') {
       clearRest()
       if (view === 'instalar') {
@@ -387,6 +483,7 @@ function route() {
         showView(view)
         if (view === 'hoy') renderHome()
         else if (view === 'historial') renderHistory()
+        else if (view === 'rutina') renderRutina()
         else if (view === 'rutinas') renderRoutines()
         else renderSettings()
       }
@@ -414,9 +511,15 @@ function route() {
     renderHome()
     return
   }
+  if (view === 'jornada') {
+    showView('jornada')
+    renderJornada(id)
+    return
+  }
   showView(view)
   if (view === 'hoy') renderHome()
   else if (view === 'historial') renderHistory()
+  else if (view === 'rutina') renderRutina()
   else if (view === 'rutinas') renderRoutines()
   else renderSettings()
 }
@@ -451,7 +554,7 @@ function renderInstall() {
 
 function readSessionRaw() {
   try {
-    return localStorage.getItem(STORAGE_KEYS.session)
+    return localStorage.getItem(activeKeys.session)
   } catch {
     return null
   }
@@ -459,36 +562,544 @@ function readSessionRaw() {
 
 function writeSession(state) {
   try {
-    localStorage.setItem(STORAGE_KEYS.session, session.serialize(state))
+    localStorage.setItem(activeKeys.session, session.serialize(state))
   } catch { /* el cronómetro sigue en memoria */ }
 }
 
 function clearStoredSession() {
   try {
-    localStorage.removeItem(STORAGE_KEYS.session)
+    localStorage.removeItem(activeKeys.session)
   } catch { /* nada que borrar */ }
+}
+
+function emptyLive() {
+  return { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
+}
+
+function readActiveJson(key) {
+  if (!key) return null
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw == null || String(raw).trim() === '') return null
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+function writeActiveJson(key, value) {
+  if (!key) return
+  try {
+    const next = JSON.stringify(value)
+    const prev = localStorage.getItem(key)
+    localStorage.setItem(key, next)
+    if (prev !== next) bumpUpdatedAt(localStorage, activeKeys)
+  } catch { /* el estado sigue en memoria */ }
+}
+
+function readRoutineConfig() {
+  return sanitizeConfig(readActiveJson(activeKeys.routineConfig) || seedFor(activeUserId))
+}
+
+function writeRoutineConfig(config) {
+  writeActiveJson(activeKeys.routineConfig, sanitizeConfig(config))
+}
+
+function readGapsSaved() {
+  const raw = readActiveJson(activeKeys.gaps)
+  return {
+    items: Array.isArray(raw?.items) ? raw.items.filter((item) => item && typeof item === 'object') : [],
+    dismissed: Array.isArray(raw?.dismissed) ? raw.dismissed.filter((id) => typeof id === 'string') : [],
+  }
+}
+
+function writeGapsSaved(saved) {
+  writeActiveJson(activeKeys.gaps, {
+    items: Array.isArray(saved?.items) ? saved.items : [],
+    dismissed: Array.isArray(saved?.dismissed) ? saved.dismissed : [],
+  })
+}
+
+function emptySpoterClock() {
+  return { running: false, setStartedAt: null, restEndsAt: null, deadStartedAt: null, marks: [] }
+}
+
+function otherProfiles(ownerId = activeUserId) {
+  return listUsers(localStorage).filter((user) => user.id !== ownerId)
+}
+
+function sanitizeSpoter(raw) {
+  const others = otherProfiles()
+  const base = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const broId = others.some((user) => user.id === base.broId) ? base.broId : (others[0]?.id ?? null)
+  const on = base.on === true && broId != null
+  return { on, broId, broCanSave: on && base.broCanSave === true }
+}
+
+function readSpoter() {
+  return sanitizeSpoter(readActiveJson(activeKeys.spoter))
+}
+
+function writeSpoter(next) {
+  writeActiveJson(activeKeys.spoter, sanitizeSpoter(next))
+}
+
+function spoterOn() {
+  return readSpoter().on === true
+}
+
+function profileName(id) {
+  if (id === SPOTER_DEAD) return 'Muerto'
+  return listUsers(localStorage).find((user) => user.id === id)?.name || id
+}
+
+function fireCue(bucket, cue) {
+  if (!cue?.type) return
+  const key = `${cue.type}:${cue.label ?? ''}`
+  if (bucket.has(key)) return
+  bucket.add(key)
+  try { playCue(cue.type) } catch { /* el reloj sigue */ }
+}
+
+function resetCueBucket(bucket) {
+  bucket.clear()
+}
+
+function spoterPairIds() {
+  const cfg = readSpoter()
+  if (!cfg.on || !cfg.broId || !activeUserId) return []
+  return [activeUserId, cfg.broId]
+}
+
+function clockOf(id) {
+  const block = live.spoter
+  if (!block || !id) return null
+  const clock = block[id]
+  if (!clock || typeof clock !== 'object') return null
+  return clock
+}
+
+function ensureClock(id) {
+  if (!live.spoter || typeof live.spoter !== 'object') live.spoter = {}
+  if (!live.spoter[id] || typeof live.spoter[id] !== 'object') {
+    live.spoter[id] = emptySpoterClock()
+  }
+  const clock = live.spoter[id]
+  if (typeof clock.running !== 'boolean') clock.running = !!clock.running
+  if (!Array.isArray(clock.marks)) clock.marks = []
+  return clock
+}
+
+function ensureLiveSpoter() {
+  const cfg = readSpoter()
+  if (!cfg.on || !cfg.broId) return null
+  if (!live.spoter || typeof live.spoter !== 'object') live.spoter = {}
+  if (!live.spoter.nextId) live.spoter.nextId = activeUserId
+  ensureClock(activeUserId)
+  ensureClock(cfg.broId)
+  ensureClock(SPOTER_DEAD)
+  return live.spoter
+}
+
+function inSpoterSet(id) {
+  return clockOf(id)?.running === true
+}
+
+function spoterRunningIds() {
+  return spoterPairIds().filter((id) => inSpoterSet(id))
+}
+
+function restLeftMs(id, now = Date.now()) {
+  const end = clockOf(id)?.restEndsAt
+  if (!Number.isFinite(end)) return 0
+  return Math.max(0, end - now)
+}
+
+function restSettled(id, now = Date.now()) {
+  const end = clockOf(id)?.restEndsAt
+  return Number.isFinite(end) && now >= end + REST_TAIL_MS
+}
+
+function bothResting(now = Date.now()) {
+  const ids = spoterPairIds()
+  return ids.length === 2 && ids.every((id) => {
+    const end = clockOf(id)?.restEndsAt
+    return Number.isFinite(end) && now < end
+  })
+}
+
+function nearestRestId(now = Date.now()) {
+  const ids = spoterPairIds().filter((id) => restLeftMs(id, now) > 0)
+  ids.sort((a, b) => restLeftMs(a, now) - restLeftMs(b, now))
+  return ids[0] || null
+}
+
+function playTargetId(now = Date.now()) {
+  if (!spoterOn()) return null
+  if (bothResting(now)) {
+    const near = nearestRestId(now)
+    if (near && !inSpoterSet(near) && restLeftMs(near, now) <= SPOTER_PLAY_MS) return near
+    return null
+  }
+  const free = spoterPairIds().filter((id) => (
+    !inSpoterSet(id) && (!clockOf(id)?.restEndsAt || restSettled(id, now))
+  ))
+  const nextId = live.spoter?.nextId
+  if (nextId && free.includes(nextId)) return nextId
+  return free[0] || null
+}
+
+function deadShouldRun(now = Date.now()) {
+  if (!spoterOn()) return false
+  const ids = spoterPairIds()
+  const scheduled = ids.filter((id) => Number.isFinite(clockOf(id)?.restEndsAt))
+  if (!scheduled.length) return false
+  const counting = scheduled.filter((id) => restLeftMs(id, now) > 0)
+  if (counting.length >= 2) return false
+  return scheduled.some((id) => restSettled(id, now))
+}
+
+function flushDead(now = Date.now()) {
+  const dead = clockOf(SPOTER_DEAD)
+  if (!dead || !Number.isFinite(dead.deadStartedAt)) return
+  const sec = Math.max(1, Math.round((now - dead.deadStartedAt) / 1000))
+  dead.marks.push({ who: 'dead', kind: 'dead', sec })
+  dead.running = false
+  dead.deadStartedAt = null
+}
+
+function syncSpoterDead(now = Date.now()) {
+  const dead = ensureClock(SPOTER_DEAD)
+  if (deadShouldRun(now)) {
+    if (!Number.isFinite(dead.deadStartedAt)) {
+      dead.running = true
+      dead.deadStartedAt = now
+    }
+  } else {
+    flushDead(now)
+  }
+}
+
+function collectSpoterMarks(now = Date.now()) {
+  const cfg = readSpoter()
+  if (!live.spoter) return []
+  const out = []
+  const ids = [activeUserId, cfg.broId, SPOTER_DEAD].filter(Boolean)
+  for (const id of ids) {
+    const clock = clockOf(id)
+    if (clock?.marks?.length) out.push(...clock.marks)
+    if (id !== SPOTER_DEAD && clock?.running && Number.isFinite(clock.setStartedAt)) {
+      out.push({ who: id, kind: 'set', sec: Math.max(1, Math.round((now - clock.setStartedAt) / 1000)) })
+    }
+  }
+  const dead = clockOf(SPOTER_DEAD)
+  if (dead && Number.isFinite(dead.deadStartedAt)) {
+    out.push({ who: 'dead', kind: 'dead', sec: Math.max(1, Math.round((now - dead.deadStartedAt) / 1000)) })
+  }
+  return out
+}
+
+function spoterCueBucket(id) {
+  if (!spoterCued.has(id)) spoterCued.set(id, new Set())
+  return spoterCued.get(id)
+}
+
+function syncSpoterSounds(now = Date.now()) {
+  for (const id of spoterPairIds()) {
+    const end = clockOf(id)?.restEndsAt
+    if (!Number.isFinite(end)) continue
+    fireCue(spoterCueBucket(id), countdownCue(end - now, 'finish'))
+  }
+}
+
+function clearSpoterTick() {
+  if (spoterTimerId) {
+    window.clearInterval(spoterTimerId)
+    spoterTimerId = 0
+  }
+}
+
+function paintSpoterBoard() {
+  const host = el('spoter-live')
+  const screen = document.querySelector('[data-screen="fuerza"]')
+  const cfg = readSpoter()
+  if (!host) return
+  if (!cfg.on) {
+    host.hidden = true
+    host.replaceChildren()
+    if (screen) {
+      delete screen.dataset.duo
+      delete screen.dataset.live
+    }
+    clearSpoterTick()
+    return
+  }
+  ensureLiveSpoter()
+  syncSpoterDead()
+  syncSpoterSounds()
+  const now = Date.now()
+  const pair = spoterPairIds()
+  if (pair.length < 2) {
+    host.hidden = true
+    return
+  }
+  const [ownerId, broId] = pair
+  const target = playTargetId(now)
+  const running = spoterRunningIds()
+  const dead = clockOf(SPOTER_DEAD)
+  const deadLive = Number.isFinite(dead?.deadStartedAt) ? Math.round((now - dead.deadStartedAt) / 1000) : 0
+  const deadSec = (dead?.marks || []).reduce((sum, mark) => sum + (mark.kind === 'dead' ? mark.sec : 0), 0) + deadLive
+  const exercise = live.strength?.exercises?.[live.focusIndex]
+  const total = exercise?.prescribedSets || 0
+  host.hidden = false
+  host.replaceChildren()
+  const card = (id, slot) => {
+    const clock = clockOf(id)
+    const inSetNow = inSpoterSet(id)
+    const end = clock?.restEndsAt
+    const leftMs = restLeftMs(id, now)
+    const inTail = Number.isFinite(end) && now >= end && now < end + REST_TAIL_MS
+    const settled = restSettled(id, now)
+    const liveSet = inSetNow && Number.isFinite(clock.setStartedAt)
+      ? Math.max(0, Math.round((now - clock.setStartedAt) / 1000))
+      : 0
+    const serie = (clock?.marks || []).filter((mark) => mark.kind === 'set').reduce((sum, mark) => sum + mark.sec, 0) + liveSet
+    let role = 'Espera'
+    if (inSetNow) role = 'En serie'
+    else if (leftMs > 0 || inTail) role = 'Descanso'
+    else if (settled && dead?.deadStartedAt) role = 'Muerto'
+    else if (settled) role = 'Listo'
+    const cue = Number.isFinite(end) ? countdownCue(end - now, 'finish') : null
+    const restLabel = leftMs > 0 ? formatClock(Math.ceil(leftMs / 1000)) : (end ? '0:00' : '—')
+    const showPlay = target === id
+    const n = (clock?.marks || []).filter((mark) => mark.kind === 'set').length + 1
+    const focused = live.spoter.focusId === id && running.length === 2
+    const article = document.createElement('article')
+    article.className = `duo-person${inSetNow ? ' active' : ''}${focused ? ' focused' : ''}${running.length === 2 && inSetNow ? ' switchable' : ''}`
+    article.dataset.who = slot
+    article.dataset.spoterFocus = id
+    const restText = cue?.label || restLabel
+    article.innerHTML = `<div class="who"><span class="av"></span><div><b></b><span class="role"></span></div></div>
+      <div class="duo-times">
+        <p class="clock num"></p>
+        <p class="restline num${settled ? ' over' : ''}"></p>
+      </div>
+      <div class="duo-foot"></div>`
+    article.querySelector('.av').textContent = avatarLetter(profileName(id))
+    article.querySelector('b').textContent = profileName(id)
+    article.querySelector('.role').textContent = role
+    const clockEl = article.querySelector('.clock')
+    clockEl.append(document.createTextNode(formatClock(serie)))
+    const smallSet = document.createElement('small')
+    smallSet.textContent = 'su serie'
+    clockEl.append(smallSet)
+    const restEl = article.querySelector('.restline')
+    restEl.append(document.createTextNode(restText))
+    const smallRest = document.createElement('small')
+    smallRest.textContent = 'descanso'
+    restEl.append(smallRest)
+    const foot = article.querySelector('.duo-foot')
+    const play = document.createElement('button')
+    play.type = 'button'
+    play.className = `duo-play${showPlay ? '' : ' is-off'}`
+    play.dataset.spoterPlay = id
+    play.setAttribute('aria-hidden', showPlay ? 'false' : 'true')
+    play.setAttribute('aria-label', `Play serie ${n} de ${total}`)
+    play.append(svgIcon('i-play'))
+    play.querySelector('svg')?.classList.add('solid')
+    const setEl = document.createElement('span')
+    setEl.className = 'duo-set num'
+    setEl.textContent = `${n}/${total}`
+    foot.append(play, setEl)
+    return article
+  }
+  const deadBox = document.createElement('div')
+  deadBox.className = `duo-dead${dead?.deadStartedAt ? ' on' : ''}`
+  deadBox.innerHTML = '<span>Muerto</span><b class="num"></b>'
+  deadBox.querySelector('b').textContent = formatClock(deadSec)
+  host.append(card(ownerId, 'a'), deadBox, card(broId, 'b'))
+  if (screen) {
+    const focusId = (live.spoter.focusId && inSpoterSet(live.spoter.focusId))
+      ? live.spoter.focusId
+      : (running[0] || live.spoter.nextId || ownerId)
+    const slot = focusId === ownerId ? 'a' : 'b'
+    screen.dataset.duo = slot
+    if (inSpoterSet(focusId)) screen.dataset.live = slot
+    else delete screen.dataset.live
+  }
+}
+
+function onSpoterPlay(id) {
+  if (!spoterOn() || !id) return
+  ensureLiveSpoter()
+  const clock = ensureClock(id)
+  const now = Date.now()
+  if (playTargetId(now) !== id) return
+  if (Number.isFinite(clock.restEndsAt) && now < clock.restEndsAt && id === activeUserId && live.restingExerciseId) {
+    const startedAt = Number.isFinite(live.rest?.startedAt) ? live.rest.startedAt : now
+    live.strength = attachRest(live.strength, live.restingExerciseId, { startedAt, endedAt: now })
+    if (live.rest) live.rest.endedAt = now
+  }
+  clock.restEndsAt = null
+  clock.running = true
+  clock.setStartedAt = now
+  live.spoter.focusId = id
+  live.spoter.nextId = id
+  spoterCued.delete(id)
+  flushDead(now)
+  if (id === activeUserId) live.setStartedAt = now
+  writeLive()
+  renderStrength()
+}
+
+function onSpoterFocus(id) {
+  if (!spoterOn() || !inSpoterSet(id)) return
+  live.spoter.focusId = id
+  writeLive()
+  renderStrength()
+}
+
+function confirmSpoterSet(exercise, side) {
+  const id = live.spoter?.focusId
+  const clock = clockOf(id)
+  if (!id || !clock?.running) return false
+  const now = Date.now()
+  const startedAt = Number.isFinite(clock.setStartedAt) ? clock.setStartedAt : now
+  const sec = Math.max(1, Math.round((now - startedAt) / 1000))
+  clock.marks.push({ who: id, kind: 'set', sec })
+  clock.running = false
+  clock.setStartedAt = null
+  const restSec = Math.max(1, Math.trunc(exercise.restSec) || 90)
+  clock.restEndsAt = now + restSec * 1000
+  spoterCued.set(id, new Set())
+  const still = spoterRunningIds().filter((pid) => pid !== id)
+  live.spoter.focusId = still[0] || null
+  const [ownerId, broId] = spoterPairIds()
+  live.spoter.nextId = id === ownerId ? broId : ownerId
+  if (id === activeUserId) {
+    live.strength = confirmSet(live.strength, exercise.id, side, { now, startedAt })
+    live.restingExerciseId = exercise.id
+    live.rest = { startedAt: now, endsAt: clock.restEndsAt, endedAt: null }
+  }
+  writeLive()
+  return true
+}
+
+function closeSpoterOwnerRest(now = Date.now()) {
+  if (!spoterOn()) return
+  const clock = clockOf(activeUserId)
+  if (!clock || !Number.isFinite(clock.restEndsAt)) return
+  if (now < clock.restEndsAt) return
+  if (live.rest?.endedAt != null) return
+  if (!live.strength || !live.restingExerciseId) return
+  const startedAt = Number.isFinite(live.rest?.startedAt) ? live.rest.startedAt : clock.restEndsAt
+  const endedAt = restClosedAt({ endsAt: clock.restEndsAt, now, skipped: false })
+  live.rest = { startedAt, endsAt: clock.restEndsAt, endedAt }
+  live.strength = attachRest(live.strength, live.restingExerciseId, { startedAt, endedAt })
+  live.setStartedAt = restNextSetAt({ endsAt: clock.restEndsAt, now, skipped: false })
+  writeLive()
+}
+
+function maybeFinishSpoterOwner(now = Date.now()) {
+  if (!spoterOn() || !live.strength || live.view === 'resumen') return
+  const clock = clockOf(activeUserId)
+  if (!clock || !Number.isFinite(clock.restEndsAt)) return
+  if (now < clock.restEndsAt + REST_TAIL_MS) return
+  closeSpoterOwnerRest(now)
+  if (currentExerciseIndex(live.strength) < 0) {
+    openSessionView('resumen', { replace: true })
+  }
+}
+
+function confirmLocked() {
+  if (!spoterOn()) return false
+  const id = live.spoter?.focusId
+  return !(id && inSpoterSet(id))
+}
+
+function omitLocked() {
+  if (!spoterOn()) return false
+  const id = live.spoter?.focusId
+  if (!id) return bothResting()
+  const clock = clockOf(id)
+  const now = Date.now()
+  return Number.isFinite(clock?.restEndsAt) && now < clock.restEndsAt + REST_TAIL_MS
+}
+
+function ensureSpoterTick() {
+  if (!spoterOn()) {
+    clearSpoterTick()
+    return
+  }
+  if (spoterTimerId) return
+  spoterTimerId = window.setInterval(() => {
+    if (!spoterOn()) {
+      clearSpoterTick()
+      return
+    }
+    const now = Date.now()
+    closeSpoterOwnerRest(now)
+    maybeFinishSpoterOwner(now)
+    if (live.view === 'fuerza') paintSpoterBoard()
+  }, 250)
+}
+
+function listedGaps() {
+  const resolved = resolveRoutine(readRoutineConfig(), store.getPlan().levels)
+  const saved = readGapsSaved()
+  const base = effectiveGaps(resolved, saved)
+  const seen = new Set(base.map((gap) => gap.id))
+  const extras = []
+  for (const item of saved.items) {
+    if (!item || typeof item.id !== 'string' || seen.has(item.id)) continue
+    if (saved.dismissed.includes(item.id)) continue
+    if (!GAP_AFTER.includes(item.after)) continue
+    const mode = item.mode === 'timed' ? 'timed' : 'libre'
+    const row = {
+      id: item.id,
+      after: item.after,
+      label: typeof item.label === 'string' && item.label.trim() ? item.label.trim() : 'Entre etapas',
+      cta: typeof item.cta === 'string' && item.cta.trim() ? item.cta.trim() : 'Continuar',
+      mode,
+    }
+    if (mode === 'timed') {
+      const sec = Number(item.seconds)
+      row.seconds = Number.isFinite(sec) && sec > 0 ? Math.trunc(sec) : 300
+    }
+    extras.push(row)
+    seen.add(item.id)
+  }
+  return [...base, ...extras]
 }
 
 function readLive() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.live)
-    if (!raw) return { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
+    const raw = localStorage.getItem(activeKeys.live)
+    if (!raw) return emptyLive()
     const data = JSON.parse(raw)
-    if (!data || typeof data !== 'object') return { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
-    return {
+    if (!data || typeof data !== 'object') return emptyLive()
+    const next = {
       strength: data.strength ?? null,
       view: data.view ?? null,
       scheduledIds: Array.isArray(data.scheduledIds) ? data.scheduledIds : [],
       focusIndex: Number.isInteger(data.focusIndex) ? data.focusIndex : 0,
     }
+    if (data.rest && typeof data.rest === 'object') next.rest = data.rest
+    if (Number.isFinite(data.strengthStartedAt)) next.strengthStartedAt = data.strengthStartedAt
+    if (Array.isArray(data.gapsRun)) next.gapsRun = data.gapsRun
+    if (data.spoter != null) next.spoter = data.spoter
+    if (Number.isFinite(data.setStartedAt)) next.setStartedAt = data.setStartedAt
+    if (data.pendingGap && typeof data.pendingGap === 'object') next.pendingGap = data.pendingGap
+    if (typeof data.restingExerciseId === 'string') next.restingExerciseId = data.restingExerciseId
+    return next
   } catch {
-    return { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
+    return emptyLive()
   }
 }
 
 function writeLive() {
   try {
-    localStorage.setItem(STORAGE_KEYS.live, JSON.stringify(live))
+    localStorage.setItem(activeKeys.live, JSON.stringify(live))
   } catch { /* el estado sigue en memoria */ }
 }
 
@@ -497,44 +1108,153 @@ function clearLive() {
   writeLive()
 }
 
+function clearRestTimer() {
+  if (rest.timerId) {
+    window.clearInterval(rest.timerId)
+    window.clearTimeout(rest.timerId)
+    rest.timerId = 0
+  }
+}
+
 function clearRest() {
-  if (rest.timerId) window.clearInterval(rest.timerId)
-  rest = { timerId: 0, endsAt: 0, hint: '', active: false }
+  clearRestTimer()
+  rest = { timerId: 0, endsAt: 0, hint: '', active: false, closing: false }
+  resetCueBucket(restCued)
   const overlay = el('rest-overlay')
   if (overlay) overlay.hidden = true
+  const cueEl = el('rest-cue')
+  if (cueEl) cueEl.textContent = ''
+}
+
+function clearGapClock() {
+  if (gapTimerId) {
+    window.clearInterval(gapTimerId)
+    gapTimerId = 0
+  }
+  resetCueBucket(gapCued)
+  const cueEl = el('gap-cue')
+  if (cueEl) {
+    cueEl.hidden = true
+    cueEl.textContent = ''
+  }
 }
 
 function paintRest() {
-  const left = Math.max(0, Math.ceil((rest.endsAt - Date.now()) / 1000))
+  const remainingMs = rest.endsAt - Date.now()
+  const left = Math.max(0, Math.ceil(remainingMs / 1000))
   setText(el('rest-time'), formatClock(left))
   setText(el('rest-hint'), rest.hint || 'Siguiente serie')
-  return left
+  const cue = countdownCue(remainingMs, 'start')
+  const cueEl = el('rest-cue')
+  if (cueEl) cueEl.textContent = cue?.label || ''
+  fireCue(restCued, cue)
+  return remainingMs
 }
 
 function finishRest({ skipped = false } = {}) {
-  clearRest()
-  if (!skipped) {
-    try { playCue('start') } catch { /* sin audio */ }
-    vibrate([80, 40, 80])
+  if (!skipped && rest.closing) return
+  const now = Date.now()
+  const stamp = live.rest && typeof live.rest === 'object' ? live.rest : null
+  const startedAt = Number.isFinite(stamp?.startedAt) ? stamp.startedAt : rest.endsAt
+  const endsAt = Number.isFinite(stamp?.endsAt) ? stamp.endsAt : rest.endsAt
+  const endedAt = restClosedAt({ endsAt, now, skipped })
+  live.rest = { startedAt, endsAt, endedAt }
+  if (live.strength && live.restingExerciseId) {
+    live.strength = attachRest(live.strength, live.restingExerciseId, { startedAt, endedAt })
   }
-  afterRestAdvance()
+  live.setStartedAt = restNextSetAt({ endsAt, now, skipped })
+  writeLive()
+  clearRestTimer()
+  if (skipped) {
+    clearRest()
+    afterRestAdvance()
+    return
+  }
+  rest.closing = true
+  rest.active = true
+  rest.endsAt = endsAt
+  const overlay = el('rest-overlay')
+  if (overlay) overlay.hidden = false
+  paintRest()
+  const wait = Math.max(0, endsAt + REST_TAIL_MS - now)
+  rest.timerId = window.setTimeout(() => {
+    rest.timerId = 0
+    clearRest()
+    vibrate([80, 40, 80])
+    afterRestAdvance()
+  }, wait)
 }
 
 function startRest(seconds, hint) {
+  if (spoterOn()) return
   const sec = Math.max(1, Math.trunc(seconds) || 90)
   clearRest()
+  const now = Date.now()
+  const endsAt = now + sec * 1000
+  live.rest = { startedAt: now, endsAt, endedAt: null }
+  writeLive()
   rest = {
     timerId: 0,
-    endsAt: Date.now() + sec * 1000,
+    endsAt,
     hint: hint || 'Siguiente serie',
     active: true,
+    closing: false,
   }
   const overlay = el('rest-overlay')
   if (overlay) overlay.hidden = false
+  const skip = el('rest-skip')
+  if (skip) skip.disabled = false
   paintRest()
   rest.timerId = window.setInterval(() => {
     if (paintRest() <= 0) finishRest({ skipped: false })
   }, 250)
+}
+
+function resumeRestIfNeeded() {
+  if (spoterOn()) {
+    clearRest()
+    ensureLiveSpoter()
+    ensureSpoterTick()
+    return
+  }
+  if (rest.active) return
+  const stamp = live.rest
+  if (!stamp || stamp.endedAt != null) return
+  const now = Date.now()
+  if (now >= stamp.endsAt) {
+    finishRest({ skipped: false })
+    return
+  }
+  rest = {
+    timerId: 0,
+    endsAt: stamp.endsAt,
+    hint: 'Siguiente serie',
+    active: true,
+    closing: false,
+  }
+  const overlay = el('rest-overlay')
+  if (overlay) overlay.hidden = false
+  const skip = el('rest-skip')
+  if (skip) skip.disabled = false
+  paintRest()
+  rest.timerId = window.setInterval(() => {
+    if (paintRest() <= 0) finishRest({ skipped: false })
+  }, 250)
+}
+
+function clockForSet() {
+  const now = Date.now()
+  if (spoterOn()) {
+    const clock = clockOf(live.spoter?.focusId)
+    const startedAt = Number.isFinite(clock?.setStartedAt)
+      ? clock.setStartedAt
+      : (Number.isFinite(live.setStartedAt) ? live.setStartedAt : now)
+    return { now, startedAt }
+  }
+  const startedAt = Number.isFinite(live.setStartedAt)
+    ? live.setStartedAt
+    : (Number.isFinite(live.strengthStartedAt) ? live.strengthStartedAt : now)
+  return { now, startedAt }
 }
 
 function ensureStrengthFocus() {
@@ -561,6 +1281,13 @@ function afterRestAdvance() {
 function onStrengthSetConfirmed(exercise) {
   ensureStrengthFocus()
   const fresh = live.strength.exercises.find((item) => item.id === exercise.id) || exercise
+  live.restingExerciseId = fresh.id
+  writeLive()
+  if (spoterOn()) {
+    ensureSpoterTick()
+    renderStrength()
+    return
+  }
   const done = isExerciseComplete(fresh)
   const allDone = currentExerciseIndex(live.strength) < 0
   const restHint = allDone ? 'Siguiente: resumen' : (done ? 'Siguiente ejercicio' : 'Siguiente serie')
@@ -575,11 +1302,11 @@ function activeLevelOf(plan, settings) {
 function snapshotForRun() {
   const plan = store.getPlan()
   const settings = store.getSettings()
-  const level = activeLevelOf(plan, settings)
-  const base = structuredClone(plan)
-  base.levelId = level.id
-  base.legsWeek = settings.legsWeek
-  return snapshotPlan(base)
+  const config = sanitizeConfig(readActiveJson(activeKeys.routineConfig) || seedFor(activeUserId))
+  const resolved = config.source === 'manual' ? null : resolveRoutine(config, plan.levels)
+  const dosed = applyResolvedDose(plan, { settings, resolved, source: config.source })
+  if (config.source === 'manual') dosed.selectedRoutineId = settings.selectedRoutineId
+  return snapshotPlan(dosed)
 }
 
 function routineFromSession() {
@@ -597,6 +1324,20 @@ function routineFromSession() {
       walkSec: level.walkSec,
       blocks: 0,
       cooldownSec: null,
+    }
+  }
+  if (snap.source === 'manual') {
+    const saved = store.get(snap.selectedRoutineId) || store.get(store.getSettings().selectedRoutineId)
+    if (saved) {
+      return {
+        id: sessionState.routineId,
+        name: saved.name,
+        warmupSec: saved.warmupSec,
+        jogSec: saved.jogSec,
+        walkSec: saved.walkSec,
+        blocks: saved.blocks,
+        cooldownSec: saved.cooldownSec ?? null,
+      }
     }
   }
   return {
@@ -824,7 +1565,7 @@ function renderHome() {
     host.append(stepRow(n, exercise.group !== 'upper', exercise.name, reps, group))
     n += 1
   }
-  const sessions = listSessions(localStorage)
+  const sessions = listSessions(localStorage, activeKeys)
   const suggestion = suggestNext({
     level: level.id,
     recentSessions: sessions.map((row) => ({
@@ -1037,6 +1778,10 @@ function onEditorSubmit(event) {
     else route()
     return
   }
+  const config = readRoutineConfig()
+  config.source = 'manual'
+  writeRoutineConfig(config)
+  if (result.routine?.id) store.saveSettings({ selectedRoutineId: result.routine.id })
   if (location.hash !== '#rutinas') location.hash = '#rutinas'
   else route()
 }
@@ -1078,6 +1823,244 @@ function renderSettings() {
   }
   const diag = el('diag')
   if (diag) diag.textContent = buildReport(collectSnapshot())
+  renderProfiles()
+  renderSpoterSettings()
+  renderCuenta()
+}
+
+function renderSpoterSettings() {
+  const cfg = readSpoter()
+  const others = otherProfiles()
+  const onEl = el('spoter-on')
+  const fields = el('spoter-fields')
+  const sel = el('spoter-bro')
+  const saveEl = el('spoter-save')
+  const help = el('spoter-help')
+  if (onEl) {
+    onEl.checked = cfg.on
+    onEl.disabled = others.length === 0
+  }
+  if (saveEl) saveEl.checked = cfg.broCanSave
+  if (fields) fields.hidden = !cfg.on
+  if (sel) {
+    sel.replaceChildren()
+    for (const user of others) {
+      const opt = document.createElement('option')
+      opt.value = user.id
+      opt.textContent = user.name
+      if (user.id === cfg.broId) opt.selected = true
+      sel.append(opt)
+    }
+  }
+  if (help) {
+    help.textContent = others.length === 0
+      ? 'Creá otro perfil para elegir bro.'
+      : ''
+  }
+}
+
+function persistSpoterFromUi() {
+  const others = otherProfiles()
+  const on = el('spoter-on')?.checked === true && others.length > 0
+  const broId = el('spoter-bro')?.value || others[0]?.id || null
+  const broCanSave = el('spoter-save')?.checked === true
+  writeSpoter({ on, broId, broCanSave })
+  renderSpoterSettings()
+}
+
+function setRadio(name, value) {
+  const node = document.querySelector(`input[name="${name}"][value="${value}"]`)
+  if (node) node.checked = true
+}
+
+function readPrefsFromUi() {
+  const current = readRoutineConfig()
+  const daysRaw = Math.trunc(Number(el('pref-days')?.value))
+  return sanitizeConfig({
+    commute: document.querySelector('input[name="pref-commute"]:checked')?.value || current.commute,
+    commuteMode: document.querySelector('input[name="pref-cmode"]:checked')?.value || current.commuteMode,
+    cardio: document.querySelector('input[name="pref-cardio"]:checked')?.value || current.cardio,
+    strength: document.querySelector('input[name="pref-strength"]:checked')?.value || current.strength,
+    order: document.querySelector('input[name="pref-order"]:checked')?.value || current.order,
+    timeBudgetMin: Number(document.querySelector('input[name="pref-time"]:checked')?.value || current.timeBudgetMin),
+    intensity: document.querySelector('input[name="pref-intensity"]:checked')?.value || current.intensity,
+    daysPerWeek: Number.isFinite(daysRaw) ? daysRaw : current.daysPerWeek,
+    source: current.source,
+  })
+}
+
+function savePrefsFromUi() {
+  const current = readRoutineConfig()
+  const next = readPrefsFromUi()
+  next.source = current.source === 'manual' ? 'manual' : 'config'
+  writeRoutineConfig(next)
+  const settings = store.getSettings()
+  if (settings.levelPinned !== true && next.source !== 'manual') {
+    const proposed = resolveRoutine(next, store.getPlan().levels).meta?.levelId
+    if (proposed === 1 || proposed === 2 || proposed === 3) {
+      store.saveSettings({ activeLevelId: proposed })
+    }
+  }
+  renderRutina()
+}
+
+function resetToModelPlan() {
+  const config = readRoutineConfig()
+  config.source = 'config'
+  writeRoutineConfig(config)
+  const settings = store.getSettings()
+  if (settings.levelPinned !== true) {
+    const proposed = resolveRoutine(config, store.getPlan().levels).meta?.levelId
+    if (proposed === 1 || proposed === 2 || proposed === 3) {
+      store.saveSettings({ activeLevelId: proposed })
+    }
+  }
+  renderRutina()
+}
+
+function upsertGapOverlay(gap) {
+  const saved = readGapsSaved()
+  const items = saved.items.filter((item) => item.id !== gap.id)
+  const row = {
+    id: gap.id,
+    after: gap.after,
+    label: gap.label,
+    cta: gap.cta,
+    mode: gap.mode,
+  }
+  if (gap.mode === 'timed' && Number.isFinite(gap.seconds)) row.seconds = gap.seconds
+  items.push(row)
+  writeGapsSaved({
+    items,
+    dismissed: saved.dismissed.filter((id) => id !== gap.id),
+  })
+}
+
+function removeGap(id) {
+  const saved = readGapsSaved()
+  writeGapsSaved({
+    items: saved.items.filter((item) => item.id !== id),
+    dismissed: saved.dismissed.includes(id) ? saved.dismissed : [...saved.dismissed, id],
+  })
+  renderRutina()
+}
+
+function addGapFromForm() {
+  const after = el('gap-new-after')?.value
+  if (!GAP_AFTER.includes(after)) return
+  const label = (el('gap-new-label')?.value || '').trim() || 'Entre etapas'
+  const cta = (el('gap-new-cta')?.value || '').trim() || 'Continuar'
+  const mode = document.querySelector('input[name="gap-new-mode"]:checked')?.value === 'timed' ? 'timed' : 'libre'
+  const mins = Math.min(90, Math.max(1, Math.trunc(Number(el('gap-new-minutes')?.value) || 5)))
+  const existing = listedGaps().find((gap) => gap.after === after)
+  const candidate = (resolveRoutine(readRoutineConfig(), store.getPlan().levels).gaps || [])
+    .find((gap) => gap.after === after)
+  const id = existing?.id || candidate?.id || `g-custom-${after}`
+  upsertGapOverlay({
+    id,
+    after,
+    label,
+    cta,
+    mode,
+    ...(mode === 'timed' ? { seconds: mins * 60 } : {}),
+  })
+  if (el('gap-new-label')) el('gap-new-label').value = ''
+  if (el('gap-new-cta')) el('gap-new-cta').value = ''
+  renderRutina()
+}
+
+function gapFromCard(card) {
+  const id = card?.dataset.gapId
+  if (!id) return null
+  const after = card.dataset.gapAfter
+  if (!GAP_AFTER.includes(after)) return null
+  const label = (card.querySelector('[data-gap-label]')?.value || '').trim() || 'Entre etapas'
+  const cta = (card.querySelector('[data-gap-cta]')?.value || '').trim() || 'Continuar'
+  const mode = card.querySelector('input[data-gap-mode]:checked')?.value === 'timed' ? 'timed' : 'libre'
+  const mins = Math.min(90, Math.max(1, Math.trunc(Number(card.querySelector('[data-gap-minutes]')?.value) || 5)))
+  return {
+    id,
+    after,
+    label,
+    cta,
+    mode,
+    ...(mode === 'timed' ? { seconds: mins * 60 } : {}),
+  }
+}
+
+function renderGapCard(gap) {
+  const card = document.createElement('div')
+  card.className = 'gap-card glass'
+  card.dataset.gapId = gap.id
+  card.dataset.gapAfter = gap.after
+  const free = gap.mode !== 'timed'
+  const minutes = free ? 5 : Math.max(1, Math.round((gap.seconds || 300) / 60))
+  const modeName = `gap-mode-${gap.id}`
+  card.innerHTML = `<div class="gap-head"><b>Después de ${GAP_AFTER_LABEL[gap.after] || gap.after}</b>
+    <button class="btn ghost" type="button" data-gap-remove style="min-height:40px;padding:0 10px;font-size:13px">Quitar</button></div>
+    <div class="field" style="margin:0"><label>Cómo lo llamás</label>
+    <input class="input" data-gap-label maxlength="60" autocomplete="off"></div>
+    <div class="field" style="margin:0"><label>Texto del botón al terminar</label>
+    <input class="input" data-gap-cta maxlength="40" autocomplete="off"></div>
+    <span class="set-title">Reloj</span>
+    <div class="seg" role="radiogroup" style="margin-top:8px">
+      <label><input type="radio" name="${modeName}" data-gap-mode value="libre">Sin reloj</label>
+      <label><input type="radio" name="${modeName}" data-gap-mode value="timed">Con minutos</label>
+    </div>
+    <div class="field" data-gap-minutes-wrap style="margin:12px 0 0">
+      <label>Minutos orientativos</label>
+      <input class="input num" data-gap-minutes inputmode="numeric">
+    </div>`
+  card.querySelector('[data-gap-label]').value = gap.label
+  card.querySelector('[data-gap-cta]').value = gap.cta
+  card.querySelector(`[data-gap-mode][value="${free ? 'libre' : 'timed'}"]`).checked = true
+  card.querySelector('[data-gap-minutes]').value = String(minutes)
+  card.querySelector('[data-gap-minutes-wrap]').hidden = free
+  const persist = () => {
+    const next = gapFromCard(card)
+    if (!next) return
+    const wrap = card.querySelector('[data-gap-minutes-wrap]')
+    if (wrap) wrap.hidden = next.mode !== 'timed'
+    upsertGapOverlay(next)
+  }
+  card.querySelector('[data-gap-label]').addEventListener('change', persist)
+  card.querySelector('[data-gap-cta]').addEventListener('change', persist)
+  card.querySelector('[data-gap-minutes]').addEventListener('change', persist)
+  for (const input of card.querySelectorAll('[data-gap-mode]')) {
+    input.addEventListener('change', persist)
+  }
+  card.querySelector('[data-gap-remove]').addEventListener('click', () => removeGap(gap.id))
+  return card
+}
+
+function renderRutina() {
+  const settings = store.getSettings()
+  const config = readRoutineConfig()
+  setRadio('pref-commute', config.commute)
+  setRadio('pref-cmode', config.commuteMode)
+  setRadio('pref-cardio', config.cardio)
+  setRadio('pref-strength', config.strength)
+  setRadio('pref-order', config.order)
+  setRadio('pref-time', String(config.timeBudgetMin))
+  setRadio('pref-intensity', config.intensity)
+  if (el('pref-days')) el('pref-days').value = String(config.daysPerWeek)
+  const pill = el('prefs-source-pill')
+  if (pill) {
+    pill.textContent = config.source === 'manual' ? 'Override manual' : 'Desde el modelo'
+    pill.classList.toggle('manual', config.source === 'manual')
+  }
+  const reset = el('prefs-reset-manual')
+  if (reset) reset.hidden = config.source !== 'manual'
+  const commuteWrap = el('pref-commute-mode-wrap')
+  if (commuteWrap) commuteWrap.hidden = config.commute === 'none'
+  const orderWrap = el('pref-order-wrap')
+  if (orderWrap) orderWrap.hidden = config.cardio === 'none' || config.strength === 'none'
+  const status = el('outing-status')
+  if (status) {
+    status.textContent = config.source === 'manual'
+      ? 'Override manual activo. La composición la controla el editor; no se lista acá.'
+      : 'La salida la compone el sistema a partir de estos parámetros. Los valores resueltos no se muestran acá.'
+  }
   const days = new Set(settings.scheduleDays)
   for (const input of document.querySelectorAll('input[name="sched-day"]')) {
     input.checked = days.has(Number(input.value))
@@ -1108,6 +2091,31 @@ function renderSettings() {
     p.innerHTML = `<span class="num">${formatClock(level.warmupSec)}</span> caminata + ${level.blocks} × (<span class="num">${formatClock(level.jogSec)}</span> trote + <span class="num">${formatClock(level.walkSec)}</span> caminata). Trote máximo <span class="num">${formatClock(level.maxJogSec)}</span>. Piernas semana ${settings.legsWeek}. No hay botón para 400 m, tempo ni 45–75 min.`
     planBox.append(eyebrow, title, p)
   }
+  const host = el('gaps-list')
+  if (host) {
+    host.replaceChildren()
+    for (const gap of listedGaps()) host.append(renderGapCard(gap))
+  }
+  const addMinutes = el('gap-new-minutes-wrap')
+  if (addMinutes) {
+    addMinutes.hidden = document.querySelector('input[name="gap-new-mode"]:checked')?.value !== 'timed'
+  }
+}
+
+function openJornadaDialog() {
+  const settings = store.getSettings()
+  const snap = snapshotForRun()
+  const levelId = snap.levelId || settings.activeLevelId
+  const level = (snap.levels || []).find((row) => row.id === levelId) || activeLevelOf(snap, settings)
+  const outing = nextOuting()
+  setText(el('dlg-j-t'), outing ? formatOuting(outing.atIso) : `Nivel ${level.id}`)
+  setText(el('dlg-j-copy'), outing
+    ? `${TIME_ZONE}. Confirmá para arrancar la salida del perfil activo.`
+    : 'Confirmá para arrancar la salida del perfil activo.')
+  setText(el('dlg-j-level'), String(level.id))
+  setText(el('dlg-j-jog'), formatClock(plannedJogSec(level)))
+  setText(el('dlg-j-blocks'), String(level.blocks))
+  openDialog('dlg-jornada')
 }
 
 function setGrantRow(id, ok, detail) {
@@ -1629,6 +2637,14 @@ function beginRun(mode) {
   sessionState = session.start(`level-${levelId}`, Date.now(), { mode, planSnapshot: snap })
   live.strength = createStrengthState({ planSnapshot: snap, legsWeek: settings.legsWeek })
   live.view = 'curso'
+  live.gapsRun = []
+  live.strengthStartedAt = null
+  live.rest = null
+  live.setStartedAt = null
+  live.pendingGap = null
+  live.restingExerciseId = null
+  live.spoter = null
+  if (spoterOn()) ensureLiveSpoter()
   writeLive()
   writeSession(sessionState)
   resetRunChrome()
@@ -1662,6 +2678,10 @@ function skipCurrent() {
   tickUI()
 }
 
+function cardioGapForRun() {
+  return gapAfterCardio(listedGaps())
+}
+
 function arriveSession() {
   if (!sessionState) return
   const routine = currentRoutine()
@@ -1669,7 +2689,112 @@ function arriveSession() {
   sessionState = session.arrive(sessionState, timeline, Date.now())
   writeSession(sessionState)
   clearTestTimers(true)
+  const arrivedAt = sessionState.arrivedAt
+  const next = startGapRun(cardioGapForRun(), arrivedAt)
+  if (next.pendingGap) {
+    live.pendingGap = next.pendingGap
+    live.strengthStartedAt = null
+    writeLive()
+    stopLoops()
+    setLocked(false)
+    clearBanners()
+    clearAudioWatch()
+    Promise.resolve(releaseWakeLock()).catch(() => {})
+    openSessionView('traslado', { replace: true })
+    return
+  }
+  live.strengthStartedAt = next.strengthStartedAt
+  live.setStartedAt = next.strengthStartedAt
+  writeLive()
   goToStrength()
+}
+
+function completeTraslado() {
+  const gap = live.pendingGap
+  if (!gap) return
+  const now = Date.now()
+  const timed = gap.mode === 'timed' && Number.isFinite(gap.seconds) && Number.isFinite(gap.startedAt)
+  const scheduledEnd = timed ? gap.startedAt + gap.seconds * 1000 : now
+  const endedAt = timed && scheduledEnd - now <= 0 ? scheduledEnd : now
+  const done = finishGapRun(gap, endedAt)
+  if (done.gapRun) {
+    live.gapsRun = [...(live.gapsRun || []), done.gapRun]
+  }
+  live.strengthStartedAt = done.strengthStartedAt
+  live.setStartedAt = done.strengthStartedAt
+  live.pendingGap = null
+  writeLive()
+  clearGapClock()
+  goToStrength()
+}
+
+function paintGapTime() {
+  const gap = live.pendingGap
+  const timed = gap && gap.mode === 'timed' && Number.isFinite(gap.seconds)
+  const timer = el('gap-time')
+  const cueEl = el('gap-cue')
+  if (!timer) return 0
+  if (!timed) {
+    timer.hidden = true
+    if (cueEl) {
+      cueEl.hidden = true
+      cueEl.textContent = ''
+    }
+    return 0
+  }
+  timer.hidden = false
+  const endsAt = gap.startedAt + gap.seconds * 1000
+  const remainingMs = endsAt - Date.now()
+  const left = Math.max(0, Math.ceil(remainingMs / 1000))
+  setText(timer, formatClock(left))
+  const cue = countdownCue(remainingMs, 'start')
+  if (cueEl) {
+    cueEl.hidden = !cue?.label
+    cueEl.textContent = cue?.label || ''
+  }
+  fireCue(gapCued, cue)
+  return remainingMs
+}
+
+function startGapClock() {
+  clearGapClock()
+  resetCueBucket(gapCued)
+  const gap = live.pendingGap
+  if (!gap || gap.mode !== 'timed' || !Number.isFinite(gap.seconds)) return
+  if (paintGapTime() <= -REST_TAIL_MS) {
+    completeTraslado()
+    return
+  }
+  gapTimerId = window.setInterval(() => {
+    if (paintGapTime() <= -REST_TAIL_MS) completeTraslado()
+  }, 250)
+}
+
+function renderTraslado() {
+  const gap = live.pendingGap
+  if (!gap) {
+    if (Number.isFinite(live.strengthStartedAt)) {
+      goToStrength()
+      return
+    }
+    live.strengthStartedAt = sessionState?.arrivedAt ?? Date.now()
+    live.setStartedAt = live.strengthStartedAt
+    writeLive()
+    goToStrength()
+    return
+  }
+  const timed = gap.mode === 'timed' && Number.isFinite(gap.seconds)
+  setText(el('gap-title'), gap.label || 'Traslado')
+  setText(el('gap-cta'), gap.cta || 'Continuar')
+  setText(el('gap-eyebrow'), timed ? `Después del cardio · ${gap.seconds}s` : 'Después del cardio · sin reloj')
+  setText(
+    el('gap-copy'),
+    timed
+      ? 'Podés terminar antes con el botón. Al cero pasa solo.'
+      : 'Seguí a tu ritmo. Tocá el botón cuando estés listo para la siguiente etapa.',
+  )
+  paintGapTime()
+  startGapClock()
 }
 
 function goToStrength() {
@@ -1678,8 +2803,13 @@ function goToStrength() {
   clearBanners()
   clearAudioWatch()
   clearRest()
+  clearGapClock()
   Promise.resolve(releaseWakeLock()).catch(() => {})
   ensureStrengthFocus()
+  if (spoterOn()) {
+    ensureLiveSpoter()
+    ensureSpoterTick()
+  }
   openSessionView('fuerza', { replace: true })
 }
 
@@ -1721,6 +2851,8 @@ function abortSession() {
   clearAudioWatch()
   clearTestTimers(true)
   clearRest()
+  clearGapClock()
+  clearSpoterTick()
   Promise.resolve(releaseWakeLock()).catch(() => {})
   clearStoredSession()
   clearLive()
@@ -1739,6 +2871,8 @@ function abortSession() {
 function leaveSessionToTabs() {
   if (!sessionState) return
   clearRest()
+  clearGapClock()
+  clearSpoterTick()
   if (live.view === 'curso' && sessionState.pausedAt == null) {
     pauseSession()
   }
@@ -1834,6 +2968,7 @@ function restoreOrRoute() {
   const restored = raw ? session.restore(raw) : null
   if (!restored || !restored.planSnapshot) {
     if (raw) clearStoredSession()
+    maybeOpenProfileGate()
     route()
     applyReminderSync()
     return
@@ -1846,7 +2981,7 @@ function restoreOrRoute() {
     })
   }
   resetRunChrome()
-  if (live.view === 'fuerza' || live.view === 'resumen') {
+  if (live.view === 'fuerza' || live.view === 'resumen' || live.view === 'traslado') {
     openSessionView(live.view, { replace: true })
     return
   }
@@ -2077,10 +3212,18 @@ function renderStrength() {
     : `Tren inferior · semana ${live.strength.legsWeek}`
   host.append(label)
   host.append(strengthCard(exercise, { focus: true }))
-  if (rest.active) {
+  if (spoterOn()) {
+    paintSpoterBoard()
+    ensureSpoterTick()
     const overlay = el('rest-overlay')
-    if (overlay) overlay.hidden = false
-    paintRest()
+    if (overlay) overlay.hidden = true
+  } else {
+    paintSpoterBoard()
+    if (rest.active) {
+      const overlay = el('rest-overlay')
+      if (overlay) overlay.hidden = false
+      paintRest()
+    }
   }
 }
 
@@ -2159,9 +3302,23 @@ function strengthCard(exercise, options = {}) {
       const confirm = document.createElement('button')
       confirm.type = 'button'
       confirm.className = 'btn primary block'
-      confirm.textContent = 'Confirmar serie'
+      confirm.textContent = spoterOn() && live.spoter?.focusId
+        ? `Confirmar · ${profileName(live.spoter.focusId)}`
+        : 'Confirmar serie'
+      confirm.disabled = confirmLocked()
       confirm.addEventListener('click', () => {
-        live.strength = confirmSet(live.strength, exercise.id)
+        if (spoterOn()) {
+          const who = live.spoter?.focusId
+          if (!confirmSpoterSet(exercise, undefined)) return
+          if (who === activeUserId) {
+            const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
+            onStrengthSetConfirmed(fresh)
+          } else {
+            renderStrength()
+          }
+          return
+        }
+        live.strength = confirmSet(live.strength, exercise.id, undefined, clockForSet())
         writeLive()
         const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
         onStrengthSetConfirmed(fresh)
@@ -2177,6 +3334,7 @@ function strengthCard(exercise, options = {}) {
   omit.className = 'btn ghost block'
   omit.style.marginTop = '8px'
   omit.textContent = exercise.omitted ? 'Deshacer omitir' : 'Omitir'
+  omit.disabled = omitLocked()
   omit.addEventListener('click', () => {
     live.strength = omitExercise(live.strength, exercise.id)
     ensureStrengthFocus()
@@ -2203,9 +3361,23 @@ function sideStepper(exercise, side, title) {
     const confirm = document.createElement('button')
     confirm.type = 'button'
     confirm.className = 'btn primary block'
-    confirm.textContent = `Confirmar ${title.toLowerCase()}`
+    confirm.textContent = spoterOn() && live.spoter?.focusId
+      ? `Confirmar · ${profileName(live.spoter.focusId)}`
+      : `Confirmar ${title.toLowerCase()}`
+    confirm.disabled = confirmLocked()
     confirm.addEventListener('click', () => {
-      live.strength = confirmSet(live.strength, exercise.id, side)
+      if (spoterOn()) {
+        const who = live.spoter?.focusId
+        if (!confirmSpoterSet(exercise, side)) return
+        if (who === activeUserId) {
+          const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
+          onStrengthSetConfirmed(fresh)
+        } else {
+          renderStrength()
+        }
+        return
+      }
+      live.strength = confirmSet(live.strength, exercise.id, side, clockForSet())
       writeLive()
       const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
       onStrengthSetConfirmed(fresh)
@@ -2292,7 +3464,7 @@ function renderSummary() {
   const strength = countedStrength(live.strength)
   const feel = document.querySelector('input[name="feel"]:checked')?.value || 'comfortable'
   const hurt = document.querySelector('input[name="hurt"]:checked')?.value === 'yes'
-  const sessions = listSessions(localStorage)
+  const sessions = listSessions(localStorage, activeKeys)
   const levelId = cardio.planSnapshot?.levelId || store.getSettings().activeLevelId
   const suggestion = suggestNext({
     level: levelId,
@@ -2321,6 +3493,19 @@ function renderSummary() {
     <div class="rows"><div class="row"><span>Trote real</span><b class="num">${jog}</b></div>
     <div class="row"><span>Nivel usado</span><b>${levelId}</b></div></div>`
   host.append(cardioCard)
+  const gaps = live.gapsRun || []
+  if (gaps.length > 0) {
+    const gapCard = document.createElement('div')
+    gapCard.className = 'summary-card card'
+    const gapRows = gaps.map((gap) => {
+      const ms = (Number.isFinite(gap.endedAt) && Number.isFinite(gap.startedAt))
+        ? gap.endedAt - gap.startedAt
+        : 0
+      return `<div class="row"><span>${gap.label || 'Traslado'}</span><b class="num">${formatClock(Math.floor(ms / 1000))}</b></div>`
+    }).join('')
+    gapCard.innerHTML = `<div class="sess-head"><span class="sess-name">Tramos</span></div><div class="rows">${gapRows}</div>`
+    host.append(gapCard)
+  }
   const forceCard = document.createElement('div')
   forceCard.className = 'summary-card card'
   const rows = strength.length
@@ -2328,13 +3513,41 @@ function renderSummary() {
       if (item.omitted && item.sets.length === 0) return `<div class="row"><span>${item.exerciseId}</span><b>Omitido</b></div>`
       const parts = item.sets.map((set) => {
         const side = set.side ? `${set.side} ` : ''
-        return `${side}${set.reps}`
+        const setMs = Number.isFinite(set.startedAt) && Number.isFinite(set.endedAt)
+          ? set.endedAt - set.startedAt
+          : null
+        const restMs = set.rest && Number.isFinite(set.rest.startedAt) && Number.isFinite(set.rest.endedAt)
+          ? set.rest.endedAt - set.rest.startedAt
+          : null
+        const setClock = setMs != null ? ` · ${formatClock(Math.floor(setMs / 1000))}` : ''
+        const restClock = restMs != null ? ` descanso ${formatClock(Math.floor(restMs / 1000))}` : ''
+        return `${side}${set.reps}${setClock}${restClock}`
       }).join(', ')
       return `<div class="row"><span>${item.exerciseId} · ${variantLabel(item.variant)}</span><b>${parts || '—'}</b></div>`
     }).join('')
     : '<div class="row"><span>Sin series</span><b>—</b></div>'
   forceCard.innerHTML = `<div class="sess-head"><span class="sess-name">Series × reps</span></div><div class="rows">${rows}</div>`
   host.append(forceCard)
+  const cfg = readSpoter()
+  const sumBox = el('sum-spoter')
+  const sumBody = el('sum-spoter-body')
+  const broSave = el('spoter-bro-save')
+  if (sumBox) {
+    const marks = collectSpoterMarks()
+    const show = cfg.on && marks.length > 0
+    sumBox.hidden = !show
+    if (show && sumBody) {
+      const [ownerId, broId] = spoterPairIds()
+      const sumKind = (who, kind) => marks.filter((mark) => mark.who === who && mark.kind === kind).reduce((a, m) => a + m.sec, 0)
+      sumBody.innerHTML = `<div class="sess-head"><span class="sess-name">Spoter</span></div>
+        <div class="rows">
+          <div class="row"><span>${profileName(ownerId)} serie</span><b class="num">${formatClock(sumKind(ownerId, 'set'))}</b></div>
+          <div class="row"><span>${profileName(broId)} serie</span><b class="num">${formatClock(sumKind(broId, 'set'))}</b></div>
+          <div class="row"><span>Tiempo muerto</span><b class="num">${formatClock(sumKind('dead', 'dead'))}</b></div>
+        </div>`
+    }
+  }
+  if (broSave) broSave.hidden = !cfg.broCanSave
 }
 
 function saveCurrentSession() {
@@ -2342,6 +3555,8 @@ function saveCurrentSession() {
   const feel = document.querySelector('input[name="feel"]:checked')?.value || 'comfortable'
   const hurt = document.querySelector('input[name="hurt"]:checked')?.value === 'yes'
   persistHistory(localStorage, {
+    startedAt: sessionState.startedAt,
+    endedAt: Date.now(),
     planSnapshot: sessionState.planSnapshot,
     levelId: sessionState.planSnapshot?.levelId,
     legsWeek: sessionState.planSnapshot?.legsWeek,
@@ -2352,77 +3567,392 @@ function saveCurrentSession() {
       jogEstimated: sessionState.jogEstimated,
     },
     strength: countedStrength(live.strength),
+    strengthStartedAt: live.strengthStartedAt,
+    gapsRun: live.gapsRun || [],
+    spoterMarks: collectSpoterMarks(),
     feel,
     discomfort: hurt,
     discomfortNote: el('hurt-note')?.value || undefined,
     status: sessionState.arrivedAt ? 'adapted' : sessionState.mode === 'walk-only' ? 'walk-only' : 'complete',
-  })
+  }, activeKeys)
   abortSession()
 }
 
-function renderHistory() {
-  const sessions = listSessions(localStorage)
-  const stats = summaries(localStorage)
-  const calendar = store.getCalendar()
-  const label = el('history-week-label')
-  if (label) setText(label, `America/${TIME_ZONE.split('/')[1] || 'Montevideo'}`)
-  const weekHost = el('history-week')
-  if (weekHost) {
-    const now = new Date()
-    const parts = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(now)
-    const map = Object.fromEntries(parts.map((p) => [p.type, p.value]))
-    // render simple list of sessions + planned
-    weekHost.replaceChildren()
-    const wrap = document.createElement('div')
-    wrap.className = 'card'
-    wrap.style.padding = '14px 12px 16px'
-    const done = sessions.length
-    const planned = calendar.length
-    const p = document.createElement('p')
-    p.className = 'muted'
-    p.style.margin = '0'
-    p.textContent = `${done} hechas · ${planned} planificadas`
-    wrap.append(p)
-    weekHost.append(wrap)
+function outingMs(row) {
+  if (Number.isFinite(row?.startedAt)) return row.startedAt
+  if (Number.isFinite(row?.savedAt)) return row.savedAt
+  return null
+}
+
+function addYmdKey(key, delta) {
+  const [y, m, d] = String(key).split('-').map(Number)
+  const utc = new Date(Date.UTC(y, m - 1, d + delta))
+  return `${utc.getUTCFullYear()}-${String(utc.getUTCMonth() + 1).padStart(2, '0')}-${String(utc.getUTCDate()).padStart(2, '0')}`
+}
+
+function ymdParts(key) {
+  const [y, m, d] = String(key).split('-').map(Number)
+  return { y, m, d }
+}
+
+function mondayIndexYmd(key) {
+  const { y, m, d } = ymdParts(key)
+  return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7
+}
+
+function sessionsInHistoryRange(sessions, grain, anchor) {
+  const { start, end } = rangeBounds(grain, anchor)
+  return sessions.filter((row) => {
+    const ts = outingMs(row)
+    return ts != null && ts >= start && ts < end
+  })
+}
+
+function formatRangeLabel(grain, start, end) {
+  const from = localYmd(new Date(start).toISOString())
+  const to = localYmd(new Date(end - 1).toISOString())
+  const a = ymdParts(from)
+  const b = ymdParts(to)
+  if (grain === 'day') {
+    if (from === localYmd(new Date().toISOString())) return 'Hoy'
+    return `${DOW_SHORT[mondayIndexYmd(from)]} ${a.d} ${MONTHS_SHORT[a.m - 1]}`
   }
-  const statsHost = el('history-stats')
-  if (statsHost) {
-    statsHost.replaceChildren()
-    const add = (icon, value, caption) => {
-      const div = document.createElement('div')
-      div.className = 'stat'
-      div.innerHTML = `<svg aria-hidden="true"><use href="#${icon}"/></svg><b class="num">${value}</b><span>${caption}</span>`
-      statsHost.append(div)
+  if (grain === 'week') {
+    if (a.m === b.m) return `${a.d}–${b.d} ${MONTHS_SHORT[b.m - 1]}`
+    return `${a.d} ${MONTHS_SHORT[a.m - 1]} – ${b.d} ${MONTHS_SHORT[b.m - 1]}`
+  }
+  if (grain === 'month') return `${MONTHS_SHORT[a.m - 1]} ${a.y}`
+  return String(a.y)
+}
+
+function outingTitle(row) {
+  if (row.status === 'walk-only') return 'Solo caminata'
+  const level = row.levelId ?? row.level
+  return level != null ? `Nivel ${level}` : 'Jornada'
+}
+
+function outingDurationSec(row) {
+  if (Number.isFinite(row.startedAt) && Number.isFinite(row.endedAt)) {
+    return Math.max(0, Math.floor((row.endedAt - row.startedAt) / 1000))
+  }
+  return Math.floor((row.cardio?.actualJogMs || 0) / 1000)
+}
+
+function clockInZone(ms) {
+  try {
+    return new Intl.DateTimeFormat('es-UY', {
+      timeZone: TIME_ZONE,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).format(new Date(ms))
+  } catch {
+    return ''
+  }
+}
+
+function shiftHistoryAnchor(dir) {
+  const grain = store.getSettings().historyGrain
+  const { start, end } = rangeBounds(grain, histAnchorMs)
+  histAnchorMs = dir < 0 ? start - 1 : end
+  renderHistory()
+}
+
+function cycleHistoryGrain() {
+  const cur = store.getSettings().historyGrain
+  const index = HIST_GRAINS.indexOf(cur)
+  const next = HIST_GRAINS[(index < 0 ? 0 : index + 1) % HIST_GRAINS.length]
+  store.saveSettings({ historyGrain: next })
+  renderHistory()
+}
+
+function paintHistCal(grain, range, counts, focusKey) {
+  const host = el('hist-cal')
+  if (!host) return
+  const todayKey = localYmd(new Date().toISOString())
+  if (grain === 'day') {
+    host.hidden = true
+    host.replaceChildren()
+    return
+  }
+  host.hidden = false
+  if (grain === 'year') {
+    const startKey = localYmd(new Date(range.start).toISOString())
+    const year = ymdParts(startKey).y
+    const byMonth = Array.from({ length: 12 }, () => 0)
+    for (const [key, n] of Object.entries(counts)) {
+      if (key.startsWith(`${year}-`)) byMonth[Number(key.slice(5, 7)) - 1] += n
     }
-    add('i-check', `${stats.sessionsDone}/${calendar.length || stats.sessionsDone}`, 'Salidas')
-    add('i-bolt', formatClock(Math.floor((stats.totalJogMs || 0) / 1000)), 'Trote')
-    add('i-bars', store.getSettings().activeLevelId, 'Nivel')
+    const wrap = document.createElement('div')
+    wrap.className = 'cal-year'
+    MONTHS_SHORT.forEach((name, i) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'cal-month-card'
+      btn.setAttribute('aria-pressed', ymdParts(focusKey).m === i + 1 ? 'true' : 'false')
+      btn.innerHTML = `<b>${name}</b><small>${byMonth[i] ? `${byMonth[i]} salida${byMonth[i] === 1 ? '' : 's'}` : '—'}</small>`
+      btn.addEventListener('click', () => {
+        histAnchorMs = Date.parse(zonedIso(year, i + 1, 15, 12, 0))
+        renderHistory()
+      })
+      wrap.append(btn)
+    })
+    host.replaceChildren(wrap)
+    return
   }
+  const startKey = localYmd(new Date(range.start).toISOString())
+  const cellCount = grain === 'week' ? 7 : 42
+  const gridStart = grain === 'week' ? startKey : (() => {
+    const first = `${ymdParts(startKey).y}-${String(ymdParts(startKey).m).padStart(2, '0')}-01`
+    return addYmdKey(first, -mondayIndexYmd(first))
+  })()
+  const month = ymdParts(startKey).m
+  const weekdays = document.createElement('div')
+  weekdays.className = 'cal-weekdays'
+  weekdays.innerHTML = DOW_SHORT.map((d) => `<span>${d}</span>`).join('')
+  const grid = document.createElement('div')
+  grid.className = 'cal-grid'
+  for (let i = 0; i < cellCount; i += 1) {
+    const key = addYmdKey(gridStart, i)
+    const { y, m, d } = ymdParts(key)
+    const n = counts[key] || 0
+    const inMonth = grain === 'week' || m === month
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = `cal-cell${inMonth ? '' : ' muted'}${n ? ' has' : ''}${key === todayKey ? ' today' : ''}`
+    btn.setAttribute('aria-pressed', key === focusKey ? 'true' : 'false')
+    btn.innerHTML = `<span class="n num">${d}</span><span class="dots">${n && inMonth ? '<i></i>'.repeat(Math.min(3, n)) : ''}</span>`
+    btn.addEventListener('click', () => {
+      histAnchorMs = Date.parse(zonedIso(y, m, d, 12, 0))
+      renderHistory()
+    })
+    grid.append(btn)
+  }
+  host.replaceChildren(weekdays, grid)
+}
+
+function renderHistory() {
+  const grain = store.getSettings().historyGrain
+  const sessions = listSessions(localStorage, activeKeys)
+  const range = rangeBounds(grain, histAnchorMs)
+  const inRange = sessionsInHistoryRange(sessions, grain, histAnchorMs)
+    .slice()
+    .sort((a, b) => (outingMs(b) ?? 0) - (outingMs(a) ?? 0))
+  const counts = {}
+  for (const row of inRange) {
+    const ts = outingMs(row)
+    const key = localYmd(new Date(ts).toISOString())
+    counts[key] = (counts[key] || 0) + 1
+  }
+  const focusKey = localYmd(new Date(histAnchorMs).toISOString())
+  const grainBtn = el('hist-grain')
+  if (grainBtn) {
+    grainBtn.textContent = HIST_GRAIN_LABEL[grain] || grain
+    grainBtn.dataset.grain = grain
+  }
+  const user = listUsers(localStorage).find((row) => row.id === activeUserId)
+  setText(el('hist-chip-name'), user?.name || '')
+  const av = el('hist-chip-av')
+  if (av) av.textContent = avatarLetter(user?.name)
+  setText(el('hist-range-label'), formatRangeLabel(grain, range.start, range.end))
+  setText(el('hist-range-sub'), `${inRange.length} salida${inRange.length === 1 ? '' : 's'}`)
+  paintHistCal(grain, range, counts, focusKey)
+  const label = el('hist-act-label')
+  if (label) setText(label, inRange.length ? `${inRange.length} actividad${inRange.length === 1 ? '' : 'es'}` : 'Actividades')
   const list = el('history-list')
   if (!list) return
   list.replaceChildren()
-  for (const row of sessions.slice().reverse()) {
-    const article = document.createElement('article')
-    article.className = 'sess card'
-    const badge = row.status === 'adapted' ? 'Adaptada' : row.status === 'walk-only' ? 'Caminata' : 'Hecha'
-    const when = row.savedAt ? formatOuting(new Date(row.savedAt).toISOString()) : ''
-    const force = (row.strength || []).map((item) => {
-      if (item.omitted && (!item.sets || item.sets.length === 0)) return `<div class="row"><span>${item.exerciseId}</span><b>Omitido</b></div>`
-      const parts = (item.sets || []).map((set) => `${set.side ? `${set.side} ` : ''}${set.reps}`).join(', ')
-      return `<div class="row"><span>${item.exerciseId} · ${variantLabel(item.variant)}</span><b>${parts}</b></div>`
-    }).join('')
-    article.innerHTML = `<div class="sess-head"><span class="sess-name">${when || 'Sesión'}</span><span class="badge">${badge}</span></div>
-      <p class="muted" style="margin:6px 0 0;font-size:14px">${row.feel || ''} · ${row.discomfort ? 'molestias' : 'sin molestias'}</p>
-      <div class="rows"><div class="row"><span>Trote</span><b class="num">${formatClock(Math.floor((row.cardio?.actualJogMs || 0) / 1000))}</b></div>${force}</div>`
-    list.append(article)
+  if (inRange.length === 0) {
+    const empty = document.createElement('div')
+    empty.className = 'hist-empty'
+    empty.textContent = 'Nada en este recorte. Probá otro periodo.'
+    list.append(empty)
+    return
   }
-  for (const day of calendar) {
-    if (Date.parse(day.atIso) < Date.now()) continue
-    const article = document.createElement('article')
-    article.className = 'sess card'
-    article.innerHTML = `<div class="sess-head"><span class="sess-name">${formatOuting(day.atIso)}</span><span class="badge ok">Planificada</span></div>`
-    list.append(article)
+  for (const row of inRange) {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'act-item'
+    const ts = outingMs(row)
+    const when = ts != null ? formatOuting(new Date(ts).toISOString()) : 'Sesión'
+    const dur = formatClock(outingDurationSec(row))
+    btn.innerHTML = `<div><b>${outingTitle(row)}</b><small class="num">${when}</small></div><span class="dur num">${dur}</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>`
+    btn.addEventListener('click', () => setHash(`#jornada/${row.id}`))
+    list.append(btn)
   }
+}
+
+function coverOf(row) {
+  const style = COVER_CYCLE.includes(row?.cover?.style) ? row.cover.style : 'foto'
+  if (style === 'custom' && typeof row.cover?.dataUrl === 'string') {
+    return { style: 'custom', dataUrl: row.cover.dataUrl }
+  }
+  return { style: style === 'custom' ? 'foto' : style }
+}
+
+function applyOutingBanner(row) {
+  const banner = el('outing-banner')
+  if (!banner) return
+  const cover = coverOf(row)
+  banner.dataset.style = cover.style
+  if (cover.style === 'custom' && cover.dataUrl) {
+    banner.style.backgroundImage = `linear-gradient(180deg, rgba(7,9,8,.25), rgba(7,9,8,.85)), url("${cover.dataUrl}")`
+  } else {
+    banner.style.backgroundImage = ''
+  }
+}
+
+function persistOutingCover(sessionId, cover) {
+  const before = getSession(localStorage, sessionId, activeKeys)
+  const result = editSession(localStorage, sessionId, { cover }, activeKeys)
+  const error = el('outing-cover-error')
+  if (!result) {
+    if (error) error.textContent = 'No se pudo guardar la portada. Se mantiene la anterior.'
+    return false
+  }
+  const sameStyle = result.cover?.style === cover.style
+  const sameCustom = cover.style !== 'custom' || result.cover?.dataUrl === cover.dataUrl
+  if (!sameStyle || !sameCustom) {
+    if (error) error.textContent = 'No se pudo guardar la portada. Se mantiene la anterior.'
+    applyOutingBanner(before || result)
+    return false
+  }
+  if (error) error.textContent = ''
+  if (cover.style === 'custom' && cover.dataUrl) lastCustomCover.set(sessionId, cover.dataUrl)
+  applyOutingBanner(result)
+  return true
+}
+
+function cycleOutingCover() {
+  if (!openOutingId) return
+  const row = getSession(localStorage, openOutingId, activeKeys)
+  const current = coverOf(row).style
+  const index = COVER_CYCLE.indexOf(current)
+  const next = COVER_CYCLE[(index < 0 ? 0 : index + 1) % COVER_CYCLE.length]
+  if (next === 'custom') {
+    const dataUrl = row?.cover?.dataUrl || lastCustomCover.get(openOutingId)
+    if (dataUrl) {
+      persistOutingCover(openOutingId, { style: 'custom', dataUrl })
+      return
+    }
+    el('outing-cover-file')?.click()
+    return
+  }
+  persistOutingCover(openOutingId, { style: next })
+}
+
+function resizeCoverFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      let width = img.naturalWidth || img.width
+      let height = img.naturalHeight || img.height
+      if (width > COVER_MAX_PX || height > COVER_MAX_PX) {
+        if (width >= height) {
+          height = Math.max(1, Math.round(height * COVER_MAX_PX / width))
+          width = COVER_MAX_PX
+        } else {
+          width = Math.max(1, Math.round(width * COVER_MAX_PX / height))
+          height = COVER_MAX_PX
+        }
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        URL.revokeObjectURL(url)
+        reject(new Error('canvas'))
+        return
+      }
+      ctx.drawImage(img, 0, 0, width, height)
+      URL.revokeObjectURL(url)
+      resolve(canvas.toDataURL('image/jpeg', 0.85))
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error('imagen'))
+    }
+    img.src = url
+  })
+}
+
+function renderJornada(sessionId) {
+  const row = getSession(localStorage, sessionId, activeKeys)
+  if (!row) {
+    openOutingId = null
+    setHash('#historial', true)
+    showView('historial')
+    renderHistory()
+    return
+  }
+  openOutingId = row.id
+  const error = el('outing-cover-error')
+  if (error) error.textContent = ''
+  applyOutingBanner(row)
+  const ts = outingMs(row)
+  setText(el('outing-eyebrow'), ts != null ? formatOuting(new Date(ts).toISOString()) : 'Jornada')
+  setText(el('outing-title'), outingTitle(row))
+  const host = el('outing-body')
+  if (!host) return
+  host.replaceChildren()
+  const start = Number.isFinite(row.startedAt) ? clockInZone(row.startedAt) : ''
+  const end = Number.isFinite(row.endedAt) ? clockInZone(row.endedAt) : ''
+  const total = formatClock(outingDurationSec(row))
+  const head = document.createElement('div')
+  head.className = 'glass'
+  head.style.padding = '14px 16px'
+  head.style.marginBottom = '12px'
+  head.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline">
+      <span class="set-title">Inicio → fin</span>
+      <b class="num" style="color:var(--accent)">${total}</b>
+    </div>
+    <p class="muted num" style="margin:6px 0 0;font-size:14px">${start && end ? `${start} → ${end}` : (row.feel || '')}</p>`
+  host.append(head)
+  const stages = document.createElement('div')
+  stages.className = 'hist-stages glass'
+  const cardioMs = Number.isFinite(row.cardio?.actualJogMs) ? row.cardio.actualJogMs : 0
+  const cardioName = row.cardio?.mode === 'walk-only' ? 'Caminata' : 'Cardio'
+  const cardioDur = formatClock(Math.floor(cardioMs / 1000))
+  stages.insertAdjacentHTML('beforeend', `<div class="hist-stage">
+    <span class="dot" style="--c:var(--jog)"></span>
+    <div><span class="name">${cardioName}</span><span class="when num">${row.status === 'adapted' ? 'Adaptada' : ''}</span></div>
+    <span class="dur num">${cardioDur}</span>
+  </div>`)
+  for (const gap of row.gapsRun || []) {
+    const ms = Number.isFinite(gap.endedAt) && Number.isFinite(gap.startedAt) ? gap.endedAt - gap.startedAt : 0
+    stages.insertAdjacentHTML('beforeend', `<div class="hist-stage">
+      <span class="dot" style="--c:var(--cool)"></span>
+      <div><span class="name">${gap.label || 'Traslado'}</span><span class="when num">${Number.isFinite(gap.startedAt) && Number.isFinite(gap.endedAt) ? `${clockInZone(gap.startedAt)} → ${clockInZone(gap.endedAt)}` : ''}</span></div>
+      <span class="dur num">${formatClock(Math.max(0, Math.floor(ms / 1000)))}</span>
+    </div>`)
+  }
+  const strengthRows = (row.strength || []).map((item) => {
+    if (item.omitted && (!item.sets || item.sets.length === 0)) {
+      return `<li><span>${item.exerciseId}</span><span>Omitido</span></li>`
+    }
+    const parts = (item.sets || []).map((set) => {
+      const side = set.side ? `${set.side} ` : ''
+      const setMs = Number.isFinite(set.startedAt) && Number.isFinite(set.endedAt) ? set.endedAt - set.startedAt : null
+      const restMs = set.rest && Number.isFinite(set.rest.startedAt) && Number.isFinite(set.rest.endedAt)
+        ? set.rest.endedAt - set.rest.startedAt
+        : null
+      const clocks = [
+        setMs != null ? formatClock(Math.floor(setMs / 1000)) : '',
+        restMs != null ? `descanso ${formatClock(Math.floor(restMs / 1000))}` : '',
+      ].filter(Boolean).join(' · ')
+      return `${side}${set.reps}${clocks ? ` · ${clocks}` : ''}`
+    }).join(', ')
+    return `<li><span>${item.exerciseId} · ${variantLabel(item.variant)}</span><span>${parts || '—'}</span></li>`
+  }).join('')
+  stages.insertAdjacentHTML('beforeend', `<div class="hist-stage">
+    <span class="dot" style="--c:var(--accent)"></span>
+    <div><span class="name">Fuerza</span>${strengthRows ? `<ul class="hist-sets">${strengthRows}</ul>` : '<span class="when">Sin series</span>'}</div>
+    <span class="dur num"></span>
+  </div>`)
+  host.append(stages)
 }
 
 function parseScheduleTime(value) {
@@ -2486,7 +4016,200 @@ async function toggleReminders(on) {
   }
   store.saveSettings({ remindersEnabled: on })
   applyReminderSync()
-  renderSettings()
+  renderRutina()
+}
+
+function maybeOpenProfileGate() {
+  profileGate = listUsers(localStorage).length > 1
+}
+
+function hideProfileGate() {
+  const gate = el('gate')
+  if (gate) gate.hidden = true
+}
+
+function showProfileGate() {
+  syncSessionFab(false)
+  el('app').dataset.tabs = '0'
+  document.querySelectorAll('.screen').forEach((screen) => {
+    screen.hidden = true
+  })
+  const gate = el('gate')
+  if (gate) gate.hidden = false
+  renderGate()
+}
+
+function setProfileStatus(id, text) {
+  const node = el(id)
+  if (node) node.textContent = text || ''
+}
+
+function avatarLetter(name) {
+  const letter = String(name || '').trim().charAt(0)
+  return letter ? letter.toUpperCase() : '?'
+}
+
+function fillProfileList(host, { actions }) {
+  if (!host) return
+  host.replaceChildren()
+  const users = listUsers(localStorage)
+  for (const user of users) {
+    const block = document.createElement('div')
+    block.className = 'profile-block'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'profile'
+    button.dataset.userSwitch = user.id
+    button.setAttribute('aria-pressed', user.id === activeUserId ? 'true' : 'false')
+    const avatar = document.createElement('span')
+    avatar.className = 'avatar'
+    avatar.textContent = avatarLetter(user.name)
+    const meta = document.createElement('span')
+    meta.className = 'meta'
+    const name = document.createElement('b')
+    name.textContent = user.name
+    const small = document.createElement('small')
+    small.textContent = user.id === activeUserId ? 'Activo en este teléfono' : 'Datos propios'
+    meta.append(name, small)
+    button.append(avatar, meta)
+    block.append(button)
+    if (actions) {
+      const row = document.createElement('div')
+      row.className = 'profile-actions'
+      const rename = document.createElement('button')
+      rename.type = 'button'
+      rename.className = 'btn'
+      rename.dataset.userRename = user.id
+      rename.textContent = 'Renombrar'
+      const remove = document.createElement('button')
+      remove.type = 'button'
+      remove.className = 'btn danger'
+      remove.dataset.userDelete = user.id
+      remove.textContent = 'Borrar'
+      row.append(rename, remove)
+      block.append(row)
+    }
+    host.append(block)
+  }
+}
+
+function renderGate() {
+  fillProfileList(el('gate-list'), { actions: false })
+}
+
+function renderProfiles() {
+  fillProfileList(el('profiles-list'), { actions: true })
+}
+
+function activateProfile(userId) {
+  if (sessionState && userId !== activeUserId) {
+    const message = 'Hay una rutina en progreso. Parala o guardala primero.'
+    setProfileStatus('profiles-status', message)
+    setProfileStatus('gate-status', message)
+    return
+  }
+  if (userId !== activeUserId) {
+    const result = setActiveUser(localStorage, userId)
+    if (!result.ok) {
+      setProfileStatus('profiles-status', result.error)
+      setProfileStatus('gate-status', result.error)
+      return
+    }
+    bindUser(userId)
+    live = { strength: null, view: null, scheduledIds: [], focusIndex: 0, ...readLive() }
+    setVolume(store.getSettings().volume)
+    applyReminderSync()
+  }
+  profileGate = false
+  setProfileStatus('profiles-status', '')
+  setProfileStatus('gate-status', '')
+  setHash('#hoy', true)
+  route()
+}
+
+function onCreateProfile(name, { select, statusId, inputId }) {
+  const result = createUser(localStorage, name)
+  if (!result.ok) {
+    setProfileStatus(statusId, result.error)
+    return
+  }
+  const input = el(inputId)
+  if (input) input.value = ''
+  setProfileStatus(statusId, '')
+  if (select) activateProfile(result.user.id)
+  else {
+    renderProfiles()
+    renderSpoterSettings()
+  }
+}
+
+function onProfileClick(event) {
+  const switchBtn = event.target.closest('[data-user-switch]')
+  if (switchBtn) {
+    activateProfile(switchBtn.dataset.userSwitch)
+    return
+  }
+  const renameBtn = event.target.closest('[data-user-rename]')
+  if (renameBtn) {
+    pendingProfileId = renameBtn.dataset.userRename
+    const user = listUsers(localStorage).find((row) => row.id === pendingProfileId)
+    const input = el('profile-rename-input')
+    if (input) input.value = user?.name || ''
+    openDialog('dlg-profile-rename')
+    input?.focus()
+    input?.select()
+    return
+  }
+  const deleteBtn = event.target.closest('[data-user-delete]')
+  if (!deleteBtn) return
+  pendingProfileId = deleteBtn.dataset.userDelete
+  const users = listUsers(localStorage)
+  if (users.length <= 1) {
+    setProfileStatus('profiles-status', 'No se puede eliminar el último perfil')
+    return
+  }
+  const user = users.find((row) => row.id === pendingProfileId)
+  const copy = el('dlg-profile-del-copy')
+  if (copy) copy.textContent = user
+    ? `Se borra el perfil «${user.name}» y sus datos de este teléfono.`
+    : 'Se borra el perfil y sus datos de este teléfono.'
+  openDialog('dlg-profile-delete')
+}
+
+function confirmRenameProfile() {
+  const name = el('profile-rename-input')?.value
+  const result = renameUser(localStorage, pendingProfileId, name)
+  if (!result.ok) {
+    setProfileStatus('profiles-status', result.error)
+    return
+  }
+  pendingProfileId = null
+  closeModal(el('dlg-profile-rename'))
+  renderProfiles()
+  renderGate()
+}
+
+function confirmDeleteProfile() {
+  const deletedId = pendingProfileId
+  const result = deleteUser(localStorage, deletedId)
+  closeModal(el('dlg-profile-delete'))
+  pendingProfileId = null
+  if (!result.ok) {
+    setProfileStatus('profiles-status', result.error)
+    return
+  }
+  setProfileStatus('profiles-status', '')
+  if (deletedId === activeUserId) {
+    bindUser(result.meta.activeUserId)
+    live = { strength: null, view: null, scheduledIds: [], focusIndex: 0, ...readLive() }
+    setVolume(store.getSettings().volume)
+    applyReminderSync()
+    setHash('#hoy', true)
+    route()
+    return
+  }
+  renderProfiles()
+  renderGate()
 }
 
 function boot() {
@@ -2499,6 +4222,8 @@ function boot() {
     }
   } catch { /* ignore */ }
   applyViewport()
+  const meta = migrateLegacyIfNeeded(localStorage)
+  bindUser(meta.activeUserId)
   window.__getfit = { report: () => buildReport(collectSnapshot()) }
   setText(el('brand-name'), APP_NAME)
   document.title = APP_NAME
@@ -2509,8 +4234,11 @@ function boot() {
     deferredInstall = event
     if (document.querySelector('[data-screen="instalar"]:not([hidden])')) renderInstall()
   })
-  el('start').addEventListener('click', startSession)
-  el('walk-only')?.addEventListener('click', startWalkOnly)
+  el('start').addEventListener('click', openJornadaDialog)
+  el('walk-only')?.addEventListener('click', openJornadaDialog)
+  el('tab-play')?.addEventListener('click', openJornadaDialog)
+  el('dlg-start')?.addEventListener('click', startSession)
+  el('dlg-walk')?.addEventListener('click', startWalkOnly)
   el('resume-open')?.addEventListener('click', () => {
     if (!sessionState) return
     openSessionView(sessionTarget(), { replace: true })
@@ -2533,19 +4261,76 @@ function boot() {
   })
   el('rest-skip')?.addEventListener('click', () => {
     if (!rest.active) return
+    if (live.rest?.endedAt != null) return
     finishRest({ skipped: true })
   })
+  el('spoter-live')?.addEventListener('click', (event) => {
+    const play = event.target.closest('[data-spoter-play]')
+    if (play && !play.classList.contains('is-off')) {
+      onSpoterPlay(play.getAttribute('data-spoter-play'))
+      return
+    }
+    const card = event.target.closest('[data-spoter-focus]')
+    if (card) onSpoterFocus(card.getAttribute('data-spoter-focus'))
+  })
+  el('spoter-on')?.addEventListener('change', persistSpoterFromUi)
+  el('spoter-save')?.addEventListener('change', persistSpoterFromUi)
+  el('spoter-bro')?.addEventListener('change', persistSpoterFromUi)
+  el('spoter-bro-save')?.addEventListener('click', saveCurrentSession)
+  el('gap-cta')?.addEventListener('click', () => {
+    if (!live.pendingGap) return
+    completeTraslado()
+  })
+  el('traslado-back')?.addEventListener('click', leaveSessionToTabs)
+  el('traslado-stop')?.addEventListener('click', askStopSession)
   el('fuerza-done')?.addEventListener('click', () => {
     clearRest()
     openSessionView('resumen', { replace: true })
   })
   el('save-session')?.addEventListener('click', saveCurrentSession)
   el('summary-home')?.addEventListener('click', abortSession)
+  el('hist-grain')?.addEventListener('click', cycleHistoryGrain)
+  el('hist-prev')?.addEventListener('click', () => shiftHistoryAnchor(-1))
+  el('hist-next')?.addEventListener('click', () => shiftHistoryAnchor(1))
+  el('hist-chip')?.addEventListener('click', () => {
+    if (listUsers(localStorage).length > 1) {
+      profileGate = true
+      showProfileGate()
+      return
+    }
+    setHash('#ajustes')
+  })
+  el('outing-back')?.addEventListener('click', (event) => {
+    event.stopPropagation()
+    setHash('#historial')
+  })
+  el('outing-back-wrap')?.addEventListener('click', (event) => event.stopPropagation())
+  el('outing-banner')?.addEventListener('click', (event) => {
+    if (event.target.closest('#outing-back-wrap')) return
+    cycleOutingCover()
+  })
+  el('outing-banner')?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    cycleOutingCover()
+  })
+  el('outing-cover-file')?.addEventListener('change', async (event) => {
+    const file = event.target.files && event.target.files[0]
+    event.target.value = ''
+    if (!file || !openOutingId) return
+    const error = el('outing-cover-error')
+    try {
+      const dataUrl = await resizeCoverFile(file)
+      persistOutingCover(openOutingId, { style: 'custom', dataUrl })
+    } catch {
+      if (error) error.textContent = 'No se pudo leer la imagen.'
+    }
+  })
   el('offer-accept')?.addEventListener('click', () => {
     const settings = store.getSettings()
     const suggestion = suggestNext({
       level: settings.activeLevelId,
-      recentSessions: listSessions(localStorage).map((row) => ({
+      recentSessions: listSessions(localStorage, activeKeys).map((row) => ({
         level: row.level ?? row.levelId,
         feel: row.feel,
         discomfort: row.discomfort,
@@ -2568,6 +4353,21 @@ function boot() {
   el('reminders-enabled')?.addEventListener('change', () => {
     toggleReminders(el('reminders-enabled').checked)
   })
+  for (const name of ['pref-commute', 'pref-cmode', 'pref-cardio', 'pref-strength', 'pref-order', 'pref-time', 'pref-intensity']) {
+    for (const input of document.querySelectorAll(`input[name="${name}"]`)) {
+      input.addEventListener('change', savePrefsFromUi)
+    }
+  }
+  el('pref-days')?.addEventListener('change', savePrefsFromUi)
+  el('prefs-reset-manual')?.addEventListener('click', resetToModelPlan)
+  el('gap-add')?.addEventListener('click', addGapFromForm)
+  for (const input of document.querySelectorAll('input[name="gap-new-mode"]')) {
+    input.addEventListener('change', () => {
+      if (!input.checked) return
+      const wrap = el('gap-new-minutes-wrap')
+      if (wrap) wrap.hidden = input.value !== 'timed'
+    })
+  }
   for (const input of document.querySelectorAll('input[name="feel"], input[name="hurt"]')) {
     input.addEventListener('change', () => {
       if (el('summary-body')) renderSummary()
@@ -2689,6 +4489,31 @@ function boot() {
   el('copy-diag')?.addEventListener('click', () => {
     copyDiag()
   })
+  el('gate-list')?.addEventListener('click', onProfileClick)
+  el('profiles-list')?.addEventListener('click', onProfileClick)
+  el('gate-create')?.addEventListener('click', () => {
+    onCreateProfile(el('gate-name')?.value, { select: true, statusId: 'gate-status', inputId: 'gate-name' })
+  })
+  el('profile-create')?.addEventListener('click', () => {
+    onCreateProfile(el('profile-create-name')?.value, { select: false, statusId: 'profiles-status', inputId: 'profile-create-name' })
+  })
+  el('profile-rename-save')?.addEventListener('click', confirmRenameProfile)
+  el('profile-delete-confirm')?.addEventListener('click', confirmDeleteProfile)
+  el('cuenta-in')?.addEventListener('click', async () => {
+    const result = await cuentaSignIn(el('cuenta-email')?.value, el('cuenta-pass')?.value, cuentaCtx())
+    if (result.ok) route()
+  })
+  el('cuenta-up')?.addEventListener('click', async () => {
+    const result = await cuentaSignUp(el('cuenta-email')?.value, el('cuenta-pass')?.value, cuentaCtx())
+    if (result.ok && !result.confirmEmail) route()
+  })
+  el('cuenta-out')?.addEventListener('click', async () => {
+    await cuentaSignOut()
+    renderCuenta()
+  })
+  el('cuenta-recover')?.addEventListener('click', () => {
+    void cuentaRecover(el('cuenta-email')?.value)
+  })
   document.querySelectorAll('[data-close]').forEach((button) => {
     button.addEventListener('click', () => {
       closeModal(button.closest('.modal'))
@@ -2729,6 +4554,7 @@ function boot() {
   window.addEventListener('hashchange', () => {
     route()
   })
+  void bootCuenta(cuentaCtx(), { onApplied: () => route() })
   restoreOrRoute()
 }
 

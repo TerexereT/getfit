@@ -1,11 +1,73 @@
 /** Dominio de historial de sesiones. Persistencia genérica: store.listHistory/saveHistory. */
 
 import { STORAGE_KEYS } from './config.js'
+import { TIME_ZONE, zonedIso, localYmd } from './calendar.js'
+import { bumpUpdatedAt } from './sync.js'
 
 const STATUSES = new Set(['complete', 'adapted', 'walk-only'])
+const GRAINS = new Set(['day', 'week', 'month', 'year'])
+const COVER_STYLES = new Set(['foto', 'lima', 'aurora', 'dusk', 'pista', 'custom'])
 
-function readRows(storage) {
-  const raw = storage.getItem(STORAGE_KEYS.history)
+function addDaysYmd(year, month, day, delta) {
+  const utc = new Date(Date.UTC(year, month - 1, day + delta))
+  return { y: utc.getUTCFullYear(), m: utc.getUTCMonth() + 1, d: utc.getUTCDate() }
+}
+
+function mondayIndex(year, month, day) {
+  return (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7
+}
+
+function localYmdParts(ms, timeZone) {
+  const key = localYmd(new Date(ms).toISOString(), timeZone)
+  const [y, m, d] = key.split('-').map(Number)
+  return { y, m, d }
+}
+
+function startOfLocalDay(year, month, day, timeZone) {
+  return Date.parse(zonedIso(year, month, day, 0, 0, timeZone))
+}
+
+/**
+ * Ventana [start, end) del grano en America/Montevideo.
+ * `week` arranca lunes. Grano inválido → week. Ancla inválida → ahora.
+ */
+export function rangeBounds(grain, anchorMs, timeZone = TIME_ZONE) {
+  const kind = GRAINS.has(grain) ? grain : 'week'
+  const ms = Number.isFinite(anchorMs) ? anchorMs : Date.now()
+  const { y, m, d } = localYmdParts(ms, timeZone)
+  if (kind === 'day') {
+    const next = addDaysYmd(y, m, d, 1)
+    return { start: startOfLocalDay(y, m, d, timeZone), end: startOfLocalDay(next.y, next.m, next.d, timeZone) }
+  }
+  if (kind === 'week') {
+    const mon = addDaysYmd(y, m, d, -mondayIndex(y, m, d))
+    const next = addDaysYmd(mon.y, mon.m, mon.d, 7)
+    return {
+      start: startOfLocalDay(mon.y, mon.m, mon.d, timeZone),
+      end: startOfLocalDay(next.y, next.m, next.d, timeZone),
+    }
+  }
+  if (kind === 'month') {
+    const nextM = m === 12 ? 1 : m + 1
+    const nextY = m === 12 ? y + 1 : y
+    return { start: startOfLocalDay(y, m, 1, timeZone), end: startOfLocalDay(nextY, nextM, 1, timeZone) }
+  }
+  return { start: startOfLocalDay(y, 1, 1, timeZone), end: startOfLocalDay(y + 1, 1, 1, timeZone) }
+}
+
+function sanitizeCover(cover) {
+  if (!cover || typeof cover !== 'object' || Array.isArray(cover)) return { style: 'foto' }
+  const style = COVER_STYLES.has(cover.style) ? cover.style : 'foto'
+  if (style !== 'custom') return { style }
+  const dataUrl = typeof cover.dataUrl === 'string' && /^data:image\/jpeg[,;]/i.test(cover.dataUrl)
+    ? cover.dataUrl
+    : null
+  if (!dataUrl) return { style: 'foto' }
+  return { style: 'custom', dataUrl }
+}
+
+function readRows(storage, keys = STORAGE_KEYS) {
+  const raw = storage.getItem(keys.history)
   if (raw == null || String(raw).trim() === '') return []
   try {
     const data = JSON.parse(raw)
@@ -16,8 +78,11 @@ function readRows(storage) {
   }
 }
 
-function writeRows(storage, rows) {
-  storage.setItem(STORAGE_KEYS.history, JSON.stringify(rows))
+function writeRows(storage, rows, keys = STORAGE_KEYS) {
+  const next = JSON.stringify(rows)
+  const prev = storage.getItem(keys.history)
+  storage.setItem(keys.history, next)
+  if (prev !== next) bumpUpdatedAt(storage, keys)
 }
 
 function newId(rows) {
@@ -55,16 +120,16 @@ export function acceptLevel(settings, nextLevel) {
   }
 }
 
-export function listSessions(storage) {
-  return readRows(storage)
+export function listSessions(storage, keys = STORAGE_KEYS) {
+  return readRows(storage, keys)
 }
 
-export function getSession(storage, sessionId) {
-  return readRows(storage).find((row) => row.id === sessionId) ?? null
+export function getSession(storage, sessionId, keys = STORAGE_KEYS) {
+  return readRows(storage, keys).find((row) => row.id === sessionId) ?? null
 }
 
-export function saveSession(storage, payload = {}) {
-  const rows = readRows(storage)
+export function saveSession(storage, payload = {}, keys = STORAGE_KEYS) {
+  const rows = readRows(storage, keys)
   const planSnapshot = payload.planSnapshot != null ? structuredClone(payload.planSnapshot) : null
   const cardio = payload.cardio != null ? structuredClone(payload.cardio) : {}
   const session = {
@@ -83,8 +148,15 @@ export function saveSession(storage, payload = {}) {
   }
   if (payload.discomfortNote != null) session.discomfortNote = payload.discomfortNote
   if (payload.recoveryNote != null) session.recoveryNote = payload.recoveryNote
+  if (Number.isFinite(payload.startedAt)) session.startedAt = payload.startedAt
+  if (Number.isFinite(payload.endedAt)) session.endedAt = payload.endedAt
+  if (Number.isFinite(payload.strengthStartedAt)) session.strengthStartedAt = payload.strengthStartedAt
+  if (Array.isArray(payload.gapsRun)) session.gapsRun = structuredClone(payload.gapsRun)
+  if (Array.isArray(payload.spoterMarks) && payload.spoterMarks.length) {
+    session.spoterMarks = structuredClone(payload.spoterMarks)
+  }
   rows.push(session)
-  writeRows(storage, rows)
+  writeRows(storage, rows, keys)
   return structuredClone(session)
 }
 
@@ -96,13 +168,15 @@ const EDITABLE = new Set([
   'recoveryNote',
   'cardio',
   'status',
+  'cover',
 ])
 
-export function editSession(storage, sessionId, patch) {
-  const rows = readRows(storage)
+export function editSession(storage, sessionId, patch, keys = STORAGE_KEYS) {
+  const rows = readRows(storage, keys)
   const index = rows.findIndex((row) => row.id === sessionId)
   if (index < 0) return null
   const extra = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {}
+  const previous = structuredClone(rows[index])
   const next = structuredClone(rows[index])
   for (const key of EDITABLE) {
     if (!Object.prototype.hasOwnProperty.call(extra, key)) continue
@@ -110,17 +184,22 @@ export function editSession(storage, sessionId, patch) {
     else if (key === 'status') {
       if (STATUSES.has(extra.status)) next.status = extra.status
     } else if (key === 'strength') next.strength = cloneStrength(extra.strength)
+    else if (key === 'cover') next.cover = sanitizeCover(extra.cover)
     else next[key] = extra[key] == null ? extra[key] : structuredClone(extra[key])
   }
   rows[index] = next
-  writeRows(storage, rows)
+  try {
+    writeRows(storage, rows, keys)
+  } catch {
+    return previous
+  }
   return structuredClone(next)
 }
 
-export function deleteSession(storage, sessionId) {
-  const rows = readRows(storage)
+export function deleteSession(storage, sessionId, keys = STORAGE_KEYS) {
+  const rows = readRows(storage, keys)
   const next = rows.filter((row) => row.id !== sessionId)
-  writeRows(storage, next)
+  writeRows(storage, next, keys)
   return next.map((row) => structuredClone(row))
 }
 
@@ -135,8 +214,8 @@ function seriesRepsLabel(reps) {
   return reps.join('+')
 }
 
-export function summaries(storage) {
-  const sessions = readRows(storage)
+export function summaries(storage, keys = STORAGE_KEYS) {
+  const sessions = readRows(storage, keys)
   let totalJogMs = 0
   const byVariant = new Map()
   for (const session of sessions) {
