@@ -35,6 +35,27 @@ test('tab-play con sesión abre la sesión, no el diálogo de jornada', () => {
   assert.match(appSrc, /if \(sessionState\) \{\s*openSessionView\(sessionTarget\(\)/)
 })
 
+test('Hoy con sesión oculta Empezar/Solo caminata y el FAB solo fuera de Hoy', () => {
+  const startCtas = fnBody('paintHomeStartCtas')
+  assert.match(startCtas, /sessionState/)
+  assert.match(startCtas, /stack\.hidden\s*=\s*hide/)
+  assert.match(startCtas, /el\('start'\)/)
+  assert.match(startCtas, /el\('walk-only'\)/)
+  assert.match(fnBody('paintResumeCard'), /paintHomeStartCtas\s*\(/)
+
+  const fab = fnBody('syncSessionFab')
+  assert.match(fab, /data-screen="hoy"/)
+  assert.match(fab, /!onHoy/)
+  assert.match(fab, /sessionState/)
+})
+
+test('openJornadaDialog con sesión abre la sesión, no el diálogo', () => {
+  const body = fnBody('openJornadaDialog')
+  assert.match(body, /if \(sessionState\)/)
+  assert.match(body, /openSessionView\(sessionTarget\(\)/)
+  assert.ok(body.indexOf('if (sessionState)') < body.indexOf("openDialog('dlg-jornada')"))
+})
+
 test('sin pausa el elapsed sigue creciendo', () => {
   const state = session.start('s1', 1000)
   assert.equal(state.pausedAt, null)
