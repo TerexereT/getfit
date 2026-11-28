@@ -26,15 +26,26 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body {
-  margin: 0; width: 100%; height: 100%;
+html {
+  margin: 0; width: 100%;
+  height: 100%;
+  height: 100vh;
+  height: 100dvh;
+  height: -webkit-fill-available;
   overflow: hidden; overscroll-behavior: none;
+  background: var(--bg);
 }
 body {
+  margin: 0; width: auto;
   font-family: var(--font); background: var(--bg); color: var(--fg);
   -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
-  /* inset define el marco; height:auto evita que 100dvh se encoja a los segundos en iOS. */
-  position: fixed; inset: 0; width: auto; height: auto;
+  /* inset + fill-available: no depender de un dvh que iOS achica a los segundos. */
+  position: fixed; inset: 0;
+  height: auto;
+  min-height: 100%;
+  min-height: 100vh;
+  min-height: -webkit-fill-available;
+  overflow: hidden; overscroll-behavior: none;
 }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; background: none; border: 0; }
@@ -49,15 +60,28 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
 .tagline { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--faint); font-weight: 500; }
 
 .app {
-  /* Solo inset: si ponemos 100dvh/100%, iOS lo recalcula más chico y el tabbar “sube”. */
   position: fixed; inset: 0;
   width: auto;
+  /* Preferir vh/fill-available en PWA; --app-height solo si JS detecta dead band. */
   height: var(--app-height, auto);
+  min-height: 100%;
+  min-height: 100vh;
+  min-height: -webkit-fill-available;
   overflow: hidden; overscroll-behavior: none;
   background: var(--bg); touch-action: manipulation;
 }
-@supports (height: 100dvh) {
-  html { height: 100dvh; }
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  /* En instalada, dvh sub-reporta; vh/lvh son la altura grande estable. */
+  html {
+    height: 100vh;
+    height: 100lvh;
+    height: -webkit-fill-available;
+  }
+  body, .app {
+    min-height: 100vh;
+    min-height: 100lvh;
+    min-height: -webkit-fill-available;
+  }
 }
 .update-banner {
   position: absolute; z-index: 90; left: 12px; right: 12px; top: calc(var(--sat) + 8px);

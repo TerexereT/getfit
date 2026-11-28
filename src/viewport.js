@@ -32,22 +32,101 @@ export function measureEnvTopPx(doc = typeof document === 'undefined' ? undefine
   }
 }
 
+/**
+ * Mide `100vh` / `100dvh` / `100lvh` / `100svh` con un probe real.
+ * En PWA iOS, `vh`/`lvh` suelen ser la altura “grande”; `dvh` se encoge.
+ */
+export function measureCssViewportHeight(unit, doc = typeof document === 'undefined' ? undefined : document) {
+  const root = doc?.documentElement
+  if (!root || typeof unit !== 'string' || !/^(vh|dvh|lvh|svh)$/.test(unit)) return Number.NaN
+  const probe = doc.createElement('div')
+  probe.setAttribute('aria-hidden', 'true')
+  probe.style.cssText = `position:fixed;top:0;left:0;width:0;height:100${unit};visibility:hidden;pointer-events:none`
+  root.appendChild(probe)
+  try {
+    const height = probe.getBoundingClientRect().height
+    return Number.isFinite(height) && height > 0 ? height : Number.NaN
+  } finally {
+    probe.remove()
+  }
+}
+
+export function measureCssViewportHeights(doc = typeof document === 'undefined' ? undefined : document) {
+  return {
+    vh: measureCssViewportHeight('vh', doc),
+    dvh: measureCssViewportHeight('dvh', doc),
+    lvh: measureCssViewportHeight('lvh', doc),
+    svh: measureCssViewportHeight('svh', doc),
+  }
+}
+
 function isStandalone() {
   return navigator.standalone === true
     || window.matchMedia('(display-mode: standalone)').matches
 }
 
 /**
- * Altura forzada por JS.
- * En standalone → null (el CSS usa inset + height:auto; 100dvh/px hacen subir el tabbar).
- * En navegador → max(inner, visual) para cubrir el chrome.
+ * Firma del “dead band” de iOS con status-bar black-translucent:
+ * screen − layout ≈ safe-area top (o ~47–62 pt).
  */
-export function appFrameHeight({ standalone, innerHeight, visualHeight } = {}) {
-  if (standalone) return null
-  const candidates = [Number(innerHeight), Number(visualHeight)]
+export function iosDeadBandPx({ screenHeight, layoutHeight, envTopPx } = {}) {
+  const screen = Number(screenHeight)
+  const layout = Number(layoutHeight)
+  if (!Number.isFinite(screen) || !Number.isFinite(layout) || layout <= 0) return 0
+  const gap = screen - layout
+  if (!(gap > 20)) return 0
+  const sat = Number(envTopPx)
+  if (Number.isFinite(sat) && sat > 0 && Math.abs(gap - sat) <= 12) return Math.round(gap)
+  if (gap >= 44 && gap <= 72) return Math.round(gap)
+  return 0
+}
+
+/**
+ * Altura del marco.
+ * - Navegador: max(inner, visual) para cubrir el chrome.
+ * - Standalone sano: null (CSS inset / vh grande).
+ * - Standalone con dead band: max de probes vh/lvh e inner+gap (mitiga hasta reinstalar).
+ */
+export function appFrameHeight({
+  standalone,
+  innerHeight,
+  visualHeight,
+  vhHeight,
+  lvhHeight,
+  dvhHeight,
+  screenHeight,
+  envTopPx,
+} = {}) {
+  const live = [Number(innerHeight), Number(visualHeight)]
     .filter((value) => Number.isFinite(value) && value > 0)
-  if (candidates.length === 0) return null
-  return Math.round(Math.max(...candidates))
+  if (!standalone) {
+    if (live.length === 0) return null
+    return Math.round(Math.max(...live))
+  }
+
+  const cssLarge = [Number(vhHeight), Number(lvhHeight)]
+    .filter((value) => Number.isFinite(value) && value > 0)
+  const cssDyn = [Number(dvhHeight)]
+    .filter((value) => Number.isFinite(value) && value > 0)
+  const layout = live.length ? Math.max(...live) : (cssDyn[0] || cssLarge[0] || 0)
+  const dead = iosDeadBandPx({
+    screenHeight,
+    layoutHeight: layout,
+    envTopPx,
+  })
+  if (dead > 0) {
+    const stretched = [
+      ...cssLarge,
+      ...live,
+      ...cssDyn,
+      layout + dead,
+      Number(screenHeight),
+    ].filter((value) => Number.isFinite(value) && value > 0)
+    if (stretched.length === 0) return null
+    return Math.round(Math.max(...stretched))
+  }
+  // Sin dead band: no pines px (iOS puede encoger dvh a los segundos).
+  return null
 }
 
 function clearFrameHeight() {
@@ -69,8 +148,7 @@ function clearFrameHeight() {
 }
 
 function applyFrameHeight(height) {
-  const root = document.documentElement
-  root.style.setProperty('--app-height', `${height}px`)
+  document.documentElement.style.setProperty('--app-height', `${height}px`)
 }
 
 export function applyViewport() {
@@ -79,10 +157,16 @@ export function applyViewport() {
   const standalone = isStandalone()
   const envTopPx = measureEnvTopPx(document)
   const vv = window.visualViewport
+  const units = measureCssViewportHeights(document)
   const height = appFrameHeight({
     standalone,
     innerHeight: window.innerHeight,
     visualHeight: vv?.height,
+    vhHeight: units.vh,
+    lvhHeight: units.lvh,
+    dvhHeight: units.dvh,
+    screenHeight: window.screen?.height,
+    envTopPx,
   })
   const fix = topInsetFix({
     standalone,
@@ -92,6 +176,9 @@ export function applyViewport() {
     isIPhone,
   })
   document.documentElement.style.setProperty('--sat-fix', `${fix}px`)
+  document.documentElement.dataset.vvh = String(Math.round(units.vh) || '')
+  document.documentElement.dataset.vdvh = String(Math.round(units.dvh) || '')
+  document.documentElement.dataset.vlvh = String(Math.round(units.lvh) || '')
 
   if (height == null) clearFrameHeight()
   else applyFrameHeight(height)
@@ -101,8 +188,10 @@ export function applyViewport() {
     window.addEventListener('resize', applyViewport)
     window.addEventListener('orientationchange', applyViewport)
     window.addEventListener('pageshow', applyViewport)
-    // Solo en Safari/Chrome con barra: el visualViewport cambia al mostrar/ocultar chrome.
-    // En standalone no escuchamos vv (evita el salto del tabbar).
-    if (!standalone && vv) vv.addEventListener('resize', applyViewport)
+    // En standalone también: iOS corrige el visualViewport a los segundos.
+    if (vv) {
+      vv.addEventListener('resize', applyViewport)
+      vv.addEventListener('scroll', applyViewport)
+    }
   }
 }

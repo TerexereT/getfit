@@ -6,7 +6,7 @@ import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor } from './routine.js'
 import * as session from './session.js'
 import { unlockAudio, playCue, setVolume, onStateChange, cancelAll, testSound, getAudioStatus, scheduler } from './audio.js'
 import { requestWakeLock, releaseWakeLock, vibrate, capabilities, probeWakeLock } from './device.js'
-import { applyViewport, measureEnvTopPx } from './viewport.js'
+import { applyViewport, measureCssViewportHeights, measureEnvTopPx } from './viewport.js'
 import { buildReport } from './diag.js'
 import { detectEnv, installGuide, shouldOffer } from './install.js'
 import { snapshotPlan, plannedJogSec } from './plan.js'
@@ -261,6 +261,8 @@ function collectSnapshot() {
     } : null,
     envTopPx: measureEnvTopPx(document),
     satFix: satFix || null,
+    cssViewport: measureCssViewportHeights(document),
+    appHeight: document.documentElement.style.getPropertyValue('--app-height').trim() || null,
     audio: getAudioStatus(),
     capabilities: capabilities(),
     engine: store.getSettings().engine,

@@ -6,7 +6,10 @@
 <meta name="theme-color" content="#080a09">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- `black-translucent` deja un hueco negro bajo el tabbar en iOS (viewport corto = status bar).
+     `black` pinta barra opaca y alinea bottom:0 al hardware. iOS lo fija al instalar: hay que
+     borrar el ícono y volver a Añadir a pantalla de inicio. -->
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="getFit">
 <title>getFit</title>
 <link rel="manifest" href="./manifest.webmanifest">
@@ -450,7 +453,7 @@
 
     <div class="eyebrow section-label">Diagnóstico</div>
     <div class="set-card card">
-      <p class="set-help" style="margin:0 2px 10px">Si algo no funciona, copia este informe y pégalo en el chat.</p>
+      <p class="set-help" style="margin:0 2px 10px">Si algo no funciona, copia este informe y pégalo en el chat. Si el menú inferior deja un hueco negro, borrá el ícono de inicio y volvé a <b>Añadir a pantalla de inicio</b> (iOS guarda el estilo de barra al instalar).</p>
       <pre class="diag" id="diag" tabindex="0"></pre>
       <button class="btn block" type="button" id="check-update" style="margin-top:12px">Buscar y aplicar actualización</button>
       <button class="btn block" type="button" id="copy-diag" style="margin-top:10px"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copiar informe</button>

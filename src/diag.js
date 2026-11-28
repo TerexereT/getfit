@@ -51,6 +51,18 @@ function viewportValue(viewport) {
   return parts.join(' ')
 }
 
+function cssViewportValue(units) {
+  if (typeof units === 'string') return cell(units)
+  if (!units || typeof units !== 'object') return ABSENT
+  const parts = ['vh', 'dvh', 'lvh', 'svh']
+    .map((key) => {
+      const value = num(units[key])
+      return value == null ? null : `${key}=${value}`
+    })
+    .filter(Boolean)
+  return parts.length ? parts.join(' ') : ABSENT
+}
+
 function rectValue(rect) {
   if (!rect || typeof rect !== 'object') return ABSENT
   const x = num(rect.x ?? rect.left)
@@ -77,6 +89,8 @@ export function buildReport(snap) {
     line('visualViewport', viewportValue(data.visualViewport)),
     line('envTopPx', num(data.envTopPx) ?? ABSENT),
     line('--sat-fix', cell(data.satFix ?? data['--sat-fix'])),
+    line('cssViewport', cssViewportValue(data.cssViewport)),
+    line('--app-height', cell(data.appHeight ?? data['--app-height'])),
     line('audio', fields(data.audio, AUDIO_KEYS)),
     line('capabilities', fields(data.capabilities, CAPABILITY_KEYS)),
     line('engine', cell(data.engine)),

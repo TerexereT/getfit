@@ -42,6 +42,8 @@ test('E15 el informe trae standalone, envTopPx, ctxState, engine y un modalProbe
     'visualViewport',
     'envTopPx',
     '--sat-fix',
+    'cssViewport',
+    '--app-height',
     'audio',
     'capabilities',
     'engine',
@@ -74,7 +76,7 @@ test('E23 el informe incluye la línea cache', () => {
 
 test('los valores ausentes del informe se escriben con raya', () => {
   const lines = buildReport({}).split('\n')
-  assert.equal(lines.length, 14)
+  assert.equal(lines.length, 16)
   assert.ok(lines.every((line) => line.endsWith(': —')))
   assert.ok(lines.includes('cache: —'))
 })
