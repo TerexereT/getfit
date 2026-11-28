@@ -11,6 +11,7 @@ import {
 } from './config.js'
 import {
   applyBlob,
+  bumpUpdatedAt,
   detectRevisionConflict,
   onUpdatedAtBump,
   pickSyncBlob,
@@ -21,6 +22,8 @@ import {
   setLastRemoteRevision,
   SYNC_FIELDS,
 } from './sync.js'
+import { hasApplicableStrength } from './strength.js'
+import { sanitizeConfig } from './routineConfig.js'
 import {
   clearTombstone,
   copyProfileDomain,
@@ -614,6 +617,99 @@ function syncFields(result) {
   }
 }
 
+function parseStoredJson(storage, key) {
+  if (!storage || !key) return null
+  const raw = storage.getItem(key)
+  if (raw == null || String(raw).trim() === '') return null
+  try {
+    const data = JSON.parse(raw)
+    return data && typeof data === 'object' ? data : null
+  } catch {
+    return null
+  }
+}
+
+function profileLooksLikeNovia(user) {
+  if (!user) return false
+  return user.id === 'novia' || String(user.name || '').trim() === 'Novia'
+}
+
+function profileLooksLikeMichelle(user) {
+  if (!user) return false
+  const name = String(user.name || '').trim()
+  return user.id === 'novia' || user.id === 'michelle' || name === 'Novia' || name === 'Michelle'
+}
+
+function profileLooksLikeArmando(user) {
+  if (!user) return false
+  return user.id === 'armando' || String(user.name || '').trim() === 'Armando'
+}
+
+function storedStrengthUseful(plan) {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return false
+  if (!plan.strength) return false
+  return hasApplicableStrength(plan)
+}
+
+function copyArmandoStrengthToMichelle(storage, spaceId, armandoId, destId) {
+  const srcKeys = keysFor(armandoId, spaceId)
+  const destKeys = keysFor(destId, spaceId)
+  const srcPlan = parseStoredJson(storage, srcKeys.plan)
+  const destPlan = parseStoredJson(storage, destKeys.plan)
+  if (storedStrengthUseful(destPlan) || !storedStrengthUseful(srcPlan)) return
+  const next = destPlan && !Array.isArray(destPlan)
+    ? { ...destPlan, strength: structuredClone(srcPlan.strength) }
+    : structuredClone(srcPlan)
+  storage.setItem(destKeys.plan, JSON.stringify(next))
+  const destCfg = sanitizeConfig(parseStoredJson(storage, destKeys.routineConfig) || {})
+  destCfg.order = 'strength_only'
+  destCfg.cardio = 'none'
+  destCfg.commute = 'none'
+  if (destCfg.strength === 'none') {
+    const srcCfg = sanitizeConfig(parseStoredJson(storage, srcKeys.routineConfig) || {})
+    destCfg.strength = srcCfg.strength !== 'none' ? srcCfg.strength : 'bars'
+  }
+  storage.setItem(destKeys.routineConfig, JSON.stringify(destCfg))
+  bumpUpdatedAt(storage, destKeys)
+}
+
+function applyImportedNoviaFixes(storage, spaceId) {
+  for (const user of listUsers(storage, spaceId)) {
+    if (profileLooksLikeNovia(user) && String(user.name).trim() !== 'Michelle') {
+      updateProfile(storage, user.id, { name: 'Michelle' }, spaceId)
+    }
+  }
+  const users = listUsers(storage, spaceId)
+  const dest = users.find(profileLooksLikeMichelle)
+  const armando = users.find(profileLooksLikeArmando)
+  if (dest && armando && dest.id !== armando.id) {
+    copyArmandoStrengthToMichelle(storage, spaceId, armando.id, dest.id)
+  }
+}
+
+async function importGuestProfilesIfEmptyAccount(storage, client, session) {
+  const uid = session?.user?.id
+  if (!storage || !uid) return
+  const guests = listUsers(storage, GUEST_SPACE)
+  if (!guests.length) return
+  const map = loadImportMap(storage, uid)
+  if (Object.keys(map).length > 0) return
+  const destSpace = accountSpaceId(uid)
+  if (listUsers(storage, destSpace).length > 0) return
+  await importSelectedProfiles(storage, client, session, {
+    profileIds: guests.map((user) => user.id),
+    sourceSpaceId: GUEST_SPACE,
+  })
+  applyImportedNoviaFixes(storage, destSpace)
+  const firstId = guests[0]?.id
+  await pullMergePush(
+    storage,
+    keysFor(firstId || 'armando', destSpace),
+    client,
+    session,
+  )
+}
+
 async function afterAuth(session, ctx, client) {
   signedInUser = session?.user || null
   rememberStorage(ctx?.storage)
@@ -625,6 +721,13 @@ async function afterAuth(session, ctx, client) {
   try {
     const c = client || await getClient()
     const result = await pullMergePush(ctx.storage, keys, c, session)
+    if (result?.ok !== false) {
+      try {
+        await importGuestProfilesIfEmptyAccount(ctx.storage, c, session)
+      } catch {
+        /* el import del dispositivo no bloquea el login */
+      }
+    }
     renderCuenta()
     return syncFields(result)
   } catch (err) {
