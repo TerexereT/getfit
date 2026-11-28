@@ -1,4 +1,5 @@
 import { META_KEY, STORAGE_KEYS, keysFor } from './config.js'
+import { seedFor } from './routineConfig.js'
 
 const USER_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const NAME_MAX = 40
@@ -82,6 +83,12 @@ function trimName(name) {
   return String(name ?? '').trim().slice(0, NAME_MAX)
 }
 
+function writeSeedConfigIfMissing(storage, userId) {
+  const key = keysFor(userId).routineConfig
+  if (storage.getItem(key) != null) return
+  storage.setItem(key, JSON.stringify(seedFor(userId)))
+}
+
 export function createUser(storage, name) {
   const trimmed = trimName(name)
   if (!trimmed) return { ok: false, error: 'Nombre requerido' }
@@ -91,6 +98,7 @@ export function createUser(storage, name) {
   meta.users.push(user)
   if (!meta.activeUserId) meta.activeUserId = id
   saveMeta(storage, meta)
+  writeSeedConfigIfMissing(storage, id)
   return { ok: true, user: cloneUser(user) }
 }
 
@@ -164,6 +172,7 @@ export function migrateLegacyIfNeeded(storage) {
       users: [seedUser('armando', 'Armando', now)],
     }
     saveMeta(storage, meta)
+    writeSeedConfigIfMissing(storage, 'armando')
     return cloneMeta(meta)
   }
 
@@ -176,5 +185,7 @@ export function migrateLegacyIfNeeded(storage) {
     ],
   }
   saveMeta(storage, meta)
+  writeSeedConfigIfMissing(storage, 'armando')
+  writeSeedConfigIfMissing(storage, 'novia')
   return cloneMeta(meta)
 }

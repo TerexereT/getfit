@@ -1,4 +1,4 @@
-const CACHE = 'getfit-v18'
+const CACHE = 'getfit-v19'
 
 const APP_SHELL = [
   './',
@@ -20,6 +20,7 @@ const APP_SHELL = [
   './src/progression.js',
   './src/reminders.js',
   './src/routine.js',
+  './src/routineConfig.js',
   './src/schedule.js',
   './src/session.js',
   './src/strength.js',
