@@ -1311,24 +1311,45 @@ function syncControls(mode) {
   controlsKey = mode
   const box = el('run-controls')
   box.replaceChildren()
+  box.className = 'controls stack-2'
+  box.style.gridTemplateColumns = ''
+  const primary = document.createElement('div')
+  primary.className = 'controls-row'
+  const secondary = document.createElement('div')
+  secondary.className = 'controls-row duo'
   if (mode === 'paused') {
-    box.style.gridTemplateColumns = 'minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr)'
-    box.append(
-      tileButton('Saltar tramo', 'i-skip', false, skipCurrent),
+    primary.append(
+      tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
       goButton('Reanudar', 'i-play', false, resumeSession),
       tileButton('Llegué al parque', 'i-flag', false, arriveSession),
     )
-  } else if (mode === 'free') {
-    box.style.gridTemplateColumns = '1fr'
-    box.append(goButton('Llegué al parque', 'i-flag', false, arriveSession))
-  } else {
-    box.style.gridTemplateColumns = 'minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr)'
-    box.append(
+    secondary.append(
       tileButton('Saltar tramo', 'i-skip', false, skipCurrent),
+      tileButton('Parar', 'i-stop', true, askStopSession),
+    )
+  } else if (mode === 'free') {
+    primary.className = 'controls-row duo'
+    primary.append(
+      tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
+      goButton('Llegué al parque', 'i-flag', false, arriveSession),
+    )
+    secondary.append(
+      tileButton('Parar', 'i-stop', true, askStopSession),
+    )
+    secondary.className = 'controls-row'
+    secondary.style.gridTemplateColumns = '1fr'
+  } else {
+    primary.append(
+      tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
       goButton('Pausar', 'i-pause', true, pauseSession),
       tileButton('Llegué al parque', 'i-flag', false, arriveSession),
     )
+    secondary.append(
+      tileButton('Saltar tramo', 'i-skip', false, skipCurrent),
+      tileButton('Parar', 'i-stop', true, askStopSession),
+    )
   }
+  box.append(primary, secondary)
 }
 
 function renderLockStatus(pos) {
@@ -2454,7 +2475,6 @@ function boot() {
     if (!sessionState) return
     openSessionView('fuerza', { replace: true })
   })
-  el('curso-stop')?.addEventListener('click', askStopSession)
   el('fuerza-stop')?.addEventListener('click', askStopSession)
   el('resumen-stop')?.addEventListener('click', askStopSession)
   el('stop-confirm')?.addEventListener('click', () => {

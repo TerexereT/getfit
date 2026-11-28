@@ -36,19 +36,33 @@ test('B10 no aplica inset si env ya es 47, no es standalone o no es iPhone', () 
   assert.equal(topInsetFix({ standalone: true, isIPhone: false, envTopPx: 0, ...full }), 0)
 })
 
-test('en navegador usa el máximo estable; standalone sano no fuerza px', () => {
+test('en navegador usa el máximo estable', () => {
   assert.equal(appFrameHeight({ standalone: false, innerHeight: 800, visualHeight: 700 }), 800)
   assert.equal(appFrameHeight({ standalone: false, innerHeight: 700, visualHeight: 800 }), 800)
+})
+
+test('standalone elige el máximo (vh/lvh/screen) y respeta el pin', () => {
   assert.equal(appFrameHeight({
     standalone: true,
-    innerHeight: 812,
-    visualHeight: 812,
-    vhHeight: 812,
-    lvhHeight: 812,
-    dvhHeight: 812,
-    screenHeight: 812,
+    innerHeight: 800,
+    visualHeight: 790,
+    vhHeight: 874,
+    lvhHeight: 874,
+    dvhHeight: 800,
+    screenHeight: 874,
     envTopPx: 0,
-  }), null)
+  }), 874)
+  assert.equal(appFrameHeight({
+    standalone: true,
+    innerHeight: 800,
+    visualHeight: 790,
+    vhHeight: 800,
+    lvhHeight: 800,
+    dvhHeight: 780,
+    screenHeight: 800,
+    envTopPx: 0,
+    pinnedHeight: 874,
+  }), 874)
 })
 
 test('iosDeadBandPx detecta el hueco ≈ status bar', () => {
@@ -57,24 +71,14 @@ test('iosDeadBandPx detecta el hueco ≈ status bar', () => {
   assert.equal(iosDeadBandPx({ screenHeight: 874, layoutHeight: 870, envTopPx: 0 }), 0)
 })
 
-test('standalone con dead band estira con vh/lvh o screen', () => {
+test('standalone con dead band estira al screen', () => {
   assert.equal(appFrameHeight({
     standalone: true,
     innerHeight: 812,
     visualHeight: 812,
-    vhHeight: 874,
-    lvhHeight: 874,
-    dvhHeight: 812,
-    screenHeight: 874,
-    envTopPx: 62,
-  }), 874)
-  assert.equal(appFrameHeight({
-    standalone: true,
-    innerHeight: 812,
-    visualHeight: 800,
     vhHeight: 812,
     lvhHeight: 812,
-    dvhHeight: 800,
+    dvhHeight: 812,
     screenHeight: 874,
     envTopPx: 62,
   }), 874)

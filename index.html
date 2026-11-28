@@ -6,10 +6,10 @@
 <meta name="theme-color" content="#080a09">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<!-- `black-translucent` deja un hueco negro bajo el tabbar en iOS (viewport corto = status bar).
-     `black` pinta barra opaca y alinea bottom:0 al hardware. iOS lo fija al instalar: hay que
-     borrar el ícono y volver a Añadir a pantalla de inicio. -->
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<!-- `black-translucent` abre un hueco negro bajo el tabbar (bug iOS). `default` alinea el
+     borde inferior al hardware. iOS lo fija al instalar: hay que borrar el ícono y volver a
+     Añadir a pantalla de inicio para que surta efecto. -->
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="getFit">
 <title>getFit</title>
 <link rel="manifest" href="./manifest.webmanifest">
@@ -120,9 +120,8 @@
   <section class="screen run" id="curso" data-screen="curso" aria-label="En curso" hidden>
     <div class="run-top">
       <button class="back" type="button" id="curso-back" aria-label="Volver a Hoy"><svg aria-hidden="true"><use href="#i-back"/></svg>Hoy</button>
-      <button class="stop" type="button" id="curso-stop" aria-label="Parar y borrar la sesión"><svg aria-hidden="true"><use href="#i-stop"/></svg>Parar</button>
+      <p class="total num" id="run-total"><span class="muted">Total</span><span id="run-elapsed"></span><span class="muted" id="run-fixed-wrap"> / <span id="run-fixed"></span></span></p>
     </div>
-    <p class="total num" id="run-total" style="margin:0 0 8px;text-align:right"><span class="muted">Total</span><span id="run-elapsed"></span><span class="muted" id="run-fixed-wrap"> / <span id="run-fixed"></span></span></p>
     <p class="eyebrow" id="run-name" style="margin:4px 0 0"></p>
     <div class="tl big" id="run-bar" role="progressbar" aria-label="Progreso de la rutina" aria-valuemin="0"></div>
     <div class="slot-banner" id="banners"></div>
@@ -453,7 +452,7 @@
 
     <div class="eyebrow section-label">Diagnóstico</div>
     <div class="set-card card">
-      <p class="set-help" style="margin:0 2px 10px">Si algo no funciona, copia este informe y pégalo en el chat. Si el menú inferior deja un hueco negro, borrá el ícono de inicio y volvé a <b>Añadir a pantalla de inicio</b> (iOS guarda el estilo de barra al instalar).</p>
+      <p class="set-help" style="margin:0 2px 10px">Si algo no funciona, copia este informe y pégalo en el chat. Si el menú inferior deja un hueco negro: actualizá, <b>borrá el ícono</b> de getFit y volvé a <b>Añadir a pantalla de inicio</b> (iOS guarda el estilo de barra al instalar; solo actualizar no alcanza).</p>
       <pre class="diag" id="diag" tabindex="0"></pre>
       <button class="btn block" type="button" id="check-update" style="margin-top:12px">Buscar y aplicar actualización</button>
       <button class="btn block" type="button" id="copy-diag" style="margin-top:10px"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copiar informe</button>

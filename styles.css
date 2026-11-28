@@ -29,8 +29,9 @@
 html {
   margin: 0; width: 100%;
   height: 100%;
+  /* vh primero: en PWA iOS dvh se encoge a los segundos y abre el hueco negro. */
   height: 100vh;
-  height: 100dvh;
+  height: 100lvh;
   height: -webkit-fill-available;
   overflow: hidden; overscroll-behavior: none;
   background: var(--bg);
@@ -39,11 +40,11 @@ body {
   margin: 0; width: auto;
   font-family: var(--font); background: var(--bg); color: var(--fg);
   -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
-  /* inset + fill-available: no depender de un dvh que iOS achica a los segundos. */
   position: fixed; inset: 0;
-  height: auto;
+  height: var(--app-height, auto);
   min-height: 100%;
   min-height: 100vh;
+  min-height: 100lvh;
   min-height: -webkit-fill-available;
   overflow: hidden; overscroll-behavior: none;
 }
@@ -62,25 +63,27 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
 .app {
   position: fixed; inset: 0;
   width: auto;
-  /* Preferir vh/fill-available en PWA; --app-height solo si JS detecta dead band. */
   height: var(--app-height, auto);
   min-height: 100%;
   min-height: 100vh;
+  min-height: 100lvh;
   min-height: -webkit-fill-available;
   overflow: hidden; overscroll-behavior: none;
   background: var(--bg); touch-action: manipulation;
 }
 @media (display-mode: standalone), (display-mode: fullscreen) {
-  /* En instalada, dvh sub-reporta; vh/lvh son la altura grande estable. */
   html {
-    height: 100vh;
-    height: 100lvh;
-    height: -webkit-fill-available;
+    height: var(--app-height, 100vh);
+    height: var(--app-height, 100lvh);
+    height: var(--app-height, -webkit-fill-available);
+    /* Deja pintar el tabbar en el dead band (bottom negativo). */
+    overflow: visible;
   }
   body, .app {
     min-height: 100vh;
     min-height: 100lvh;
     min-height: -webkit-fill-available;
+    overflow: visible;
   }
 }
 .update-banner {
@@ -161,9 +164,10 @@ a.back:focus-visible, button.back:focus-visible { outline-offset: 4px; }
 h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
 
 .tabbar {
-  /* fixed al viewport: no sigue un .app que se encoja con dvh. */
-  display: none; position: fixed; z-index: 45; left: 0; right: 0; bottom: 0;
-  padding: 8px calc(var(--sar) + 16px) calc(var(--sab) + 6px) calc(var(--sal) + 16px);
+  /* fixed al viewport; --tabbar-shift empuja al dead band de iOS si existe. */
+  display: none; position: fixed; z-index: 45; left: 0; right: 0;
+  bottom: calc(-1 * var(--tabbar-shift, 0px));
+  padding: 8px calc(var(--sar) + 16px) calc(var(--sab) + 6px + var(--tabbar-shift, 0px)) calc(var(--sal) + 16px);
   background: rgba(8,10,9,.88); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   border-top: 1px solid var(--line); gap: 6px;
 }
@@ -226,8 +230,10 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
 .run.is-locked { overflow: hidden; }
 .run-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--tap); margin-bottom: 4px; }
 .run-top .back { flex: none; }
-.run-top .stop { flex: none; margin-left: 0; }
-.run-top + .total { font-size: 15px; font-weight: 600; }
+.run-top .total { margin: 0; font-size: 15px; font-weight: 600; text-align: right; }
+.controls.stack-2 { display: grid; gap: 10px; }
+.controls-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr); gap: 10px; align-items: stretch; }
+.controls-row.duo { grid-template-columns: 1fr 1fr; }
 .run-head { text-align: center; margin-top: 10px; }
 .run-head .title { font-size: 46px; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; margin: 8px 0 0; color: var(--phase); }
 .run-head .title.compact { font-size: 38px; }

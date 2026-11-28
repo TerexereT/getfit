@@ -1,4 +1,7 @@
 let viewportListening = false
+/** Altura anclada en standalone: solo crece o se resetea al rotar; nunca baja con vv. */
+let pinnedStandaloneHeight = null
+let pinnedStandaloneWidth = null
 
 /** 47 px solo si el iPhone instalado reporta env(top) en 0 y la vista ya ocupa la pantalla. */
 export function topInsetFix({ standalone, envTopPx, innerHeight, screenHeight, isIPhone } = {}) {
@@ -82,10 +85,8 @@ export function iosDeadBandPx({ screenHeight, layoutHeight, envTopPx } = {}) {
 }
 
 /**
- * Altura del marco.
- * - Navegador: max(inner, visual) para cubrir el chrome.
- * - Standalone sano: null (CSS inset / vh grande).
- * - Standalone con dead band: max de probes vh/lvh e inner+gap (mitiga hasta reinstalar).
+ * Candidatos de altura en standalone: el máximo (vh/lvh/screen), nunca el dvh solo.
+ * `pinned` evita que un vv posterior encoja el marco.
  */
 export function appFrameHeight({
   standalone,
@@ -96,6 +97,7 @@ export function appFrameHeight({
   dvhHeight,
   screenHeight,
   envTopPx,
+  pinnedHeight = null,
 } = {}) {
   const live = [Number(innerHeight), Number(visualHeight)]
     .filter((value) => Number.isFinite(value) && value > 0)
@@ -114,24 +116,28 @@ export function appFrameHeight({
     layoutHeight: layout,
     envTopPx,
   })
-  if (dead > 0) {
-    const stretched = [
-      ...cssLarge,
-      ...live,
-      ...cssDyn,
-      layout + dead,
-      Number(screenHeight),
-    ].filter((value) => Number.isFinite(value) && value > 0)
-    if (stretched.length === 0) return null
-    return Math.round(Math.max(...stretched))
-  }
-  // Sin dead band: no pines px (iOS puede encoger dvh a los segundos).
-  return null
+  const raw = [
+    ...cssLarge,
+    ...live,
+    Number(screenHeight),
+    dead > 0 ? layout + dead : null,
+    Number(pinnedHeight),
+  ].filter((value) => Number.isFinite(value) && value > 0)
+
+  if (raw.length === 0) return null
+  return Math.round(Math.max(...raw))
+}
+
+/** Solo tests / reset al rotar. */
+export function resetPinnedStandaloneHeight() {
+  pinnedStandaloneHeight = null
+  pinnedStandaloneWidth = null
 }
 
 function clearFrameHeight() {
   const root = document.documentElement
   root.style.removeProperty('--app-height')
+  root.style.removeProperty('--tabbar-shift')
   if (document.body) {
     document.body.style.removeProperty('top')
     document.body.style.removeProperty('height')
@@ -158,6 +164,12 @@ export function applyViewport() {
   const envTopPx = measureEnvTopPx(document)
   const vv = window.visualViewport
   const units = measureCssViewportHeights(document)
+  const width = window.innerWidth
+
+  if (standalone && pinnedStandaloneWidth != null && width !== pinnedStandaloneWidth) {
+    resetPinnedStandaloneHeight()
+  }
+
   const height = appFrameHeight({
     standalone,
     innerHeight: window.innerHeight,
@@ -167,7 +179,26 @@ export function applyViewport() {
     dvhHeight: units.dvh,
     screenHeight: window.screen?.height,
     envTopPx,
+    pinnedHeight: standalone ? pinnedStandaloneHeight : null,
   })
+
+  if (standalone && height != null) {
+    pinnedStandaloneHeight = height
+    pinnedStandaloneWidth = width
+  }
+
+  const layout = Math.max(
+    ...[window.innerHeight, vv?.height].filter((v) => Number.isFinite(v) && v > 0),
+    0,
+  )
+  const dead = standalone
+    ? iosDeadBandPx({
+      screenHeight: window.screen?.height,
+      layoutHeight: layout,
+      envTopPx,
+    })
+    : 0
+
   const fix = topInsetFix({
     standalone,
     envTopPx,
@@ -176,19 +207,29 @@ export function applyViewport() {
     isIPhone,
   })
   document.documentElement.style.setProperty('--sat-fix', `${fix}px`)
+  document.documentElement.style.setProperty('--tabbar-shift', dead > 0 ? `${dead}px` : '0px')
   document.documentElement.dataset.vvh = String(Math.round(units.vh) || '')
   document.documentElement.dataset.vdvh = String(Math.round(units.dvh) || '')
   document.documentElement.dataset.vlvh = String(Math.round(units.lvh) || '')
+  document.documentElement.dataset.deadBand = String(dead || 0)
 
-  if (height == null) clearFrameHeight()
-  else applyFrameHeight(height)
+  if (!standalone) {
+    resetPinnedStandaloneHeight()
+    if (height == null) clearFrameHeight()
+    else applyFrameHeight(height)
+  } else if (height != null) {
+    applyFrameHeight(height)
+  }
 
   if (!viewportListening) {
     viewportListening = true
     window.addEventListener('resize', applyViewport)
-    window.addEventListener('orientationchange', applyViewport)
+    window.addEventListener('orientationchange', () => {
+      resetPinnedStandaloneHeight()
+      applyViewport()
+    })
     window.addEventListener('pageshow', applyViewport)
-    // En standalone también: iOS corrige el visualViewport a los segundos.
+    // En standalone solo reaccionamos a vv para actualizar --tabbar-shift / pin hacia ARRIBA.
     if (vv) {
       vv.addEventListener('resize', applyViewport)
       vv.addEventListener('scroll', applyViewport)
