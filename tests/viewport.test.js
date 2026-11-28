@@ -31,8 +31,8 @@ test('B10 no aplica inset si env ya es 47, no es standalone o no es iPhone', () 
   assert.equal(topInsetFix({ standalone: true, isIPhone: false, envTopPx: 0, ...full }), 0)
 })
 
-test('en standalone usa innerHeight y no el visualViewport más chico', () => {
-  assert.equal(appFrameHeight({ standalone: true, innerHeight: 926, visualHeight: 800 }), 926)
+test('en standalone no fuerza altura JS; en navegador usa el máximo estable', () => {
+  assert.equal(appFrameHeight({ standalone: true, innerHeight: 926, visualHeight: 800 }), null)
   assert.equal(appFrameHeight({ standalone: false, innerHeight: 800, visualHeight: 700 }), 800)
   assert.equal(appFrameHeight({ standalone: false, innerHeight: 700, visualHeight: 800 }), 800)
 })

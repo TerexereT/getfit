@@ -37,18 +37,49 @@ function isStandalone() {
     || window.matchMedia('(display-mode: standalone)').matches
 }
 
-/** Altura del marco de la PWA. En standalone no usar visualViewport (deja hueco negro abajo). */
+/**
+ * Altura forzada por JS.
+ * En standalone → null (CSS inset/100dvh; forzar px hace que el tabbar “suba” a los segundos).
+ * En navegador → max(inner, visual) para cubrir el chrome.
+ */
 export function appFrameHeight({ standalone, innerHeight, visualHeight } = {}) {
-  const inner = Number(innerHeight)
-  const visual = Number(visualHeight)
-  if (standalone) {
-    if (Number.isFinite(inner) && inner > 0) return Math.round(inner)
-    if (Number.isFinite(visual) && visual > 0) return Math.round(visual)
-    return 0
-  }
-  const candidates = [inner, visual].filter((value) => Number.isFinite(value) && value > 0)
-  if (candidates.length === 0) return 0
+  if (standalone) return null
+  const candidates = [Number(innerHeight), Number(visualHeight)]
+    .filter((value) => Number.isFinite(value) && value > 0)
+  if (candidates.length === 0) return null
   return Math.round(Math.max(...candidates))
+}
+
+function clearFrameHeight() {
+  const root = document.documentElement
+  root.style.removeProperty('--app-height')
+  if (document.body) {
+    document.body.style.top = '0'
+    document.body.style.height = ''
+  }
+  const app = document.getElementById('app')
+  if (app) {
+    app.style.top = ''
+    app.style.left = ''
+    app.style.right = ''
+    app.style.bottom = ''
+    app.style.height = ''
+    app.style.width = ''
+  }
+}
+
+function applyFrameHeight(height) {
+  const root = document.documentElement
+  root.style.setProperty('--app-height', `${height}px`)
+  if (document.body) {
+    document.body.style.top = '0'
+    document.body.style.height = `${height}px`
+  }
+  const app = document.getElementById('app')
+  if (app) {
+    app.style.top = '0'
+    app.style.height = `${height}px`
+  }
 }
 
 export function applyViewport() {
@@ -65,29 +96,22 @@ export function applyViewport() {
   const fix = topInsetFix({
     standalone,
     envTopPx,
-    innerHeight: height || window.innerHeight,
+    innerHeight: window.innerHeight,
     screenHeight: window.screen?.height,
     isIPhone,
   })
-  const root = document.documentElement
-  root.style.setProperty('--sat-fix', `${fix}px`)
-  if (height > 0) root.style.setProperty('--app-height', `${height}px`)
-  else root.style.removeProperty('--app-height')
+  document.documentElement.style.setProperty('--sat-fix', `${fix}px`)
 
-  if (document.body) {
-    document.body.style.top = '0'
-    document.body.style.height = height > 0 ? `${height}px` : ''
-  }
-  const app = document.getElementById('app')
-  if (app) {
-    app.style.top = '0'
-    app.style.height = height > 0 ? `${height}px` : ''
-  }
+  if (height == null) clearFrameHeight()
+  else applyFrameHeight(height)
+
   if (!viewportListening) {
     viewportListening = true
     window.addEventListener('resize', applyViewport)
     window.addEventListener('orientationchange', applyViewport)
     window.addEventListener('pageshow', applyViewport)
-    if (vv) vv.addEventListener('resize', applyViewport)
+    // Solo en Safari/Chrome con barra: el visualViewport cambia al mostrar/ocultar chrome.
+    // En standalone no escuchamos vv (evita el salto del tabbar).
+    if (!standalone && vv) vv.addEventListener('resize', applyViewport)
   }
 }

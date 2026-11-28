@@ -27,14 +27,13 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body {
-  margin: 0; width: 100%; height: 100%; height: 100dvh;
+  margin: 0; width: 100%; height: 100%;
   overflow: hidden; overscroll-behavior: none;
 }
 body {
   font-family: var(--font); background: var(--bg); color: var(--fg);
   -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
   position: fixed; inset: 0;
-  height: var(--app-height, 100dvh);
 }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; background: none; border: 0; }
@@ -51,10 +50,14 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
 .app {
   position: fixed; inset: 0;
   width: 100%;
-  height: var(--app-height, 100dvh);
-  max-height: 100dvh;
+  height: 100%;
   overflow: hidden; overscroll-behavior: none;
   background: var(--bg); touch-action: manipulation;
+}
+/* Solo el navegador (no PWA instalada) puede forzar --app-height. */
+@supports (height: 100dvh) {
+  html, body { height: 100dvh; }
+  .app { height: var(--app-height, 100dvh); }
 }
 .update-banner {
   position: absolute; z-index: 90; left: 12px; right: 12px; top: calc(var(--sat) + 8px);
