@@ -26,10 +26,13 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; }
+html, body {
+  margin: 0; height: 100%; width: 100%; overflow: hidden; overscroll-behavior: none;
+}
 body {
   font-family: var(--font); background: var(--bg); color: var(--fg);
-  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; overflow-x: hidden;
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+  position: fixed; inset: 0;
 }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; }
@@ -43,7 +46,10 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
 .accent-line { display: block; width: 28px; height: 3px; border-radius: 2px; background: var(--accent); }
 .tagline { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--faint); font-weight: 500; }
 
-.app { position: fixed; inset: 0; height: auto; overflow: hidden; background: var(--bg); }
+.app {
+  position: fixed; inset: 0; height: auto; overflow: hidden; overscroll-behavior: none;
+  background: var(--bg); touch-action: manipulation;
+}
 .update-banner {
   position: absolute; z-index: 90; left: 12px; right: 12px; top: calc(var(--sat) + 8px);
   display: flex; align-items: center; gap: 12px; min-height: var(--tap);
@@ -62,7 +68,11 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
     var(--bg);
 }
 .screen.has-tabs { padding-bottom: calc(var(--sab) + 92px); }
-.screen.scroll { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.app[data-session-fab="1"] .screen.has-tabs { padding-bottom: calc(var(--sab) + 160px); }
+.screen.scroll {
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch; scrollbar-width: none; touch-action: pan-y;
+}
 .screen.scroll::-webkit-scrollbar { display: none; }
 
 .btn {
@@ -162,8 +172,8 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
 .run.cool { --phase: var(--cool); }
 .run.walk .eyebrow, .run.cool .eyebrow { color: var(--phase); }
 .run.is-locked { overflow: hidden; }
-.run-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; margin-bottom: 12px; }
-.run-top .eyebrow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 58%; }
+.run-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--tap); margin-bottom: 4px; }
+.run-top .back { flex: none; padding-left: 0; }
 .run-top .total { font-size: 15px; font-weight: 600; flex: none; }
 .run-head { text-align: center; margin-top: 10px; }
 .run-head .title { font-size: 46px; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; margin: 8px 0 0; color: var(--phase); }
@@ -354,7 +364,25 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 .cta-stack { display: grid; gap: 10px; margin-top: 16px; }
 .resume { padding: 16px 18px; margin-bottom: 12px; }
 .resume p { margin: 8px 0 12px; color: var(--muted); font-size: 15px; line-height: 1.45; }
+.session-fab {
+  display: none; position: absolute; z-index: 50; left: calc(var(--sal) + 16px); right: calc(var(--sar) + 16px);
+  bottom: calc(var(--sab) + 72px); min-height: var(--tap); padding: 0 18px; gap: 10px;
+  align-items: center; justify-content: center; border-radius: 18px; border: 0;
+  background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 700;
+  box-shadow: 0 12px 32px rgba(168,240,82,.35); cursor: pointer;
+}
+.app[data-session-fab="1"] .session-fab { display: inline-flex; }
+.session-fab svg { width: 22px; height: 22px; fill: currentColor; stroke-width: 2.4; }
+
+.rest-overlay {
+  position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; padding: calc(var(--sat) + 24px) 24px calc(var(--sab) + 24px);
+  background: rgba(8,10,9,.94); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+.rest-time { font-size: 72px; font-weight: 800; letter-spacing: -.04em; line-height: 1; margin: 12px 0 8px; color: var(--accent); }
+
 .ex { padding: 16px; margin-bottom: 12px; }
+.ex.focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
 .ex h2 { margin: 4px 0 8px; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
 .tech { margin: 10px 0 0; font-size: 15px; line-height: 1.45; color: var(--fg); }
 .ex-meta { margin: 12px 0 8px; font-size: 15px; color: var(--muted); font-weight: 600; }

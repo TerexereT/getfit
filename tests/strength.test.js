@@ -11,6 +11,9 @@ import {
   setVariant,
   setEccentrics,
   countedStrength,
+  isExerciseComplete,
+  currentExerciseIndex,
+  setsDone,
 } from '../src/strength.js'
 
 function exercise(state, id) {
@@ -111,6 +114,25 @@ test('editSet, undoLastSet y omitExercise son puros', () => {
   assert.equal(exercise(undone, 'dips').omitted, false)
   assert.equal(exercise(omitted, 'dips').omitted, true)
   assert.equal(countedStrength(omitted).some((item) => item.exerciseId === 'dips' && item.omitted === true), true)
+})
+
+test('isExerciseComplete y currentExerciseIndex avanzan por series prescritas', () => {
+  let state = createStrengthState({ catalog: SEED_PLAN.strength, legsWeek: 1 })
+  assert.equal(currentExerciseIndex(state), 0)
+  assert.equal(isExerciseComplete(exercise(state, 'assisted-pullup')), false)
+  state = confirmSet(state, 'assisted-pullup')
+  state = confirmSet(state, 'assisted-pullup')
+  state = confirmSet(state, 'assisted-pullup')
+  assert.equal(isExerciseComplete(exercise(state, 'assisted-pullup')), true)
+  assert.equal(currentExerciseIndex(state), 1)
+  state = omitExercise(state, 'dips')
+  assert.equal(currentExerciseIndex(state), 2)
+  let lunge = createStrengthState({ catalog: SEED_PLAN.strength, legsWeek: 1 })
+  lunge = confirmSet(lunge, 'reverse-lunge', 'L')
+  assert.equal(setsDone(exercise(lunge, 'reverse-lunge'), 'L'), 1)
+  assert.equal(isExerciseComplete(exercise(lunge, 'reverse-lunge')), false)
+  lunge = confirmSet(lunge, 'reverse-lunge', 'R')
+  assert.equal(isExerciseComplete(exercise(lunge, 'reverse-lunge')), true)
 })
 
 test('dominada negativa confirma variant y eccentricsSec opcionales', () => {

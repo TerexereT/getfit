@@ -116,9 +116,10 @@
 
   <section class="screen run" id="curso" data-screen="curso" aria-label="En curso" hidden>
     <div class="run-top">
-      <span class="eyebrow" id="run-name"></span>
+      <button class="back" type="button" id="curso-back" aria-label="Volver a Hoy"><svg aria-hidden="true"><use href="#i-back"/></svg>Hoy</button>
       <span class="total num" id="run-total"><span class="muted">Total</span><span id="run-elapsed"></span><span class="muted" id="run-fixed-wrap"> / <span id="run-fixed"></span></span></span>
     </div>
+    <p class="eyebrow" id="run-name" style="margin:4px 0 0"></p>
     <div class="tl big" id="run-bar" role="progressbar" aria-label="Progreso de la rutina" aria-valuemin="0"></div>
     <div class="slot-banner" id="banners"></div>
     <div class="run-head">
@@ -156,15 +157,25 @@
 
   <section class="screen scroll" data-screen="fuerza" aria-label="Fuerza" hidden>
     <div class="page-top">
-      <span class="eyebrow" style="margin:0">Salida en curso</span>
+      <button class="back" type="button" id="fuerza-back"><svg aria-hidden="true"><use href="#i-back"/></svg>Hoy</button>
+      <span class="eyebrow" style="margin:0" id="fuerza-progress">Salida en curso</span>
     </div>
     <h1 class="h1">Fuerza</h1>
-    <p class="muted" style="margin:0 0 8px;font-size:15px">Contá las reps reales. Eso es lo que queda en el historial.</p>
+    <p class="muted" style="margin:0 0 8px;font-size:15px">Un ejercicio a la vez. Las reps reales van al historial.</p>
     <div id="fuerza-list"></div>
     <button class="btn primary xl block" type="button" id="fuerza-done" style="margin:8px 0 12px"><svg aria-hidden="true"><use href="#i-check"/></svg>Ir al resumen</button>
+    <div class="rest-overlay" id="rest-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="rest-title">
+      <p class="eyebrow" id="rest-title">Descanso</p>
+      <p class="rest-time num" id="rest-time">0:00</p>
+      <p class="muted" id="rest-hint" style="margin:0 0 18px;text-align:center">Siguiente serie</p>
+      <button class="btn primary xl block" type="button" id="rest-skip">Saltar descanso</button>
+    </div>
   </section>
 
   <section class="screen scroll" data-screen="resumen" aria-label="Resumen" hidden>
+    <div class="page-top">
+      <button class="back" type="button" id="resumen-back"><svg aria-hidden="true"><use href="#i-back"/></svg>Fuerza</button>
+    </div>
     <h1 class="h1" style="margin-top:6px">Resumen</h1>
     <p class="muted" style="margin:0 0 16px;font-size:15px">Se guarda lo hecho, aunque queden series incompletas.</p>
     <p class="feel-q" id="q-feel">¿Cómo te sentiste?</p>
@@ -452,6 +463,10 @@
     <a href="#historial" data-tab="historial"><svg aria-hidden="true"><use href="#i-list"/></svg>Historial</a>
     <a href="#ajustes" data-tab="ajustes"><svg aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a>
   </nav>
+  <button class="session-fab" type="button" id="session-fab" hidden>
+    <svg aria-hidden="true"><use href="#i-play"/></svg>
+    Volver a la sesión
+  </button>
 </div>
 
 <div class="modal" id="dlg-end" role="dialog" aria-modal="true" aria-labelledby="dlg-end-t" hidden>

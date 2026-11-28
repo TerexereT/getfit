@@ -21,6 +21,9 @@ import {
   setVariant,
   setEccentrics,
   countedStrength,
+  isExerciseComplete,
+  currentExerciseIndex,
+  setsDone,
 } from './strength.js'
 import { saveSession as persistHistory, listSessions, summaries, acceptLevel } from './history.js'
 import { syncReminders } from './reminders.js'
@@ -82,10 +85,11 @@ const testTimers = []
 let updateArmed = false
 let installGate = false
 let deferredInstall = null
-let live = { strength: null, view: null, scheduledIds: [] }
+let live = { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
 const reminderTimers = new Map()
 const modalReturn = new WeakMap()
 const modalProbes = new Map()
+let rest = { timerId: 0, endsAt: 0, hint: '', active: false }
 
 function el(id) {
   return document.getElementById(id)
@@ -297,6 +301,44 @@ async function playTestDemo() {
   }
 }
 
+function setHash(hash, replace) {
+  const next = hash.startsWith('#') ? hash : `#${hash}`
+  if (location.hash === next) return
+  if (replace) history.replaceState(null, '', next)
+  else location.hash = next
+}
+
+function syncSessionFab(show) {
+  const app = el('app')
+  const fab = el('session-fab')
+  if (!app) return
+  app.dataset.sessionFab = show ? '1' : '0'
+  if (fab) fab.hidden = !show
+}
+
+function sessionTarget() {
+  if (live.view === 'fuerza' || live.view === 'resumen' || live.view === 'curso') return live.view
+  if (sessionState?.arrivedAt) return 'fuerza'
+  return 'curso'
+}
+
+function openSessionView(name, { replace = true } = {}) {
+  const view = SESSION_VIEWS.has(name) ? name : 'curso'
+  live.view = view
+  writeLive()
+  setHash(`#${view}`, replace)
+  showView(view)
+  syncSessionFab(false)
+  if (view === 'fuerza') renderStrength()
+  else if (view === 'resumen') {
+    clearRest()
+    renderSummary()
+  } else {
+    clearRest()
+    tickUI()
+  }
+}
+
 function showView(name) {
   const current = document.querySelector('.screen:not([hidden])')
   if (current?.dataset.screen === 'ajustes' && name !== 'ajustes') {
@@ -317,26 +359,41 @@ function showView(name) {
 
 function route() {
   if (installGate && !sessionState) {
+    syncSessionFab(false)
     showView('instalar')
     renderInstall()
     return
   }
   const { view, id } = parseHash()
   if (sessionState) {
-    if (view === 'fuerza') {
-      showView('fuerza')
-      renderStrength()
+    if (SESSION_VIEWS.has(view)) {
+      openSessionView(view, { replace: true })
       return
     }
-    if (view === 'resumen') {
-      showView('resumen')
-      renderSummary()
+    // Tabs u otras pantallas con sesión abierta: no forzar curso (evita cuelgue al swipe-back).
+    if (TABS.has(view) || view === 'rutinas' || view === 'editor' || view === 'instalar') {
+      clearRest()
+      if (view === 'instalar') {
+        showView('instalar')
+        renderInstall()
+      } else if (view === 'editor') {
+        showView('editor')
+        renderEditor(id)
+      } else {
+        showView(view)
+        if (view === 'hoy') renderHome()
+        else if (view === 'historial') renderHistory()
+        else if (view === 'rutinas') renderRoutines()
+        else renderSettings()
+      }
+      syncSessionFab(true)
       return
     }
-    showView('curso')
-    tickUI()
+    openSessionView(sessionTarget(), { replace: true })
     return
   }
+  syncSessionFab(false)
+  clearRest()
   if (view === 'instalar') {
     showView('instalar')
     renderInstall()
@@ -345,6 +402,12 @@ function route() {
   if (view === 'editor') {
     showView('editor')
     renderEditor(id)
+    return
+  }
+  if (SESSION_VIEWS.has(view)) {
+    setHash('#hoy', true)
+    showView('hoy')
+    renderHome()
     return
   }
   showView(view)
@@ -405,16 +468,17 @@ function clearStoredSession() {
 function readLive() {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.live)
-    if (!raw) return { strength: null, view: null, scheduledIds: [] }
+    if (!raw) return { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
     const data = JSON.parse(raw)
-    if (!data || typeof data !== 'object') return { strength: null, view: null, scheduledIds: [] }
+    if (!data || typeof data !== 'object') return { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
     return {
       strength: data.strength ?? null,
       view: data.view ?? null,
       scheduledIds: Array.isArray(data.scheduledIds) ? data.scheduledIds : [],
+      focusIndex: Number.isInteger(data.focusIndex) ? data.focusIndex : 0,
     }
   } catch {
-    return { strength: null, view: null, scheduledIds: [] }
+    return { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
   }
 }
 
@@ -425,8 +489,78 @@ function writeLive() {
 }
 
 function clearLive() {
-  live = { strength: null, view: null, scheduledIds: live.scheduledIds || [] }
+  live = { strength: null, view: null, scheduledIds: live.scheduledIds || [], focusIndex: 0 }
   writeLive()
+}
+
+function clearRest() {
+  if (rest.timerId) window.clearInterval(rest.timerId)
+  rest = { timerId: 0, endsAt: 0, hint: '', active: false }
+  const overlay = el('rest-overlay')
+  if (overlay) overlay.hidden = true
+}
+
+function paintRest() {
+  const left = Math.max(0, Math.ceil((rest.endsAt - Date.now()) / 1000))
+  setText(el('rest-time'), formatClock(left))
+  setText(el('rest-hint'), rest.hint || 'Siguiente serie')
+  return left
+}
+
+function finishRest({ skipped = false } = {}) {
+  clearRest()
+  if (!skipped) {
+    try { playCue('start') } catch { /* sin audio */ }
+    vibrate([80, 40, 80])
+  }
+  afterRestAdvance()
+}
+
+function startRest(seconds, hint) {
+  const sec = Math.max(1, Math.trunc(seconds) || 90)
+  clearRest()
+  rest = {
+    timerId: 0,
+    endsAt: Date.now() + sec * 1000,
+    hint: hint || 'Siguiente serie',
+    active: true,
+  }
+  const overlay = el('rest-overlay')
+  if (overlay) overlay.hidden = false
+  paintRest()
+  rest.timerId = window.setInterval(() => {
+    if (paintRest() <= 0) finishRest({ skipped: false })
+  }, 250)
+}
+
+function ensureStrengthFocus() {
+  if (!live.strength) return
+  const next = currentExerciseIndex(live.strength)
+  if (next < 0) {
+    live.focusIndex = Math.max(0, live.strength.exercises.length - 1)
+  } else {
+    live.focusIndex = next
+  }
+  writeLive()
+}
+
+function afterRestAdvance() {
+  if (!live.strength) return
+  ensureStrengthFocus()
+  if (currentExerciseIndex(live.strength) < 0) {
+    openSessionView('resumen', { replace: true })
+    return
+  }
+  renderStrength()
+}
+
+function onStrengthSetConfirmed(exercise) {
+  ensureStrengthFocus()
+  const fresh = live.strength.exercises.find((item) => item.id === exercise.id) || exercise
+  const done = isExerciseComplete(fresh)
+  const allDone = currentExerciseIndex(live.strength) < 0
+  const restHint = allDone ? 'Siguiente: resumen' : (done ? 'Siguiente ejercicio' : 'Siguiente serie')
+  startRest(fresh.restSec || 90, restHint)
 }
 
 function activeLevelOf(plan, settings) {
@@ -1450,9 +1584,7 @@ function beginRun(mode) {
   askWake()
   watchAudioAfterStart()
   startLoops()
-  if (location.hash !== '#curso') location.hash = '#curso'
-  showView('curso')
-  tickUI()
+  openSessionView('curso', { replace: true })
   el('run-controls').querySelector('.go')?.focus()
 }
 
@@ -1491,12 +1623,10 @@ function goToStrength() {
   setLocked(false)
   clearBanners()
   clearAudioWatch()
+  clearRest()
   Promise.resolve(releaseWakeLock()).catch(() => {})
-  live.view = 'fuerza'
-  writeLive()
-  if (location.hash !== '#fuerza') location.hash = '#fuerza'
-  showView('fuerza')
-  renderStrength()
+  ensureStrengthFocus()
+  openSessionView('fuerza', { replace: true })
 }
 
 function pauseSession() {
@@ -1536,6 +1666,7 @@ function abortSession() {
   sessionState = null
   clearAudioWatch()
   clearTestTimers(true)
+  clearRest()
   Promise.resolve(releaseWakeLock()).catch(() => {})
   clearStoredSession()
   clearLive()
@@ -1545,9 +1676,20 @@ function abortSession() {
   resetRunChrome()
   audioReady = false
   ending = false
-  if (location.hash !== '#hoy') location.hash = '#hoy'
+  syncSessionFab(false)
+  setHash('#hoy', true)
   route()
   showUpdateBanner()
+}
+
+function leaveSessionToTabs() {
+  if (!sessionState) return
+  clearRest()
+  if (live.view === 'curso' && sessionState.pausedAt == null) {
+    pauseSession()
+  }
+  setHash('#hoy', true)
+  route()
 }
 
 function finishSession() {
@@ -1646,9 +1788,7 @@ function restoreOrRoute() {
   }
   resetRunChrome()
   if (live.view === 'fuerza' || live.view === 'resumen') {
-    showView(live.view)
-    if (live.view === 'fuerza') renderStrength()
-    else renderSummary()
+    openSessionView(live.view, { replace: true })
     return
   }
   showResumeBanner()
@@ -1820,25 +1960,38 @@ function renderStrength() {
       legsWeek: store.getSettings().legsWeek,
     })
   }
+  ensureStrengthFocus()
+  const exercises = live.strength.exercises
+  const total = exercises.length
+  const index = Math.min(Math.max(0, live.focusIndex), Math.max(0, total - 1))
+  const exercise = exercises[index]
+  const pending = currentExerciseIndex(live.strength)
+  setText(
+    el('fuerza-progress'),
+    pending < 0 ? 'Listo · ir al resumen' : `Ejercicio ${index + 1} de ${total}`,
+  )
+  const doneBtn = el('fuerza-done')
+  if (doneBtn) doneBtn.hidden = pending >= 0
   host.replaceChildren()
-  let lastGroup = ''
-  for (const exercise of live.strength.exercises) {
-    if (exercise.group !== lastGroup) {
-      lastGroup = exercise.group
-      const label = document.createElement('p')
-      label.className = 'eyebrow block-label'
-      label.textContent = exercise.group === 'upper'
-        ? 'Tren superior'
-        : `Tren inferior · semana ${live.strength.legsWeek}`
-      host.append(label)
-    }
-    host.append(strengthCard(exercise))
+  if (!exercise) return
+  const label = document.createElement('p')
+  label.className = 'eyebrow block-label'
+  label.textContent = exercise.group === 'upper'
+    ? 'Tren superior'
+    : `Tren inferior · semana ${live.strength.legsWeek}`
+  host.append(label)
+  host.append(strengthCard(exercise, { focus: true }))
+  if (rest.active) {
+    const overlay = el('rest-overlay')
+    if (overlay) overlay.hidden = false
+    paintRest()
   }
 }
 
-function strengthCard(exercise) {
+function strengthCard(exercise, options = {}) {
   const article = document.createElement('article')
   article.className = exercise.omitted ? 'ex card omitted' : 'ex card'
+  if (options.focus) article.classList.add('focus')
   article.dataset.ex = exercise.id
   const h2 = document.createElement('h2')
   h2.textContent = exercise.name
@@ -1880,10 +2033,10 @@ function strengthCard(exercise) {
     body.append(sideStepper(exercise, 'L', 'Izquierda'))
     body.append(sideStepper(exercise, 'R', 'Derecha'))
   } else {
-    const done = exercise.sets.length
+    const done = setsDone(exercise)
     const meta = document.createElement('p')
     meta.className = 'ex-meta'
-    meta.textContent = `Serie actual ${done + 1} / ${exercise.prescribedSets} · prescrito ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''}`
+    meta.textContent = `Serie actual ${Math.min(done + 1, exercise.prescribedSets)} / ${exercise.prescribedSets} · prescrito ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''} · descanso ${formatClock(exercise.restSec || 90)}`
     body.append(meta)
     body.append(repStepper(exercise, null))
     if (exercise.variant === 'negative') {
@@ -1906,16 +2059,20 @@ function strengthCard(exercise) {
       field.append(lab, input)
       body.append(field)
     }
-    const confirm = document.createElement('button')
-    confirm.type = 'button'
-    confirm.className = 'btn primary block'
-    confirm.textContent = 'Confirmar serie'
-    confirm.addEventListener('click', () => {
-      live.strength = confirmSet(live.strength, exercise.id)
-      writeLive()
-      renderStrength()
-    })
-    body.append(confirm)
+    if (!isExerciseComplete(exercise)) {
+      const confirm = document.createElement('button')
+      confirm.type = 'button'
+      confirm.className = 'btn primary block'
+      confirm.textContent = 'Confirmar serie'
+      confirm.addEventListener('click', () => {
+        live.strength = confirmSet(live.strength, exercise.id)
+        writeLive()
+        const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
+        onStrengthSetConfirmed(fresh)
+        renderStrength()
+      })
+      body.append(confirm)
+    }
   }
   body.append(setsList(exercise))
   article.append(body)
@@ -1926,7 +2083,12 @@ function strengthCard(exercise) {
   omit.textContent = exercise.omitted ? 'Deshacer omitir' : 'Omitir'
   omit.addEventListener('click', () => {
     live.strength = omitExercise(live.strength, exercise.id)
+    ensureStrengthFocus()
     writeLive()
+    if (currentExerciseIndex(live.strength) < 0) {
+      openSessionView('resumen', { replace: true })
+      return
+    }
     renderStrength()
   })
   article.append(omit)
@@ -1935,21 +2097,26 @@ function strengthCard(exercise) {
 
 function sideStepper(exercise, side, title) {
   const wrap = document.createElement('div')
-  const done = exercise.sets.filter((set) => set.side === side).length
+  const done = setsDone(exercise, side)
+  const complete = done >= exercise.prescribedSets
   const meta = document.createElement('p')
   meta.className = 'ex-meta'
-  meta.textContent = `${title} · serie ${done + 1} / ${exercise.prescribedSets} · prescrito ${exercise.repsMin}`
+  meta.textContent = `${title} · serie ${Math.min(done + 1, exercise.prescribedSets)} / ${exercise.prescribedSets} · prescrito ${exercise.repsMin}`
   wrap.append(meta, repStepper(exercise, side))
-  const confirm = document.createElement('button')
-  confirm.type = 'button'
-  confirm.className = 'btn primary block'
-  confirm.textContent = `Confirmar ${title.toLowerCase()}`
-  confirm.addEventListener('click', () => {
-    live.strength = confirmSet(live.strength, exercise.id, side)
-    writeLive()
-    renderStrength()
-  })
-  wrap.append(confirm)
+  if (!complete) {
+    const confirm = document.createElement('button')
+    confirm.type = 'button'
+    confirm.className = 'btn primary block'
+    confirm.textContent = `Confirmar ${title.toLowerCase()}`
+    confirm.addEventListener('click', () => {
+      live.strength = confirmSet(live.strength, exercise.id, side)
+      writeLive()
+      const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
+      onStrengthSetConfirmed(fresh)
+      renderStrength()
+    })
+    wrap.append(confirm)
+  }
   return wrap
 }
 
@@ -2201,19 +2368,25 @@ function boot() {
   el('walk-only')?.addEventListener('click', startWalkOnly)
   el('resume-open')?.addEventListener('click', () => {
     if (!sessionState) return
-    if (live.view === 'fuerza' || live.view === 'resumen') {
-      location.hash = `#${live.view}`
-      route()
-      return
-    }
-    location.hash = '#curso'
-    route()
+    openSessionView(sessionTarget(), { replace: true })
+  })
+  el('session-fab')?.addEventListener('click', () => {
+    if (!sessionState) return
+    openSessionView(sessionTarget(), { replace: true })
+  })
+  el('curso-back')?.addEventListener('click', leaveSessionToTabs)
+  el('fuerza-back')?.addEventListener('click', leaveSessionToTabs)
+  el('resumen-back')?.addEventListener('click', () => {
+    if (!sessionState) return
+    openSessionView('fuerza', { replace: true })
+  })
+  el('rest-skip')?.addEventListener('click', () => {
+    if (!rest.active) return
+    finishRest({ skipped: true })
   })
   el('fuerza-done')?.addEventListener('click', () => {
-    live.view = 'resumen'
-    writeLive()
-    location.hash = '#resumen'
-    route()
+    clearRest()
+    openSessionView('resumen', { replace: true })
   })
   el('save-session')?.addEventListener('click', saveCurrentSession)
   el('summary-home')?.addEventListener('click', abortSession)

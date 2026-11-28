@@ -187,6 +187,33 @@ export function omitExercise(state, exerciseId) {
   })
 }
 
+/** Series hechas de un lado (o totales si no es L/R). */
+export function setsDone(exercise, side) {
+  if (!exercise) return 0
+  if (exercise.side === 'LR') {
+    if (side !== 'L' && side !== 'R') return 0
+    return exercise.sets.filter((set) => set.side === side).length
+  }
+  return exercise.sets.length
+}
+
+/** Completo si omitido o alcanzó las series prescritas (L y R por separado). */
+export function isExerciseComplete(exercise) {
+  if (!exercise) return true
+  if (exercise.omitted) return true
+  const need = exercise.prescribedSets || 0
+  if (exercise.side === 'LR') {
+    return setsDone(exercise, 'L') >= need && setsDone(exercise, 'R') >= need
+  }
+  return setsDone(exercise) >= need
+}
+
+/** Índice del primer ejercicio pendiente; -1 si todos listos. */
+export function currentExerciseIndex(state) {
+  if (!state || !Array.isArray(state.exercises)) return -1
+  return state.exercises.findIndex((exercise) => !isExerciseComplete(exercise))
+}
+
 /** Arreglo de ejercicios con sets contados (lo real, no lo prescrito) para history. */
 export function countedStrength(state) {
   if (!state || !Array.isArray(state.exercises)) return []
