@@ -1829,7 +1829,8 @@ function restoreOrRoute() {
 function noteUpdate(worker) {
   if (!worker || !navigator.serviceWorker.controller) return
   updateWorker = worker
-  if (!sessionState) showUpdateBanner()
+  // No mostrar banner aquí: registration.waiting puede existir con el mismo CACHE.
+  void offerUpdateIfRemoteNewer()
 }
 
 function showUpdateBanner() {
@@ -1849,6 +1850,28 @@ function showUpdateBanner() {
   updateBanner.append(span)
   updateBanner.addEventListener('click', () => { void forceAppUpdate() })
   host.append(updateBanner)
+}
+
+function hideUpdateBanner() {
+  removeNode(updateBanner)
+  updateBanner = null
+}
+
+/** Solo ofrece update si el CACHE de red difiere del que corre esta página. */
+async function offerUpdateIfRemoteNewer() {
+  if (sessionState) return false
+  try {
+    const remote = await remoteCacheName()
+    if (!remoteIsNewer(remote, CACHE_NAME)) {
+      hideUpdateBanner()
+      updateWorker = null
+      return false
+    }
+    showUpdateBanner()
+    return true
+  } catch {
+    return false
+  }
 }
 
 function reloadForUpdate() {
@@ -1911,7 +1934,8 @@ async function forceAppUpdate() {
 }
 
 function watchRegistration(registration) {
-  if (!registration) return
+  if (!registration || registration.__getfitWatch) return
+  registration.__getfitWatch = true
   if (registration.waiting) noteUpdate(registration.waiting)
   registration.addEventListener('updatefound', () => {
     const installing = registration.installing
@@ -1919,8 +1943,11 @@ function watchRegistration(registration) {
     installing.addEventListener('statechange', () => {
       if (installing.state === 'installed') noteUpdate(installing)
       if (installing.state === 'activated' && !sessionState) {
-        // SW nuevo con skipWaiting: recargar para tomar getfit-vN
-        location.reload()
+        // Solo recargar si la red trae otro CACHE; si no, era ruido de iOS.
+        void (async () => {
+          const remote = await remoteCacheName().catch(() => null)
+          if (remoteIsNewer(remote, CACHE_NAME)) location.reload()
+        })()
       }
     })
   })
@@ -1954,18 +1981,10 @@ async function checkForUpdate() {
         await withTimeout(registration.update(), 4000, 'sw-update')
       } catch { /* iOS PWA: update() cuelga; seguimos con comparación de CACHE */ }
       await waitInstalled
-      if (registration.waiting) {
-        noteUpdate(registration.waiting)
-        showUpdateBanner()
-        return true
-      }
+      if (registration.waiting) updateWorker = registration.waiting
     }
-    const remote = await remoteCacheName()
-    if (remoteIsNewer(remote, CACHE_NAME)) {
-      showUpdateBanner()
-      return true
-    }
-    return Boolean(updateWorker)
+    // Fuente de verdad: literal CACHE de la red vs el de esta página.
+    return offerUpdateIfRemoteNewer()
   } catch {
     return false
   }
