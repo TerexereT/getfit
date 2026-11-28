@@ -693,18 +693,20 @@ async function importGuestProfilesIfEmptyAccount(storage, client, session) {
   const guests = listUsers(storage, GUEST_SPACE)
   if (!guests.length) return
   const map = loadImportMap(storage, uid)
-  if (Object.keys(map).length > 0) return
   const destSpace = accountSpaceId(uid)
-  if (listUsers(storage, destSpace).length > 0) return
+  const destIds = new Set(listUsers(storage, destSpace).map((user) => user.id))
+  const toImport = guests
+    .map((user) => user.id)
+    .filter((id) => !map[id] && !destIds.has(id))
+  if (!toImport.length) return
   await importSelectedProfiles(storage, client, session, {
-    profileIds: guests.map((user) => user.id),
+    profileIds: toImport,
     sourceSpaceId: GUEST_SPACE,
   })
   applyImportedNoviaFixes(storage, destSpace)
-  const firstId = guests[0]?.id
   await pullMergePush(
     storage,
-    keysFor(firstId || 'armando', destSpace),
+    keysFor(toImport[0] || 'armando', destSpace),
     client,
     session,
   )
