@@ -1,30 +1,66 @@
-import { META_KEY, STORAGE_KEYS, keysFor } from './config.js'
+import {
+  GUEST_SPACE,
+  STORAGE_KEYS,
+  accountSpaceId,
+  importMapKey,
+  isGuestSpace,
+  keysFor,
+  metaKeyFor,
+  normalizeTheme,
+  readSpaceId,
+  tombstoneKey,
+  writeSpace,
+} from './config.js'
 import { seedFor } from './routineConfig.js'
-import { updatedAtKey } from './sync.js'
+import { bumpUpdatedAt, lastRemoteRevisionKey, revisionKey, updatedAtKey } from './sync.js'
 
 const USER_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const NAME_MAX = 40
 const GLOBAL_DOMAIN_FIELDS = ['routines', 'settings', 'plan', 'calendar', 'history', 'session', 'live']
+
+export function currentSpaceId(storage) {
+  return readSpaceId(storage)
+}
+
+export function setAccountContext(storage, uid) {
+  const spaceId = accountSpaceId(uid)
+  writeSpace(storage, spaceId, uid)
+  return spaceId
+}
+
+export function setGuestContext(storage) {
+  writeSpace(storage, GUEST_SPACE)
+  return GUEST_SPACE
+}
+
+function spaceOf(storage, spaceId) {
+  return spaceId == null ? readSpaceId(storage) : spaceId
+}
 
 function cloneUser(user) {
   const next = {
     id: user.id,
     name: user.name,
     updatedAt: user.updatedAt,
+    theme: normalizeTheme(user.theme),
   }
+  if (user.city != null && String(user.city).trim()) next.city = String(user.city).trim().slice(0, NAME_MAX)
+  if (user.sex != null && String(user.sex).trim()) next.sex = String(user.sex).trim().slice(0, NAME_MAX)
   if (user.cloudUid != null) next.cloudUid = user.cloudUid
+  if (user.legacyBlobImported) next.legacyBlobImported = true
   return next
 }
 
 function cloneMeta(meta) {
   return {
-    activeUserId: meta.activeUserId,
-    users: meta.users.map(cloneUser),
+    activeUserId: meta.activeUserId ?? null,
+    users: (meta.users || []).map(cloneUser),
   }
 }
 
-export function loadMeta(storage) {
-  const raw = storage.getItem(META_KEY)
+export function loadMeta(storage, spaceId) {
+  const space = spaceOf(storage, spaceId)
+  const raw = storage.getItem(metaKeyFor(space))
   if (raw == null || String(raw).trim() === '') return null
   try {
     const data = JSON.parse(raw)
@@ -39,11 +75,18 @@ export function loadMeta(storage) {
         id: row.id,
         name: row.name,
         updatedAt: Number.isFinite(row.updatedAt) ? row.updatedAt : 0,
+        theme: normalizeTheme(row.theme),
       }
+      if (typeof row.city === 'string' && row.city.trim()) user.city = row.city.trim().slice(0, NAME_MAX)
+      if (typeof row.sex === 'string' && row.sex.trim()) user.sex = row.sex.trim().slice(0, NAME_MAX)
       if (typeof row.cloudUid === 'string') user.cloudUid = row.cloudUid
+      if (row.legacyBlobImported === true) user.legacyBlobImported = true
       users.push(user)
     }
-    if (users.length === 0) return null
+    if (users.length === 0) {
+      if (!isGuestSpace(space)) return { activeUserId: null, users: [] }
+      return null
+    }
     const activeUserId = users.some((user) => user.id === data.activeUserId)
       ? data.activeUserId
       : users[0].id
@@ -53,12 +96,13 @@ export function loadMeta(storage) {
   }
 }
 
-export function saveMeta(storage, meta) {
-  storage.setItem(META_KEY, JSON.stringify(cloneMeta(meta)))
+export function saveMeta(storage, meta, spaceId) {
+  const space = spaceOf(storage, spaceId)
+  storage.setItem(metaKeyFor(space), JSON.stringify(cloneMeta(meta)))
 }
 
-export function listUsers(storage) {
-  const meta = loadMeta(storage)
+export function listUsers(storage, spaceId) {
+  const meta = loadMeta(storage, spaceOf(storage, spaceId))
   return meta ? meta.users.map(cloneUser) : []
 }
 
@@ -84,78 +128,234 @@ function trimName(name) {
   return String(name ?? '').trim().slice(0, NAME_MAX)
 }
 
-function writeSeedConfigIfMissing(storage, userId) {
-  const key = keysFor(userId).routineConfig
+function writeSeedConfigIfMissing(storage, userId, spaceId, seed) {
+  const key = keysFor(userId, spaceId).routineConfig
   if (storage.getItem(key) != null) return
-  storage.setItem(key, JSON.stringify(seedFor(userId)))
+  storage.setItem(key, JSON.stringify(seed ?? seedFor()))
 }
 
-export function createUser(storage, name) {
+function optionalField(value) {
+  if (value == null) return undefined
+  const trimmed = String(value).trim().slice(0, NAME_MAX)
+  return trimmed || undefined
+}
+
+function applyProfilePatch(user, patch = {}) {
+  if (Object.prototype.hasOwnProperty.call(patch, 'name')) {
+    const trimmed = trimName(patch.name)
+    if (!trimmed) return { ok: false, error: 'Nombre requerido' }
+    user.name = trimmed
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'city')) {
+    const city = optionalField(patch.city)
+    if (city) user.city = city
+    else delete user.city
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'sex')) {
+    const sex = optionalField(patch.sex)
+    if (sex) user.sex = sex
+    else delete user.sex
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'theme')) {
+    user.theme = normalizeTheme(patch.theme)
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'legacyBlobImported')) {
+    if (patch.legacyBlobImported) user.legacyBlobImported = true
+    else delete user.legacyBlobImported
+  }
+  user.updatedAt = Date.now()
+  return { ok: true }
+}
+
+function readTombstones(storage, spaceId) {
+  const key = tombstoneKey(spaceId)
+  if (!key) return []
+  const raw = storage.getItem(key)
+  if (raw == null || String(raw).trim() === '') return []
+  try {
+    const data = JSON.parse(raw)
+    return Array.isArray(data) ? data.filter((row) => row && typeof row.profile_id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function writeTombstones(storage, spaceId, rows) {
+  const key = tombstoneKey(spaceId)
+  if (!key) return
+  storage.setItem(key, JSON.stringify(rows))
+}
+
+export function listTombstones(storage, spaceId) {
+  return readTombstones(storage, spaceOf(storage, spaceId))
+}
+
+export function clearTombstone(storage, profileId, spaceId) {
+  const space = spaceOf(storage, spaceId)
+  const next = readTombstones(storage, space).filter((row) => row.profile_id !== profileId)
+  writeTombstones(storage, space, next)
+}
+
+export function createUser(storage, name, extras = {}, spaceId) {
+  const space = spaceOf(storage, spaceId)
   const trimmed = trimName(name)
   if (!trimmed) return { ok: false, error: 'Nombre requerido' }
-  const meta = loadMeta(storage) || { activeUserId: null, users: [] }
+  const meta = loadMeta(storage, space) || { activeUserId: null, users: [] }
   const id = uniqueId(meta.users, slugify(trimmed))
-  const user = { id, name: trimmed, updatedAt: Date.now() }
+  const user = {
+    id,
+    name: trimmed,
+    updatedAt: Date.now(),
+    theme: normalizeTheme(extras.theme),
+  }
+  const city = optionalField(extras.city)
+  const sex = optionalField(extras.sex)
+  if (city) user.city = city
+  if (sex) user.sex = sex
+  if (extras.legacyBlobImported) user.legacyBlobImported = true
   meta.users.push(user)
   if (!meta.activeUserId) meta.activeUserId = id
-  saveMeta(storage, meta)
-  writeSeedConfigIfMissing(storage, id)
+  saveMeta(storage, meta, space)
+  writeSeedConfigIfMissing(storage, id, space)
   return { ok: true, user: cloneUser(user) }
 }
 
-export function renameUser(storage, userId, name) {
-  const meta = loadMeta(storage)
-  if (!meta) return { ok: false, error: 'Sin perfiles' }
+export function renameUser(storage, userId, name, spaceId) {
+  return updateProfile(storage, userId, { name }, spaceId)
+}
+
+export function updateProfile(storage, userId, patch = {}, spaceId) {
+  const space = spaceOf(storage, spaceId)
+  const meta = loadMeta(storage, space)
+  if (!meta || meta.users.length === 0) return { ok: false, error: 'Sin perfiles' }
   const user = meta.users.find((row) => row.id === userId)
   if (!user) return { ok: false, error: 'Perfil no encontrado' }
-  const trimmed = trimName(name)
-  if (!trimmed) return { ok: false, error: 'Nombre requerido' }
-  user.name = trimmed
-  user.updatedAt = Date.now()
-  saveMeta(storage, meta)
+  const applied = applyProfilePatch(user, patch)
+  if (!applied.ok) return applied
+  saveMeta(storage, meta, space)
+  const touchesSyncMeta = ['name', 'city', 'sex', 'theme'].some((key) => (
+    Object.prototype.hasOwnProperty.call(patch, key)
+  ))
+  if (touchesSyncMeta) bumpUpdatedAt(storage, keysFor(userId, space))
   return { ok: true, user: cloneUser(user) }
 }
 
-export function setCloudUid(storage, userId, cloudUid) {
-  const meta = loadMeta(storage)
+export function setCloudUid(storage, userId, cloudUid, spaceId) {
+  const space = spaceOf(storage, spaceId)
+  const meta = loadMeta(storage, space)
   if (!meta) return { ok: false, error: 'Sin perfiles' }
   const user = meta.users.find((row) => row.id === userId)
   if (!user) return { ok: false, error: 'Perfil no encontrado' }
   if (cloudUid == null || cloudUid === '') delete user.cloudUid
   else user.cloudUid = String(cloudUid)
   user.updatedAt = Date.now()
-  saveMeta(storage, meta)
+  saveMeta(storage, meta, space)
   return { ok: true, user: cloneUser(user) }
 }
 
-export function deleteUser(storage, userId) {
-  const meta = loadMeta(storage)
-  if (!meta) return { ok: false, error: 'Sin perfiles' }
-  if (meta.users.length <= 1) {
-    return { ok: false, error: 'No se puede eliminar el último perfil' }
-  }
-  const index = meta.users.findIndex((row) => row.id === userId)
-  if (index < 0) return { ok: false, error: 'Perfil no encontrado' }
-  const profileKeys = keysFor(userId)
+function removeProfileKeys(storage, userId, spaceId) {
+  const profileKeys = keysFor(userId, spaceId)
   for (const key of Object.values(profileKeys)) {
     storage.removeItem(key)
   }
   storage.removeItem(updatedAtKey(profileKeys))
+  storage.removeItem(revisionKey(profileKeys))
+  storage.removeItem(lastRemoteRevisionKey(profileKeys))
+}
+
+/** Baja local sin tombstone (p. ej. el remoto ya marcó deleted). Permite dejar el espacio vacío. */
+export function removeLocalProfile(storage, userId, spaceId) {
+  const space = spaceOf(storage, spaceId)
+  const meta = loadMeta(storage, space)
+  if (!meta) return { ok: false, error: 'Sin perfiles' }
+  const index = meta.users.findIndex((row) => row.id === userId)
+  if (index < 0) return { ok: false, error: 'Perfil no encontrado' }
+  removeProfileKeys(storage, userId, space)
   meta.users.splice(index, 1)
-  if (meta.activeUserId === userId) meta.activeUserId = meta.users[0].id
-  saveMeta(storage, meta)
+  meta.activeUserId = meta.activeUserId === userId
+    ? (meta.users[0]?.id ?? null)
+    : meta.activeUserId
+  saveMeta(storage, meta, space)
   return { ok: true, meta: cloneMeta(meta) }
 }
 
-export function setActiveUser(storage, userId) {
-  const meta = loadMeta(storage)
+export function deleteUser(storage, userId, spaceId) {
+  const space = spaceOf(storage, spaceId)
+  const meta = loadMeta(storage, space)
+  if (!meta) return { ok: false, error: 'Sin perfiles' }
+  if (meta.users.length <= 1) {
+    return { ok: false, error: 'No se puede eliminar el último perfil' }
+  }
+  const profileKeys = keysFor(userId, space)
+  const revision = Number(storage.getItem(revisionKey(profileKeys))) || 0
+  const removed = removeLocalProfile(storage, userId, space)
+  if (!removed.ok) return removed
+  if (!isGuestSpace(space)) {
+    const rows = readTombstones(storage, space).filter((row) => row.profile_id !== userId)
+    rows.push({ profile_id: userId, revision: revision + 1 })
+    writeTombstones(storage, space, rows)
+  }
+  return removed
+}
+
+export function setActiveUser(storage, userId, spaceId) {
+  const space = spaceOf(storage, spaceId)
+  const meta = loadMeta(storage, space)
   if (!meta) return { ok: false, error: 'Sin perfiles' }
   if (!meta.users.some((row) => row.id === userId)) {
     return { ok: false, error: 'Perfil no encontrado' }
   }
   meta.activeUserId = userId
-  saveMeta(storage, meta)
+  saveMeta(storage, meta, space)
   return { ok: true, meta: cloneMeta(meta) }
+}
+
+export function upsertLocalProfile(storage, user, spaceId) {
+  const space = spaceOf(storage, spaceId)
+  const meta = loadMeta(storage, space) || { activeUserId: null, users: [] }
+  const next = cloneUser(user)
+  const index = meta.users.findIndex((row) => row.id === next.id)
+  if (index < 0) meta.users.push(next)
+  else meta.users[index] = next
+  if (!meta.activeUserId) meta.activeUserId = next.id
+  saveMeta(storage, meta, space)
+  return cloneUser(next)
+}
+
+export function loadImportMap(storage, uid) {
+  if (!uid) return {}
+  const raw = storage.getItem(importMapKey(uid))
+  if (raw == null || String(raw).trim() === '') return {}
+  try {
+    const data = JSON.parse(raw)
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return {}
+    const map = {}
+    for (const [src, dest] of Object.entries(data)) {
+      if (typeof src === 'string' && typeof dest === 'string' && USER_ID_RE.test(dest)) map[src] = dest
+    }
+    return map
+  } catch {
+    return {}
+  }
+}
+
+export function saveImportMap(storage, uid, map) {
+  if (!uid) return
+  storage.setItem(importMapKey(uid), JSON.stringify(map || {}))
+}
+
+export function copyProfileDomain(storage, srcKeys, destKeys, { includeSession = false } = {}) {
+  const skip = includeSession ? new Set() : new Set(['session', 'live'])
+  for (const [field, key] of Object.entries(srcKeys || {})) {
+    if (skip.has(field) || !destKeys?.[field]) continue
+    const raw = storage.getItem(key)
+    if (raw == null) continue
+    storage.setItem(destKeys[field], raw)
+  }
+  const updatedAt = storage.getItem(updatedAtKey(srcKeys))
+  if (updatedAt != null) storage.setItem(updatedAtKey(destKeys), updatedAt)
+  const revision = storage.getItem(revisionKey(srcKeys))
+  if (revision != null) storage.setItem(revisionKey(destKeys), revision)
 }
 
 function hasGlobalDomain(storage) {
@@ -163,7 +363,7 @@ function hasGlobalDomain(storage) {
 }
 
 function copyGlobalsTo(storage, userId) {
-  const dest = keysFor(userId)
+  const dest = keysFor(userId, GUEST_SPACE)
   for (const field of GLOBAL_DOMAIN_FIELDS) {
     const raw = storage.getItem(STORAGE_KEYS[field])
     if (raw == null) continue
@@ -173,11 +373,11 @@ function copyGlobalsTo(storage, userId) {
 }
 
 function seedUser(id, name, now) {
-  return { id, name, updatedAt: now }
+  return { id, name, updatedAt: now, theme: normalizeTheme() }
 }
 
 export function migrateLegacyIfNeeded(storage) {
-  const existing = loadMeta(storage)
+  const existing = loadMeta(storage, GUEST_SPACE)
   if (existing) return cloneMeta(existing)
 
   const now = Date.now()
@@ -186,8 +386,8 @@ export function migrateLegacyIfNeeded(storage) {
       activeUserId: 'armando',
       users: [seedUser('armando', 'Armando', now)],
     }
-    saveMeta(storage, meta)
-    writeSeedConfigIfMissing(storage, 'armando')
+    saveMeta(storage, meta, GUEST_SPACE)
+    writeSeedConfigIfMissing(storage, 'armando', GUEST_SPACE, seedFor('armando'))
     return cloneMeta(meta)
   }
 
@@ -199,8 +399,8 @@ export function migrateLegacyIfNeeded(storage) {
       seedUser('novia', 'Novia', now),
     ],
   }
-  saveMeta(storage, meta)
-  writeSeedConfigIfMissing(storage, 'armando')
-  writeSeedConfigIfMissing(storage, 'novia')
+  saveMeta(storage, meta, GUEST_SPACE)
+  writeSeedConfigIfMissing(storage, 'armando', GUEST_SPACE, seedFor('armando'))
+  writeSeedConfigIfMissing(storage, 'novia', GUEST_SPACE, seedFor('novia'))
   return cloneMeta(meta)
 }

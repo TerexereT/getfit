@@ -8,12 +8,21 @@ function levelOf(session) {
   return session.level ?? session.levelId
 }
 
+function isStrengthOnlySession(session) {
+  return session?.mode === 'strength-only'
+    || session?.cardio?.mode === 'strength-only'
+}
+
+function countableSessions(sessions) {
+  return sessions.filter((session) => !isStrengthOnlySession(session))
+}
+
 /**
  * @param {{level:number, recentSessions?:object[]}} input
  * @returns {{action:'offer-level'|'repeat'|'none', level?:number, reason:string}}
  */
 export function suggestNext({ level, recentSessions } = {}) {
-  const sessions = Array.isArray(recentSessions) ? recentSessions : []
+  const sessions = countableSessions(Array.isArray(recentSessions) ? recentSessions : [])
   const atLevel = sessions.filter((session) => levelOf(session) === level)
 
   if (level >= 3) {

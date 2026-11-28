@@ -157,6 +157,12 @@ export const SEED_PLAN = deepFreeze({
   },
 })
 
+const MSG_EX_NAME = 'Nombre requerido'
+const MSG_EX_SETS = 'Series enteras mayores a 0'
+const MSG_EX_REPS = 'Rango de repeticiones positivas y ordenado'
+const MSG_EX_REST = 'Descanso en segundos enteros mayores a 0'
+const NAME_MAX = 40
+
 /** Trote planeado de un nivel: bloques × segundos de jog por tramo. */
 export function plannedJogSec(level) {
   return level.blocks * level.jogSec
@@ -169,4 +175,161 @@ export function plannedJogSec(level) {
 export function snapshotPlan(plan) {
   const clone = structuredClone(plan ?? SEED_PLAN)
   return deepFreeze(clone)
+}
+
+export function collectStrengthItems(strength) {
+  return {
+    upper: Array.isArray(strength?.upper) ? strength.upper : [],
+    semana1: Array.isArray(strength?.lower?.semana1) ? strength.lower.semana1 : [],
+    semana2: Array.isArray(strength?.lower?.semana2) ? strength.lower.semana2 : [],
+  }
+}
+
+function positiveInt(value) {
+  return Number.isInteger(value) && value > 0
+}
+
+function usedExerciseIds(strength) {
+  const { upper, semana1, semana2 } = collectStrengthItems(strength)
+  return new Set(
+    [...upper, ...semana1, ...semana2]
+      .map((item) => (typeof item?.id === 'string' ? item.id : ''))
+      .filter(Boolean),
+  )
+}
+
+function lowerLists(strength, legsWeek) {
+  const { semana1, semana2 } = collectStrengthItems(strength)
+  return legsWeek === 2 ? [semana2, semana1] : [semana1, semana2]
+}
+
+function findStrengthItem(strength, id, extras = {}) {
+  if (typeof id !== 'string' || !id) return null
+  const { upper } = collectStrengthItems(strength)
+  const lowers = lowerLists(strength, extras.legsWeek)
+  const lists = extras.group === 'lower'
+    ? [...lowers, upper]
+    : extras.group === 'upper'
+      ? [upper, ...lowers]
+      : [upper, ...lowers]
+  for (const list of lists) {
+    const found = list.find((item) => item?.id === id)
+    if (found) return found
+  }
+  return null
+}
+
+export function validateStrengthExercise(item) {
+  const source = item && typeof item === 'object' && !Array.isArray(item) ? item : {}
+  const errors = {}
+  if (typeof source.name !== 'string' || !source.name.trim()) errors.name = MSG_EX_NAME
+  if (!positiveInt(source.sets)) errors.sets = MSG_EX_SETS
+  const minOk = positiveInt(source.repsMin)
+  const maxOk = positiveInt(source.repsMax)
+  if (!minOk || !maxOk || source.repsMin > source.repsMax) errors.reps = MSG_EX_REPS
+  if (!positiveInt(source.restSec)) errors.restSec = MSG_EX_REST
+  if (typeof source.id !== 'string' || !source.id.trim()) errors.id = 'ID requerido'
+  return { ok: Object.keys(errors).length === 0, errors }
+}
+
+export function validateStrengthCatalog(strength) {
+  const lists = collectStrengthItems(strength)
+  const errors = {}
+  for (const [key, list] of Object.entries(lists)) {
+    list.forEach((item, index) => {
+      const result = validateStrengthExercise(item)
+      if (!result.ok) errors[`${key}.${index}`] = result.errors
+    })
+  }
+  return { ok: Object.keys(errors).length === 0, errors }
+}
+
+export function newExerciseId(strength) {
+  const used = usedExerciseIds(strength)
+  let id = ''
+  do {
+    const stamp = Date.now().toString(36)
+    const rand = Math.random().toString(36).slice(2, 8).padEnd(6, '0')
+    id = `ex-${stamp}-${rand}`
+  } while (used.has(id))
+  return id
+}
+
+export function blankStrengthExercise(strength) {
+  return {
+    id: newExerciseId(strength),
+    name: 'Nuevo ejercicio',
+    sets: 1,
+    repsMin: 8,
+    repsMax: 8,
+    restSec: 90,
+    side: null,
+  }
+}
+
+function extrasForList(listKey) {
+  if (listKey === 'upper') return { group: 'upper' }
+  if (listKey === 'semana2') return { group: 'lower', legsWeek: 2 }
+  if (listKey === 'semana1') return { group: 'lower', legsWeek: 1 }
+  return {}
+}
+
+function normalizeStrengthExercise(raw, catalog, listKey) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const id = typeof source.id === 'string' && source.id.trim()
+    ? source.id.trim()
+    : newExerciseId(catalog)
+  const prev = findStrengthItem(catalog, id, extrasForList(listKey))
+  const exercise = {
+    id,
+    name: typeof source.name === 'string' ? source.name.trim().slice(0, NAME_MAX) : '',
+    sets: source.sets,
+    repsMin: source.repsMin,
+    repsMax: source.repsMax,
+    restSec: source.restSec,
+    side: prev?.side ?? source.side ?? null,
+  }
+  const variants = Array.isArray(prev?.variants)
+    ? prev.variants.slice()
+    : (Array.isArray(source.variants) ? source.variants.slice() : [])
+  if (variants.length) exercise.variants = variants
+  const cue = prev?.cue ?? source.cue
+  if (cue != null) exercise.cue = cue
+  return exercise
+}
+
+function emptyStrength() {
+  return { upper: [], lower: { semana1: [], semana2: [] } }
+}
+
+/** Pisa una lista del catálogo. Conserva lateralidad/variantes/cue del ID existente. */
+export function replaceStrengthList(plan, listKey, nextList) {
+  const current = structuredClone(plan && typeof plan === 'object' ? plan : SEED_PLAN)
+  if (!current.strength || typeof current.strength !== 'object') current.strength = emptyStrength()
+  if (!current.strength.lower || typeof current.strength.lower !== 'object') {
+    current.strength.lower = { semana1: [], semana2: [] }
+  }
+  const previous = structuredClone(plan?.strength ?? current.strength)
+  const normalized = (Array.isArray(nextList) ? nextList : []).map((item) => (
+    normalizeStrengthExercise(item, previous, listKey)
+  ))
+  const candidate = structuredClone(current.strength)
+  if (!candidate.lower || typeof candidate.lower !== 'object') {
+    candidate.lower = { semana1: [], semana2: [] }
+  }
+  if (listKey === 'upper') candidate.upper = normalized
+  else if (listKey === 'semana1') candidate.lower.semana1 = normalized
+  else if (listKey === 'semana2') candidate.lower.semana2 = normalized
+  else return { ok: false, errors: { list: 'Lista desconocida' }, plan }
+  const checked = validateStrengthCatalog(candidate)
+  if (!checked.ok) return { ok: false, errors: checked.errors, plan }
+  current.strength = candidate
+  return { ok: true, plan: current, errors: {} }
+}
+
+export function exerciseNameFromSnapshot(planSnapshot, exerciseId, extras = {}) {
+  if (typeof exerciseId !== 'string' || !exerciseId) return ''
+  const found = findStrengthItem(planSnapshot?.strength, exerciseId, extras)
+  const name = typeof found?.name === 'string' ? found.name.trim() : ''
+  return name || exerciseId
 }

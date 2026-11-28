@@ -254,3 +254,28 @@ export function summaries(storage, keys = STORAGE_KEYS) {
     })),
   }
 }
+
+/** Fecha de la salida: `startedAt` y, si falta, `savedAt`. */
+export function sessionDateMs(row) {
+  if (Number.isFinite(row?.startedAt)) return row.startedAt
+  if (Number.isFinite(row?.savedAt)) return row.savedAt
+  return null
+}
+
+export function buildHistoryFocus({ profileId, sessionId, dateMs, filtered = true } = {}) {
+  if (!profileId || !sessionId) return null
+  return {
+    profileId: String(profileId),
+    sessionId: String(sessionId),
+    dateMs: Number.isFinite(dateMs) ? dateMs : null,
+    filtered: filtered !== false,
+  }
+}
+
+export function resolveHistoryFocus(focus, { profileId, session } = {}) {
+  if (!focus || !focus.profileId || !focus.sessionId) return { ok: false, reason: 'empty' }
+  if (profileId !== focus.profileId) return { ok: false, reason: 'profile' }
+  if (!session || session.id !== focus.sessionId) return { ok: false, reason: 'missing' }
+  const dateMs = sessionDateMs(session) ?? (Number.isFinite(focus.dateMs) ? focus.dateMs : null)
+  return { ok: true, session, dateMs, filtered: focus.filtered !== false }
+}

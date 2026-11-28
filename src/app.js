@@ -1,4 +1,12 @@
-import { APP_NAME, CACHE_NAME, STORAGE_KEYS, keysFor } from './config.js'
+import {
+  APP_NAME,
+  CACHE_NAME,
+  STORAGE_KEYS,
+  keysFor,
+  readSpaceId,
+  normalizeTheme,
+  applyDocumentTheme,
+} from './config.js'
 import { parseCacheName, remoteIsNewer, withTimeout } from './update.js'
 import { createStore } from './store.js'
 import { formatClock, routineSummary, routineTotals } from './format.js'
@@ -11,7 +19,14 @@ import { applyViewport, measureCssViewportHeights, measureEnvTopPx } from './vie
 import { buildReport } from './diag.js'
 import { bugTitleFromText, buildBugIssueBody, buildBugIssueUrl } from './bugReport.js'
 import { detectEnv, installGuide, shouldOffer } from './install.js'
-import { snapshotPlan, plannedJogSec } from './plan.js'
+import {
+  snapshotPlan,
+  plannedJogSec,
+  collectStrengthItems,
+  replaceStrengthList,
+  blankStrengthExercise,
+  exerciseNameFromSnapshot,
+} from './plan.js'
 import { TIME_ZONE, localYmd, zonedIso } from './calendar.js'
 import { suggestNext } from './progression.js'
 import {
@@ -31,12 +46,24 @@ import {
   REST_TAIL_MS,
   restClosedAt,
   restNextSetAt,
+  hasApplicableStrength,
 } from './strength.js'
-import { saveSession as persistHistory, listSessions, getSession, editSession, acceptLevel, rangeBounds } from './history.js'
+import {
+  saveSession as persistHistory,
+  listSessions,
+  getSession,
+  editSession,
+  acceptLevel,
+  rangeBounds,
+  sessionDateMs,
+  buildHistoryFocus,
+  resolveHistoryFocus,
+} from './history.js'
 import {
   sanitizeConfig,
   seedFor,
   resolveRoutine,
+  resolveRunMode,
   effectiveGaps,
   applyResolvedDose,
   gapAfterCardio,
@@ -51,6 +78,8 @@ import {
   renameUser,
   deleteUser,
   setActiveUser,
+  loadMeta,
+  updateProfile,
 } from './users.js'
 import { bumpUpdatedAt } from './sync.js'
 import {
@@ -60,6 +89,11 @@ import {
   signUp as cuentaSignUp,
   signOut as cuentaSignOut,
   recoverPassword as cuentaRecover,
+  updatePassword as cuentaUpdatePassword,
+  generateSuggestedPassword,
+  getSignedInUser,
+  setAccountStatus,
+  spaceKeysAfterAuth,
 } from './supabaseClient.js'
 
 let store
@@ -67,7 +101,7 @@ let activeKeys = STORAGE_KEYS
 let activeUserId = null
 let profileGate = false
 let pendingProfileId = null
-const TABS = new Set(['hoy', 'historial', 'rutina', 'ajustes'])
+const TABS = new Set(['hoy', 'historial', 'rutina', 'perfil'])
 const TABBAR_ALSO = new Set(['rutinas', 'editor'])
 const GAP_AFTER = ['commute', 'cardio', 'strength']
 const GAP_AFTER_LABEL = {
@@ -144,6 +178,7 @@ const spoterCued = new Map()
 const SPOTER_PLAY_MS = 3000
 const SPOTER_DEAD = '_dead'
 let histAnchorMs = Date.now()
+let historyFocus = null
 let openOutingId = null
 const lastCustomCover = new Map()
 const HIST_GRAINS = ['day', 'week', 'month', 'year']
@@ -190,6 +225,7 @@ function parseHash() {
   if (head === 'editor') return { view: 'editor', id: id || 'nueva' }
   if (head === 'instalar') return { view: 'instalar', id: '' }
   if (head === 'jornada') return { view: 'jornada', id }
+  if (head === 'ajustes') return { view: 'ajustes', id: '' }
   if (TABS.has(head) || SESSION_VIEWS.has(head) || head === 'rutinas') return { view: head, id: '' }
   return { view: 'hoy', id: '' }
 }
@@ -391,6 +427,9 @@ function syncSessionFab(show) {
 }
 
 function sessionTarget() {
+  if (sessionState?.mode === 'strength-only') {
+    return live.view === 'resumen' ? 'resumen' : 'fuerza'
+  }
   if (live.pendingGap && live.pendingGap.endedAt == null) return 'traslado'
   if (live.view === 'fuerza' || live.view === 'resumen' || live.view === 'curso' || live.view === 'traslado') {
     return live.view
@@ -445,11 +484,57 @@ function showView(name) {
   if (active) active.scrollTop = 0
 }
 
+function spaceKeys(userId) {
+  return keysFor(userId, readSpaceId(localStorage))
+}
+
 function bindUser(userId) {
+  if (historyFocus && historyFocus.profileId !== userId) historyFocus = null
   activeUserId = userId
-  activeKeys = keysFor(userId)
+  activeKeys = userId ? spaceKeys(userId) : keysFor('_', readSpaceId(localStorage))
   store = createStore(localStorage, activeKeys)
   histAnchorMs = Date.now()
+  const user = listUsers(localStorage).find((row) => row.id === userId)
+  applyDocumentTheme(document, user?.theme)
+  paintThemeControls()
+}
+
+function dropInMemorySession() {
+  stopLoops()
+  clearRest()
+  try { clearGapClock() } catch { /* ok */ }
+  try { clearSpoterTick() } catch { /* ok */ }
+  try { clearAudioWatch() } catch { /* ok */ }
+  Promise.resolve(releaseWakeLock()).catch(() => {})
+  sessionState = null
+}
+
+function hydrateSessionFromActiveKeys() {
+  live = { ...emptyLive(), ...readLive() }
+  const raw = readSessionRaw()
+  const restored = raw ? session.restore(raw) : null
+  sessionState = restored?.planSnapshot ? restored : null
+}
+
+function rebindFromMeta() {
+  const prevKey = activeKeys?.session
+  const bound = spaceKeysAfterAuth(localStorage)
+  const nextId = bound.userId
+  const nextKeys = bound.keys
+  if (prevKey && prevKey !== nextKeys.session) dropInMemorySession()
+  bindUser(nextId)
+  if (prevKey && prevKey !== activeKeys.session) hydrateSessionFromActiveKeys()
+}
+
+function applyAuthResult(result, form) {
+  const authed = Boolean((result?.ok || getSignedInUser()) && !result?.confirmEmail)
+  if (!authed) {
+    if (result?.ok && form?.elements?.password) form.elements.password.value = ''
+    return
+  }
+  form?.reset()
+  rebindFromMeta()
+  restoreOrRoute()
 }
 
 function cuentaCtx() {
@@ -481,7 +566,7 @@ function route() {
       syncSessionFab(true)
       return
     }
-    if (TABS.has(view) || view === 'rutinas' || view === 'editor' || view === 'instalar') {
+    if (TABS.has(view) || view === 'rutinas' || view === 'editor' || view === 'instalar' || view === 'ajustes') {
       clearRest()
       if (view === 'instalar') {
         showView('instalar')
@@ -495,6 +580,7 @@ function route() {
         else if (view === 'historial') renderHistory()
         else if (view === 'rutina') renderRutina()
         else if (view === 'rutinas') renderRoutines()
+        else if (view === 'perfil') renderProfile()
         else renderSettings()
       }
       syncSessionFab(true)
@@ -531,6 +617,7 @@ function route() {
   else if (view === 'historial') renderHistory()
   else if (view === 'rutina') renderRutina()
   else if (view === 'rutinas') renderRoutines()
+  else if (view === 'perfil') renderProfile()
   else renderSettings()
 }
 
@@ -1579,11 +1666,7 @@ function renderHome() {
   const sessions = listSessions(localStorage, activeKeys)
   const suggestion = suggestNext({
     level: level.id,
-    recentSessions: sessions.map((row) => ({
-      level: row.level ?? row.levelId,
-      feel: row.feel,
-      discomfort: row.discomfort,
-    })),
+    recentSessions: sessions.map(hintForSuggest),
   })
   const offer = el('offer-card')
   if (offer) {
@@ -1834,9 +1917,33 @@ function renderSettings() {
   }
   const diag = el('diag')
   if (diag) diag.textContent = buildReport(collectSnapshot())
-  renderProfiles()
+  paintThemeControls()
   renderSpoterSettings()
-  renderCuenta()
+}
+
+function paintThemeControls() {
+  const user = listUsers(localStorage).find((row) => row.id === activeUserId)
+  const theme = normalizeTheme(user?.theme)
+  const fieldset = el('profile-theme')
+  if (fieldset) fieldset.disabled = !user
+  document.querySelectorAll('input[name="theme"]').forEach((input) => {
+    input.checked = input.value === theme
+    input.disabled = !user
+  })
+  const help = el('profile-theme-help')
+  if (help) {
+    help.textContent = user
+      ? 'El color se guarda en el perfil activo.'
+      : 'Creá un perfil para elegir color.'
+  }
+}
+
+function persistThemeFromUi(value) {
+  if (!hasActiveProfile()) return
+  const theme = normalizeTheme(value)
+  updateProfile(localStorage, activeUserId, { theme })
+  applyDocumentTheme(document, theme)
+  paintThemeControls()
 }
 
 function renderSpoterSettings() {
@@ -2044,6 +2151,174 @@ function renderGapCard(gap) {
   return card
 }
 
+const STRENGTH_LISTS = [
+  { key: 'upper', title: 'Tren superior' },
+  { key: 'semana1', title: 'Piernas · semana 1' },
+  { key: 'semana2', title: 'Piernas · semana 2' },
+]
+
+function strengthListOf(plan, listKey) {
+  const lists = collectStrengthItems(plan?.strength)
+  if (listKey === 'upper') return lists.upper.slice()
+  if (listKey === 'semana1') return lists.semana1.slice()
+  return lists.semana2.slice()
+}
+
+function setStrengthEditorStatus(text, isError) {
+  const node = el('strength-editor-status')
+  if (!node) return
+  node.textContent = text || ''
+  node.hidden = !text
+  node.classList.toggle('err', Boolean(isError && text))
+}
+
+function persistStrengthList(listKey, nextList, { rerender = true } = {}) {
+  const current = store.getPlan()
+  const result = replaceStrengthList(current, listKey, nextList)
+  if (!result.ok) {
+    const first = Object.values(result.errors || {}).find((row) => row && typeof row === 'object')
+    const message = first?.name || first?.sets || first?.reps || first?.restSec || first?.id
+      || 'Revisá el ejercicio'
+    setStrengthEditorStatus(message, true)
+    return false
+  }
+  store.savePlan(result.plan)
+  setStrengthEditorStatus('')
+  if (rerender) renderStrengthEditor()
+  return true
+}
+
+function draftExerciseFromCard(card, fallback) {
+  const name = card.querySelector('[data-ex-name]')?.value ?? fallback.name
+  const sets = Math.trunc(Number(card.querySelector('[data-ex-sets]')?.value))
+  const repsMin = Math.trunc(Number(card.querySelector('[data-ex-reps-min]')?.value))
+  const repsMax = Math.trunc(Number(card.querySelector('[data-ex-reps-max]')?.value))
+  const restSec = Math.trunc(Number(card.querySelector('[data-ex-rest]')?.value))
+  return {
+    ...fallback,
+    id: fallback.id,
+    name,
+    sets,
+    repsMin,
+    repsMax,
+    restSec,
+  }
+}
+
+function renderStrengthExerciseCard(plan, listKey, item, index, total) {
+  const card = document.createElement('div')
+  card.className = 'ex-edit glass'
+  card.dataset.exId = item.id
+  card.innerHTML = `<div class="ex-edit-head">
+      <div class="field" style="margin:0;flex:1">
+        <label>Nombre</label>
+        <input class="input" data-ex-name maxlength="40" autocomplete="off">
+      </div>
+      <div class="ex-edit-tools">
+        <button class="icon-btn" type="button" data-ex-up aria-label="Subir">↑</button>
+        <button class="icon-btn" type="button" data-ex-down aria-label="Bajar">↓</button>
+        <button class="icon-btn" type="button" data-ex-remove aria-label="Quitar">×</button>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="field" style="margin:0">
+        <label>Series</label>
+        <input class="input num" data-ex-sets inputmode="numeric">
+      </div>
+      <div class="field" style="margin:0">
+        <label>Descanso (s)</label>
+        <input class="input num" data-ex-rest inputmode="numeric">
+      </div>
+      <div class="field" style="margin:0">
+        <label>Reps mín</label>
+        <input class="input num" data-ex-reps-min inputmode="numeric">
+      </div>
+      <div class="field" style="margin:0">
+        <label>Reps máx</label>
+        <input class="input num" data-ex-reps-max inputmode="numeric">
+      </div>
+    </div>`
+  card.querySelector('[data-ex-name]').value = item.name || ''
+  card.querySelector('[data-ex-sets]').value = String(item.sets ?? '')
+  card.querySelector('[data-ex-rest]').value = String(item.restSec ?? '')
+  card.querySelector('[data-ex-reps-min]').value = String(item.repsMin ?? '')
+  card.querySelector('[data-ex-reps-max]').value = String(item.repsMax ?? '')
+  const up = card.querySelector('[data-ex-up]')
+  const down = card.querySelector('[data-ex-down]')
+  if (up) up.disabled = index === 0
+  if (down) down.disabled = index >= total - 1
+  const persist = () => {
+    const list = strengthListOf(store.getPlan(), listKey)
+    const at = list.findIndex((row) => row.id === item.id)
+    if (at < 0) return
+    list[at] = draftExerciseFromCard(card, list[at])
+    persistStrengthList(listKey, list, { rerender: false })
+  }
+  for (const input of card.querySelectorAll('input')) {
+    input.addEventListener('change', persist)
+  }
+  up?.addEventListener('click', () => {
+    if (index === 0) return
+    const list = strengthListOf(store.getPlan(), listKey)
+    const at = list.findIndex((row) => row.id === item.id)
+    if (at <= 0) return
+    const swap = list[at - 1]
+    list[at - 1] = list[at]
+    list[at] = swap
+    persistStrengthList(listKey, list)
+  })
+  down?.addEventListener('click', () => {
+    const list = strengthListOf(store.getPlan(), listKey)
+    const at = list.findIndex((row) => row.id === item.id)
+    if (at < 0 || at >= list.length - 1) return
+    const swap = list[at + 1]
+    list[at + 1] = list[at]
+    list[at] = swap
+    persistStrengthList(listKey, list)
+  })
+  card.querySelector('[data-ex-remove]')?.addEventListener('click', () => {
+    const list = strengthListOf(store.getPlan(), listKey).filter((row) => row.id !== item.id)
+    persistStrengthList(listKey, list)
+  })
+  return card
+}
+
+function renderStrengthEditor() {
+  const host = el('strength-editor')
+  if (!host) return
+  const plan = store.getPlan()
+  host.replaceChildren()
+  for (const spec of STRENGTH_LISTS) {
+    const list = strengthListOf(plan, spec.key)
+    const block = document.createElement('div')
+    block.className = 'set-card card glass'
+    const title = document.createElement('div')
+    title.className = 'set-title'
+    title.textContent = spec.title
+    block.append(title)
+    const stack = document.createElement('div')
+    stack.className = 'ex-edit-list'
+    list.forEach((item, index) => {
+      stack.append(renderStrengthExerciseCard(plan, spec.key, item, index, list.length))
+    })
+    block.append(stack)
+    const add = document.createElement('button')
+    add.type = 'button'
+    add.className = 'btn ghost block'
+    add.style.minHeight = '56px'
+    add.style.marginTop = '10px'
+    add.textContent = 'Agregar ejercicio'
+    add.addEventListener('click', () => {
+      const current = store.getPlan()
+      const next = strengthListOf(current, spec.key)
+      next.push(blankStrengthExercise(current.strength))
+      persistStrengthList(spec.key, next)
+    })
+    block.append(add)
+    host.append(block)
+  }
+}
+
 function renderRutina() {
   const settings = store.getSettings()
   const config = readRoutineConfig()
@@ -2065,7 +2340,7 @@ function renderRutina() {
   const commuteWrap = el('pref-commute-mode-wrap')
   if (commuteWrap) commuteWrap.hidden = config.commute === 'none'
   const orderWrap = el('pref-order-wrap')
-  if (orderWrap) orderWrap.hidden = config.cardio === 'none' || config.strength === 'none'
+  if (orderWrap) orderWrap.hidden = config.cardio === 'none' && config.strength === 'none'
   const status = el('outing-status')
   if (status) {
     status.textContent = config.source === 'manual'
@@ -2111,6 +2386,18 @@ function renderRutina() {
   if (addMinutes) {
     addMinutes.hidden = document.querySelector('input[name="gap-new-mode"]:checked')?.value !== 'timed'
   }
+  renderSpoterSettings()
+  renderStrengthEditor()
+}
+
+function hasActiveProfile() {
+  return Boolean(activeUserId) && listUsers(localStorage).some((row) => row.id === activeUserId)
+}
+
+function requireProfile() {
+  if (hasActiveProfile()) return true
+  setHash('#perfil')
+  return false
 }
 
 function openJornadaDialog() {
@@ -2118,18 +2405,36 @@ function openJornadaDialog() {
     openSessionView(sessionTarget(), { replace: true })
     return
   }
+  if (!requireProfile()) return
   const settings = store.getSettings()
   const snap = snapshotForRun()
+  const config = readRoutineConfig()
+  const strengthOnly = resolveRunMode(config, snap.levels) === 'strength-only'
+  const canStart = !strengthOnly || hasApplicableStrength(snap, settings.legsWeek)
   const levelId = snap.levelId || settings.activeLevelId
   const level = (snap.levels || []).find((row) => row.id === levelId) || activeLevelOf(snap, settings)
   const outing = nextOuting()
-  setText(el('dlg-j-t'), outing ? formatOuting(outing.atIso) : `Nivel ${level.id}`)
-  setText(el('dlg-j-copy'), outing
-    ? `${TIME_ZONE}. Confirmá para arrancar la salida del perfil activo.`
-    : 'Confirmá para arrancar la salida del perfil activo.')
-  setText(el('dlg-j-level'), String(level.id))
-  setText(el('dlg-j-jog'), formatClock(plannedJogSec(level)))
-  setText(el('dlg-j-blocks'), String(level.blocks))
+  const walk = el('dlg-walk')
+  if (walk) walk.hidden = strengthOnly
+  const startBtn = el('dlg-start')
+  if (startBtn) startBtn.disabled = !canStart
+  if (strengthOnly) {
+    setText(el('dlg-j-t'), 'Fuerza')
+    setText(el('dlg-j-copy'), canStart
+      ? 'Confirmá para abrir la fuerza del perfil activo. Sin cronómetro de cardio.'
+      : 'Agregá al menos un ejercicio de fuerza en Rutina para iniciar.')
+    setText(el('dlg-j-level'), '—')
+    setText(el('dlg-j-jog'), '—')
+    setText(el('dlg-j-blocks'), '—')
+  } else {
+    setText(el('dlg-j-t'), outing ? formatOuting(outing.atIso) : `Nivel ${level.id}`)
+    setText(el('dlg-j-copy'), outing
+      ? `${TIME_ZONE}. Confirmá para arrancar la salida del perfil activo.`
+      : 'Confirmá para arrancar la salida del perfil activo.')
+    setText(el('dlg-j-level'), String(level.id))
+    setText(el('dlg-j-jog'), formatClock(plannedJogSec(level)))
+    setText(el('dlg-j-blocks'), String(level.blocks))
+  }
   openDialog('dlg-jornada')
 }
 
@@ -2474,6 +2779,7 @@ function tickUI() {
   if (!sessionState) return
   const onHoy = Boolean(document.querySelector('[data-screen="hoy"]:not([hidden])'))
   if (onHoy) paintResumeCard()
+  if (sessionState.mode === 'strength-only') return
   const routine = currentRoutine()
   if (!routine) {
     finishSession()
@@ -2654,14 +2960,28 @@ function beginRun(mode) {
   const levelId = snap.levelId || settings.activeLevelId
   sessionState = session.start(`level-${levelId}`, Date.now(), { mode, planSnapshot: snap })
   live.strength = createStrengthState({ planSnapshot: snap, legsWeek: settings.legsWeek })
-  live.view = 'curso'
   live.gapsRun = []
-  live.strengthStartedAt = null
   live.rest = null
-  live.setStartedAt = null
   live.pendingGap = null
   live.restingExerciseId = null
   live.spoter = null
+  if (mode === 'strength-only') {
+    const now = Date.now()
+    live.view = 'fuerza'
+    live.strengthStartedAt = now
+    live.setStartedAt = now
+    if (spoterOn()) ensureLiveSpoter()
+    writeLive()
+    writeSession(sessionState)
+    resetRunChrome()
+    setLocked(false)
+    clearBanners()
+    goToStrength()
+    return
+  }
+  live.view = 'curso'
+  live.strengthStartedAt = null
+  live.setStartedAt = null
   if (spoterOn()) ensureLiveSpoter()
   writeLive()
   writeSession(sessionState)
@@ -2677,6 +2997,17 @@ function beginRun(mode) {
 }
 
 function startSession() {
+  const settings = store.getSettings()
+  const snap = snapshotForRun()
+  const mode = resolveRunMode(readRoutineConfig(), snap.levels)
+  if (mode === 'strength-only') {
+    if (!hasApplicableStrength(snap, settings.legsWeek)) {
+      openJornadaDialog()
+      return
+    }
+    beginRun('strength-only')
+    return
+  }
   beginRun('intervals')
 }
 
@@ -2962,6 +3293,7 @@ function wireHold(button, onDone) {
 
 function onVisible() {
   if (document.visibilityState !== 'visible' || !sessionState) return
+  if (sessionState.mode === 'strength-only') return
   askWake()
   const routine = currentRoutine()
   if (routine && audioReady && sessionState.pausedAt == null) {
@@ -2997,6 +3329,11 @@ function restoreOrRoute() {
     })
   }
   resetRunChrome()
+  if (restored.mode === 'strength-only') {
+    const view = live.view === 'resumen' ? 'resumen' : 'fuerza'
+    openSessionView(view, { replace: true })
+    return
+  }
   if (live.view === 'fuerza' || live.view === 'resumen' || live.view === 'traslado') {
     openSessionView(live.view, { replace: true })
     return
@@ -3475,6 +3812,26 @@ function setsList(exercise) {
   return list
 }
 
+function hintForSuggest(row) {
+  return {
+    level: row.level ?? row.levelId,
+    feel: row.feel,
+    discomfort: row.discomfort,
+    mode: row.mode ?? row.cardio?.mode,
+  }
+}
+
+function sessionIsStrengthOnly(row) {
+  return row?.mode === 'strength-only' || row?.cardio?.mode === 'strength-only'
+}
+
+function strengthLabel(row, exerciseId, extras = {}) {
+  return exerciseNameFromSnapshot(row?.planSnapshot, exerciseId, {
+    legsWeek: extras.legsWeek ?? row?.legsWeek ?? row?.planSnapshot?.legsWeek,
+    group: extras.group,
+  })
+}
+
 function renderSummary() {
   const cardio = sessionState || {}
   const strength = countedStrength(live.strength)
@@ -3482,14 +3839,18 @@ function renderSummary() {
   const hurt = document.querySelector('input[name="hurt"]:checked')?.value === 'yes'
   const sessions = listSessions(localStorage, activeKeys)
   const levelId = cardio.planSnapshot?.levelId || store.getSettings().activeLevelId
+  const strengthOnly = sessionIsStrengthOnly(cardio)
   const suggestion = suggestNext({
     level: levelId,
     recentSessions: [
-      ...sessions.map((row) => ({ level: row.level ?? row.levelId, feel: row.feel, discomfort: row.discomfort })),
-      { level: levelId, feel, discomfort: hurt },
+      ...sessions.map(hintForSuggest),
+      hintForSuggest({ ...cardio, level: levelId, feel, discomfort: hurt }),
     ],
   })
-  if (suggestion.action === 'offer-level') {
+  if (strengthOnly) {
+    setText(el('summary-next-title'), 'Fuerza')
+    setText(el('summary-next-copy'), 'Esta salida no cuenta para subir el nivel de trote.')
+  } else if (suggestion.action === 'offer-level') {
     setText(el('summary-next-title'), `Ofrecer nivel ${suggestion.level}`)
     setText(el('summary-next-copy'), 'No se aplica solo. Las piernas siguen en semana 1.')
   } else if (hurt || feel === 'too_hard') {
@@ -3501,14 +3862,16 @@ function renderSummary() {
   }
   const host = el('summary-body')
   host.replaceChildren()
-  const cardioCard = document.createElement('div')
-  cardioCard.className = 'summary-card card'
-  const jog = formatClock(Math.floor((cardio.actualJogMs || 0) / 1000))
-  const status = cardio.arrivedAt ? 'Adaptada' : cardio.mode === 'walk-only' ? 'Solo caminata' : 'Completa'
-  cardioCard.innerHTML = `<div class="sess-head"><span class="sess-name">Cardio</span><span class="badge">${status}</span></div>
+  if (!strengthOnly) {
+    const cardioCard = document.createElement('div')
+    cardioCard.className = 'summary-card card'
+    const jog = formatClock(Math.floor((cardio.actualJogMs || 0) / 1000))
+    const status = cardio.arrivedAt ? 'Adaptada' : cardio.mode === 'walk-only' ? 'Solo caminata' : 'Completa'
+    cardioCard.innerHTML = `<div class="sess-head"><span class="sess-name">Cardio</span><span class="badge">${status}</span></div>
     <div class="rows"><div class="row"><span>Trote real</span><b class="num">${jog}</b></div>
     <div class="row"><span>Nivel usado</span><b>${levelId}</b></div></div>`
-  host.append(cardioCard)
+    host.append(cardioCard)
+  }
   const gaps = live.gapsRun || []
   if (gaps.length > 0) {
     const gapCard = document.createElement('div')
@@ -3526,7 +3889,12 @@ function renderSummary() {
   forceCard.className = 'summary-card card'
   const rows = strength.length
     ? strength.map((item) => {
-      if (item.omitted && item.sets.length === 0) return `<div class="row"><span>${item.exerciseId}</span><b>Omitido</b></div>`
+      const liveEx = live.strength?.exercises?.find((ex) => ex.id === item.exerciseId)
+      const name = strengthLabel(cardio, item.exerciseId, {
+        group: liveEx?.group,
+        legsWeek: live.strength?.legsWeek ?? cardio.planSnapshot?.legsWeek,
+      })
+      if (item.omitted && item.sets.length === 0) return `<div class="row"><span>${name}</span><b>Omitido</b></div>`
       const parts = item.sets.map((set) => {
         const side = set.side ? `${set.side} ` : ''
         const setMs = Number.isFinite(set.startedAt) && Number.isFinite(set.endedAt)
@@ -3539,10 +3907,10 @@ function renderSummary() {
         const restClock = restMs != null ? ` descanso ${formatClock(Math.floor(restMs / 1000))}` : ''
         return `${side}${set.reps}${setClock}${restClock}`
       }).join(', ')
-      return `<div class="row"><span>${item.exerciseId} · ${variantLabel(item.variant)}</span><b>${parts || '—'}</b></div>`
+      return `<div class="row"><span>${name} · ${variantLabel(item.variant)}</span><b>${parts || '—'}</b></div>`
     }).join('')
     : '<div class="row"><span>Sin series</span><b>—</b></div>'
-  forceCard.innerHTML = `<div class="sess-head"><span class="sess-name">Series × reps</span></div><div class="rows">${rows}</div>`
+  forceCard.innerHTML = `<div class="sess-head"><span class="sess-name">Fuerza</span></div><div class="rows">${rows}</div>`
   host.append(forceCard)
   const cfg = readSpoter()
   const sumBox = el('sum-spoter')
@@ -3589,15 +3957,15 @@ function saveCurrentSession() {
     feel,
     discomfort: hurt,
     discomfortNote: el('hurt-note')?.value || undefined,
-    status: sessionState.arrivedAt ? 'adapted' : sessionState.mode === 'walk-only' ? 'walk-only' : 'complete',
+    status: sessionState.mode === 'strength-only'
+      ? 'complete'
+      : sessionState.arrivedAt ? 'adapted' : sessionState.mode === 'walk-only' ? 'walk-only' : 'complete',
   }, activeKeys)
   abortSession()
 }
 
 function outingMs(row) {
-  if (Number.isFinite(row?.startedAt)) return row.startedAt
-  if (Number.isFinite(row?.savedAt)) return row.savedAt
-  return null
+  return sessionDateMs(row)
 }
 
 function addYmdKey(key, delta) {
@@ -3642,7 +4010,8 @@ function formatRangeLabel(grain, start, end) {
 }
 
 function outingTitle(row) {
-  if (row.status === 'walk-only') return 'Solo caminata'
+  if (sessionIsStrengthOnly(row)) return 'Fuerza'
+  if (row.status === 'walk-only' || row.cardio?.mode === 'walk-only') return 'Solo caminata'
   const level = row.levelId ?? row.level
   return level != null ? `Nivel ${level}` : 'Jornada'
 }
@@ -3669,6 +4038,7 @@ function clockInZone(ms) {
 }
 
 function shiftHistoryAnchor(dir) {
+  historyFocus = null
   const grain = store.getSettings().historyGrain
   const { start, end } = rangeBounds(grain, histAnchorMs)
   histAnchorMs = dir < 0 ? start - 1 : end
@@ -3676,6 +4046,7 @@ function shiftHistoryAnchor(dir) {
 }
 
 function cycleHistoryGrain() {
+  historyFocus = null
   const cur = store.getSettings().historyGrain
   const index = HIST_GRAINS.indexOf(cur)
   const next = HIST_GRAINS[(index < 0 ? 0 : index + 1) % HIST_GRAINS.length]
@@ -3709,6 +4080,7 @@ function paintHistCal(grain, range, counts, focusKey) {
       btn.setAttribute('aria-pressed', ymdParts(focusKey).m === i + 1 ? 'true' : 'false')
       btn.innerHTML = `<b>${name}</b><small>${byMonth[i] ? `${byMonth[i]} salida${byMonth[i] === 1 ? '' : 's'}` : '—'}</small>`
       btn.addEventListener('click', () => {
+        historyFocus = null
         histAnchorMs = Date.parse(zonedIso(year, i + 1, 15, 12, 0))
         renderHistory()
       })
@@ -3740,6 +4112,7 @@ function paintHistCal(grain, range, counts, focusKey) {
     btn.setAttribute('aria-pressed', key === focusKey ? 'true' : 'false')
     btn.innerHTML = `<span class="n num">${d}</span><span class="dots">${n && inMonth ? '<i></i>'.repeat(Math.min(3, n)) : ''}</span>`
     btn.addEventListener('click', () => {
+      historyFocus = null
       histAnchorMs = Date.parse(zonedIso(y, m, d, 12, 0))
       renderHistory()
     })
@@ -3748,13 +4121,61 @@ function paintHistCal(grain, range, counts, focusKey) {
   host.replaceChildren(weekdays, grid)
 }
 
+function syncHistoryFocus() {
+  if (!historyFocus) return null
+  const session = getSession(localStorage, historyFocus.sessionId, activeKeys)
+  const resolved = resolveHistoryFocus(historyFocus, { profileId: activeUserId, session })
+  if (!resolved.ok) {
+    historyFocus = null
+    return null
+  }
+  return resolved
+}
+
+function rememberOutingFocus(row) {
+  historyFocus = buildHistoryFocus({
+    profileId: activeUserId,
+    sessionId: row.id,
+    dateMs: sessionDateMs(row),
+    filtered: true,
+  })
+}
+
+function openOuting(sessionId) {
+  const row = getSession(localStorage, sessionId, activeKeys)
+  if (!row) {
+    historyFocus = null
+    setHash('#historial')
+    return
+  }
+  rememberOutingFocus(row)
+  setHash(`#jornada/${row.id}`)
+}
+
+function returnFromOuting() {
+  const focused = syncHistoryFocus()
+  if (focused?.ok && Number.isFinite(focused.dateMs)) {
+    store.saveSettings({ historyGrain: 'day' })
+    histAnchorMs = focused.dateMs
+  }
+  setHash('#historial')
+}
+
 function renderHistory() {
+  const focused = syncHistoryFocus()
+  if (focused?.filtered && Number.isFinite(focused.dateMs)) {
+    store.saveSettings({ historyGrain: 'day' })
+    histAnchorMs = focused.dateMs
+  }
   const grain = store.getSettings().historyGrain
   const sessions = listSessions(localStorage, activeKeys)
   const range = rangeBounds(grain, histAnchorMs)
   const inRange = sessionsInHistoryRange(sessions, grain, histAnchorMs)
     .slice()
     .sort((a, b) => (outingMs(b) ?? 0) - (outingMs(a) ?? 0))
+  const selectedId = focused?.ok ? focused.session.id : null
+  const filtered = Boolean(focused?.filtered)
+  const listRows = filtered ? inRange.filter((row) => row.id === selectedId) : inRange
   const counts = {}
   for (const row of inRange) {
     const ts = outingMs(row)
@@ -3772,29 +4193,32 @@ function renderHistory() {
   const av = el('hist-chip-av')
   if (av) av.textContent = avatarLetter(user?.name)
   setText(el('hist-range-label'), formatRangeLabel(grain, range.start, range.end))
-  setText(el('hist-range-sub'), `${inRange.length} salida${inRange.length === 1 ? '' : 's'}`)
+  setText(el('hist-range-sub'), `${listRows.length} salida${listRows.length === 1 ? '' : 's'}`)
   paintHistCal(grain, range, counts, focusKey)
   const label = el('hist-act-label')
-  if (label) setText(label, inRange.length ? `${inRange.length} actividad${inRange.length === 1 ? '' : 'es'}` : 'Actividades')
+  if (label) setText(label, listRows.length ? `${listRows.length} actividad${listRows.length === 1 ? '' : 'es'}` : 'Actividades')
+  const clearBtn = el('hist-clear-session')
+  if (clearBtn) clearBtn.hidden = !filtered
   const list = el('history-list')
   if (!list) return
   list.replaceChildren()
-  if (inRange.length === 0) {
+  if (listRows.length === 0) {
     const empty = document.createElement('div')
     empty.className = 'hist-empty'
     empty.textContent = 'Nada en este recorte. Probá otro periodo.'
     list.append(empty)
     return
   }
-  for (const row of inRange) {
+  for (const row of listRows) {
     const btn = document.createElement('button')
     btn.type = 'button'
-    btn.className = 'act-item'
+    btn.className = row.id === selectedId ? 'act-item is-focus' : 'act-item'
+    if (row.id === selectedId) btn.setAttribute('aria-current', 'true')
     const ts = outingMs(row)
     const when = ts != null ? formatOuting(new Date(ts).toISOString()) : 'Sesión'
     const dur = formatClock(outingDurationSec(row))
     btn.innerHTML = `<div><b>${outingTitle(row)}</b><small class="num">${when}</small></div><span class="dur num">${dur}</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>`
-    btn.addEventListener('click', () => setHash(`#jornada/${row.id}`))
+    btn.addEventListener('click', () => openOuting(row.id))
     list.append(btn)
   }
 }
@@ -3899,6 +4323,7 @@ function renderJornada(sessionId) {
   const row = getSession(localStorage, sessionId, activeKeys)
   if (!row) {
     openOutingId = null
+    historyFocus = null
     setHash('#historial', true)
     showView('historial')
     renderHistory()
@@ -3929,14 +4354,16 @@ function renderJornada(sessionId) {
   host.append(head)
   const stages = document.createElement('div')
   stages.className = 'hist-stages glass'
-  const cardioMs = Number.isFinite(row.cardio?.actualJogMs) ? row.cardio.actualJogMs : 0
-  const cardioName = row.cardio?.mode === 'walk-only' ? 'Caminata' : 'Cardio'
-  const cardioDur = formatClock(Math.floor(cardioMs / 1000))
-  stages.insertAdjacentHTML('beforeend', `<div class="hist-stage">
+  if (!sessionIsStrengthOnly(row)) {
+    const cardioMs = Number.isFinite(row.cardio?.actualJogMs) ? row.cardio.actualJogMs : 0
+    const cardioName = row.cardio?.mode === 'walk-only' ? 'Caminata' : 'Cardio'
+    const cardioDur = formatClock(Math.floor(cardioMs / 1000))
+    stages.insertAdjacentHTML('beforeend', `<div class="hist-stage">
     <span class="dot" style="--c:var(--jog)"></span>
     <div><span class="name">${cardioName}</span><span class="when num">${row.status === 'adapted' ? 'Adaptada' : ''}</span></div>
     <span class="dur num">${cardioDur}</span>
   </div>`)
+  }
   for (const gap of row.gapsRun || []) {
     const ms = Number.isFinite(gap.endedAt) && Number.isFinite(gap.startedAt) ? gap.endedAt - gap.startedAt : 0
     stages.insertAdjacentHTML('beforeend', `<div class="hist-stage">
@@ -3946,8 +4373,11 @@ function renderJornada(sessionId) {
     </div>`)
   }
   const strengthRows = (row.strength || []).map((item) => {
+    const name = strengthLabel(row, item.exerciseId, {
+      legsWeek: row.legsWeek ?? row.planSnapshot?.legsWeek,
+    })
     if (item.omitted && (!item.sets || item.sets.length === 0)) {
-      return `<li><span>${item.exerciseId}</span><span>Omitido</span></li>`
+      return `<li><span>${name}</span><span>Omitido</span></li>`
     }
     const parts = (item.sets || []).map((set) => {
       const side = set.side ? `${set.side} ` : ''
@@ -3961,7 +4391,7 @@ function renderJornada(sessionId) {
       ].filter(Boolean).join(' · ')
       return `${side}${set.reps}${clocks ? ` · ${clocks}` : ''}`
     }).join(', ')
-    return `<li><span>${item.exerciseId} · ${variantLabel(item.variant)}</span><span>${parts || '—'}</span></li>`
+    return `<li><span>${name} · ${variantLabel(item.variant)}</span><span>${parts || '—'}</span></li>`
   }).join('')
   stages.insertAdjacentHTML('beforeend', `<div class="hist-stage">
     <span class="dot" style="--c:var(--accent)"></span>
@@ -4114,12 +4544,124 @@ function renderGate() {
 }
 
 function renderProfiles() {
-  fillProfileList(el('profiles-list'), { actions: true })
+  const users = listUsers(localStorage)
+  const empty = el('profiles-empty')
+  if (empty) empty.hidden = users.length > 0
+  fillProfileList(el('profiles-list'), { actions: users.length > 0 })
+}
+
+function fillActHost(host, nodes, emptyText) {
+  if (!host) return
+  host.replaceChildren()
+  if (!nodes.length) {
+    const empty = document.createElement('div')
+    empty.className = 'hist-empty'
+    empty.textContent = emptyText || 'Todavía no hay nada acá.'
+    host.append(empty)
+    return
+  }
+  host.append(...nodes)
+}
+
+function profileLinkItem({ title, subtitle, href, onClick, current }) {
+  const node = href ? document.createElement('a') : document.createElement('button')
+  if (href) node.href = href
+  else node.type = 'button'
+  node.className = current ? 'act-item is-focus' : 'act-item'
+  const wrap = document.createElement('div')
+  const name = document.createElement('b')
+  name.textContent = title
+  const small = document.createElement('small')
+  small.textContent = subtitle
+  wrap.append(name, small)
+  node.append(wrap, svgIcon('i-chev'))
+  node.querySelector('svg')?.classList.add('chev')
+  if (onClick) node.addEventListener('click', onClick)
+  return node
+}
+
+function renderProfileTraining() {
+  const settings = store.getSettings()
+  const selected = store.get(settings.selectedRoutineId) || store.list()[0]
+  const activeHost = el('profile-active-routine')
+  if (activeHost) {
+    fillActHost(activeHost, selected ? [profileLinkItem({
+      title: selected.name || 'Tu plan',
+      subtitle: 'Editar en Rutina',
+      href: '#rutina',
+    })] : [])
+  }
+  const savedHost = el('profile-saved-routines')
+  if (savedHost) {
+    const saved = store.list()
+    fillActHost(savedHost, saved.map((routine) => profileLinkItem({
+      title: routine.name,
+      subtitle: 'Abrir editor',
+      href: `#editor/${encodeURIComponent(routine.id)}`,
+    })), 'Todavía no hay rutinas guardadas.')
+  }
+  const recentHost = el('profile-recent')
+  if (recentHost) {
+    const recent = listSessions(localStorage, activeKeys)
+      .slice()
+      .sort((a, b) => (sessionDateMs(b) ?? 0) - (sessionDateMs(a) ?? 0))
+      .slice(0, 5)
+    fillActHost(recentHost, recent.map((row) => {
+      const ts = sessionDateMs(row)
+      const when = ts != null ? formatOuting(new Date(ts).toISOString()) : 'Sesión'
+      return profileLinkItem({
+        title: outingTitle(row),
+        subtitle: when,
+        onClick: () => openOuting(row.id),
+      })
+    }), 'Todavía no hay sesiones guardadas.')
+  }
+}
+
+function renderPersonalData() {
+  const user = listUsers(localStorage).find((row) => row.id === activeUserId)
+  const name = el('profile-name')
+  const city = el('profile-city')
+  const sex = el('profile-sex')
+  if (name) name.value = user?.name || ''
+  if (city) city.value = user?.city || ''
+  if (sex) sex.value = user?.sex || ''
+  setProfileStatus('profile-data-status', '')
+}
+
+function renderProfile() {
+  renderCuenta()
+  renderProfiles()
+  const has = hasActiveProfile()
+  const training = el('profile-training')
+  const personal = el('profile-personal')
+  if (training) training.hidden = !has
+  if (personal) personal.hidden = !has
+  if (has) {
+    renderProfileTraining()
+    renderPersonalData()
+  }
+}
+
+function openAccountForm(name) {
+  const forms = {
+    login: el('account-login'),
+    signup: el('account-signup'),
+    recover: el('account-recover'),
+    password: el('account-password'),
+  }
+  for (const [key, form] of Object.entries(forms)) {
+    if (!form) continue
+    const open = key === name
+    form.hidden = !open
+    form.reset()
+    if (open) form.querySelector('input')?.focus()
+  }
 }
 
 function readStoredSession(userId) {
   try {
-    const raw = localStorage.getItem(keysFor(userId).session)
+    const raw = localStorage.getItem(spaceKeys(userId).session)
     if (!raw) return null
     // session.restore espera el string crudo (parsea adentro)
     return session.restore(raw)
@@ -4232,7 +4774,8 @@ function commitActivateProfile(userId, { force = false } = {}) {
   pendingSwitchUserId = null
   setProfileStatus('profiles-status', '')
   setProfileStatus('gate-status', '')
-  setHash('#hoy', true)
+  const here = parseHash()
+  if (here.view !== 'perfil' && here.view !== 'ajustes') setHash('#hoy', true)
   route()
   return true
 }
@@ -4261,6 +4804,7 @@ function onCreateProfile(name, { select, statusId, inputId }) {
   else {
     renderProfiles()
     renderSpoterSettings()
+    if (parseHash().view === 'perfil') renderProfile()
   }
 }
 
@@ -4308,6 +4852,7 @@ function confirmRenameProfile() {
   closeModal(el('dlg-profile-rename'))
   renderProfiles()
   renderGate()
+  if (parseHash().view === 'perfil') renderProfile()
 }
 
 function confirmDeleteProfile() {
@@ -4334,11 +4879,20 @@ function confirmDeleteProfile() {
 }
 
 function boot() {
-  // Quita el cache-bust de forceAppUpdate sin disparar otra navegación.
+  // Quita el cache-bust de forceAppUpdate y el retorno de recuperación sin disparar otra navegación.
+  let openRecovery = false
   try {
     const url = new URL(location.href)
-    if (url.searchParams.has('_up')) {
-      url.searchParams.delete('_up')
+    const hadUp = url.searchParams.has('_up')
+    const hadRecovery = url.searchParams.has('recovery')
+    const authHash = /access_token=/.test(url.hash) || /(?:^|#|&)type=recovery(?:&|$)/.test(url.hash)
+    if (hadUp) url.searchParams.delete('_up')
+    if (hadRecovery) {
+      url.searchParams.delete('recovery')
+      openRecovery = true
+      if (!authHash && (!url.hash || url.hash === '#')) url.hash = '#perfil'
+    }
+    if (hadUp || hadRecovery) {
       history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
     }
   } catch { /* ignore */ }
@@ -4405,6 +4959,9 @@ function boot() {
   el('spoter-save')?.addEventListener('change', persistSpoterFromUi)
   el('spoter-bro')?.addEventListener('change', persistSpoterFromUi)
   el('spoter-bro-save')?.addEventListener('click', saveCurrentSession)
+  document.querySelectorAll('input[name="theme"]').forEach((input) => {
+    input.addEventListener('change', () => persistThemeFromUi(input.value))
+  })
   el('gap-cta')?.addEventListener('click', () => {
     if (!live.pendingGap) return
     completeTraslado()
@@ -4426,11 +4983,15 @@ function boot() {
       showProfileGate()
       return
     }
-    setHash('#ajustes')
+    setHash('#perfil')
+  })
+  el('hist-clear-session')?.addEventListener('click', () => {
+    historyFocus = null
+    renderHistory()
   })
   el('outing-back')?.addEventListener('click', (event) => {
     event.stopPropagation()
-    setHash('#historial')
+    returnFromOuting()
   })
   el('outing-back-wrap')?.addEventListener('click', (event) => event.stopPropagation())
   el('outing-banner')?.addEventListener('click', (event) => {
@@ -4458,11 +5019,7 @@ function boot() {
     const settings = store.getSettings()
     const suggestion = suggestNext({
       level: settings.activeLevelId,
-      recentSessions: listSessions(localStorage, activeKeys).map((row) => ({
-        level: row.level ?? row.levelId,
-        feel: row.feel,
-        discomfort: row.discomfort,
-      })),
+      recentSessions: listSessions(localStorage, activeKeys).map(hintForSuggest),
     })
     if (suggestion.action !== 'offer-level') return
     const patch = acceptLevel(settings, suggestion.level)
@@ -4624,8 +5181,30 @@ function boot() {
   el('gate-create')?.addEventListener('click', () => {
     onCreateProfile(el('gate-name')?.value, { select: true, statusId: 'gate-status', inputId: 'gate-name' })
   })
-  el('profile-create')?.addEventListener('click', () => {
-    onCreateProfile(el('profile-create-name')?.value, { select: false, statusId: 'profiles-status', inputId: 'profile-create-name' })
+  el('profile-create-form')?.addEventListener('submit', (event) => {
+    event.preventDefault()
+    onCreateProfile(el('profile-create-name')?.value, {
+      select: !hasActiveProfile(),
+      statusId: 'profiles-status',
+      inputId: 'profile-create-name',
+    })
+  })
+  el('profile-data')?.addEventListener('submit', (event) => {
+    event.preventDefault()
+    if (!hasActiveProfile()) return
+    const result = updateProfile(localStorage, activeUserId, {
+      name: el('profile-name')?.value,
+      city: el('profile-city')?.value,
+      sex: el('profile-sex')?.value,
+    })
+    if (!result.ok) {
+      setProfileStatus('profile-data-status', result.error)
+      return
+    }
+    setProfileStatus('profile-data-status', 'Datos guardados')
+    renderProfiles()
+    renderPersonalData()
+    renderGate()
   })
   el('profile-rename-save')?.addEventListener('click', confirmRenameProfile)
   el('profile-delete-confirm')?.addEventListener('click', confirmDeleteProfile)
@@ -4637,20 +5216,47 @@ function boot() {
   el('switch-busy-stay')?.addEventListener('click', () => {
     pendingSwitchUserId = null
   })
-  el('cuenta-in')?.addEventListener('click', async () => {
-    const result = await cuentaSignIn(el('cuenta-email')?.value, el('cuenta-pass')?.value, cuentaCtx())
-    if (result.ok) route()
+  document.querySelectorAll('[data-account-form]').forEach((button) => {
+    button.addEventListener('click', () => openAccountForm(button.dataset.accountForm))
   })
-  el('cuenta-up')?.addEventListener('click', async () => {
-    const result = await cuentaSignUp(el('cuenta-email')?.value, el('cuenta-pass')?.value, cuentaCtx())
-    if (result.ok && !result.confirmEmail) route()
+  el('generate-password')?.addEventListener('click', () => {
+    const field = el('signup-password')
+    if (!field) return
+    field.value = generateSuggestedPassword()
+    field.focus()
+    field.select()
   })
-  el('cuenta-out')?.addEventListener('click', async () => {
+  el('account-login')?.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const result = await cuentaSignIn(form.elements.email?.value, form.elements.password?.value, cuentaCtx())
+    applyAuthResult(result, form)
+  })
+  el('account-signup')?.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const result = await cuentaSignUp(form.elements.email?.value, form.elements.password?.value, cuentaCtx())
+    applyAuthResult(result, form)
+  })
+  el('account-recover')?.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    await cuentaRecover(form.elements.email?.value)
+  })
+  el('account-password')?.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const result = await cuentaUpdatePassword(form.elements.password?.value)
+    if (result.ok) {
+      form.reset()
+      openAccountForm('')
+    }
+  })
+  el('account-signout')?.addEventListener('click', async () => {
     await cuentaSignOut()
+    rebindFromMeta()
+    restoreOrRoute()
     renderCuenta()
-  })
-  el('cuenta-recover')?.addEventListener('click', () => {
-    void cuentaRecover(el('cuenta-email')?.value)
   })
   document.querySelectorAll('[data-close]').forEach((button) => {
     button.addEventListener('click', () => {
@@ -4692,8 +5298,20 @@ function boot() {
   window.addEventListener('hashchange', () => {
     route()
   })
-  void bootCuenta(cuentaCtx(), { onApplied: () => route() })
-  restoreOrRoute()
+  void (async () => {
+    await bootCuenta(cuentaCtx(), { onApplied: () => { rebindFromMeta() } })
+    rebindFromMeta()
+    restoreOrRoute()
+    if (!openRecovery) return
+    if (getSignedInUser()) {
+      const url = new URL(location.href)
+      history.replaceState(null, '', `${url.pathname}${url.search}#perfil`)
+      route()
+      openAccountForm('password')
+      return
+    }
+    setAccountStatus('El enlace de recuperación no se pudo usar. Pedí uno nuevo.', { error: true })
+  })()
 }
 
 boot()

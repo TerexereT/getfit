@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { META_KEY, STORAGE_KEYS, keysFor } from '../src/config.js'
+import { META_KEY, STORAGE_KEYS, accountSpaceId, keysFor } from '../src/config.js'
 import { createStore } from '../src/store.js'
 import { listSessions, saveSession } from '../src/history.js'
 import { snapshotPlan, SEED_PLAN } from '../src/plan.js'
@@ -11,6 +11,11 @@ import {
   createUser,
   deleteUser,
   setActiveUser,
+  setAccountContext,
+  setGuestContext,
+  updateProfile,
+  removeLocalProfile,
+  listTombstones,
 } from '../src/users.js'
 
 function memory(initial = {}) {
@@ -178,4 +183,51 @@ test('setActiveUser cambia el activo y rechaza ids desconocidos', () => {
   const missing = setActiveUser(storage, 'nadie')
   assert.equal(missing.ok, false)
   assert.equal(loadMeta(storage).activeUserId, 'novia')
+})
+
+test('perfil guarda theme lima por defecto; city/sex opcionales; nombre requerido', () => {
+  const storage = memory()
+  const empty = createUser(storage, '   ')
+  assert.equal(empty.ok, false)
+  const lima = createUser(storage, 'Ana')
+  assert.equal(lima.ok, true)
+  assert.equal(lima.user.theme, 'lima')
+  assert.equal('city' in lima.user, false)
+  const rosa = createUser(storage, 'Beto', { theme: 'rosa', city: 'CABA', sex: 'm' })
+  assert.equal(rosa.user.theme, 'rosa')
+  assert.equal(rosa.user.city, 'CABA')
+  assert.equal(rosa.user.sex, 'm')
+  const fallback = createUser(storage, 'Cata', { theme: 'oceano' })
+  assert.equal(fallback.user.theme, 'lima')
+  const updated = updateProfile(storage, rosa.user.id, { theme: 'azul', city: '' })
+  assert.equal(updated.ok, true)
+  assert.equal(updated.user.theme, 'azul')
+  assert.equal('city' in updated.user, false)
+  const nameless = updateProfile(storage, lima.user.id, { name: '  ' })
+  assert.equal(nameless.ok, false)
+})
+
+test('removeLocalProfile no escribe tombstone', () => {
+  const storage = memory()
+  setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  createUser(storage, 'Michelle')
+  const result = removeLocalProfile(storage, 'michelle')
+  assert.equal(result.ok, true)
+  assert.equal(listUsers(storage).some((user) => user.id === 'michelle'), false)
+  assert.equal(listTombstones(storage).length, 0)
+})
+
+test('pending de cuenta se oculta al volver a invitados', () => {
+  const storage = memory()
+  createUser(storage, 'Invitado')
+  assert.deepEqual(listUsers(storage).map((user) => user.id), ['invitado'])
+  setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  assert.equal(accountSpaceId('uid-1'), 'acct.uid-1')
+  assert.deepEqual(listUsers(storage).map((user) => user.id), ['armando'])
+  assert.equal(keysFor('armando', accountSpaceId('uid-1')).history.includes('acct.uid-1'), true)
+  setGuestContext(storage)
+  assert.deepEqual(listUsers(storage).map((user) => user.id), ['invitado'])
+  assert.equal(loadMeta(storage).users.some((user) => user.id === 'armando'), false)
 })

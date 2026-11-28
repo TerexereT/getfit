@@ -1,13 +1,51 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './supabase.public.js'
-import { pickSyncBlob, mergeByUpdatedAt, applyBlob, onUpdatedAtBump } from './sync.js'
-import { listUsers, setCloudUid } from './users.js'
+import {
+  GUEST_SPACE,
+  accountSpaceId,
+  conflictsKey,
+  isGuestSpace,
+  keysFor,
+  normalizeTheme,
+  parseKeys,
+  readSpaceId,
+} from './config.js'
+import {
+  applyBlob,
+  detectRevisionConflict,
+  onUpdatedAtBump,
+  pickSyncBlob,
+  readLastRemoteRevision,
+  readRevision,
+  readUpdatedAt,
+  remapSpoterForImport,
+  setLastRemoteRevision,
+  SYNC_FIELDS,
+} from './sync.js'
+import {
+  clearTombstone,
+  copyProfileDomain,
+  createUser,
+  listTombstones,
+  listUsers,
+  loadImportMap,
+  loadMeta,
+  removeLocalProfile,
+  saveImportMap,
+  setAccountContext,
+  setGuestContext,
+  updateProfile,
+  upsertLocalProfile,
+} from './users.js'
 
 const SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm'
 
 let sdkImport = () => import(SDK_URL)
 let cachedClient = null
 let signedInUser = null
+let lastStorage = null
 let lastStatus = ''
+const pendingPushes = new Map()
+let lastConflicts = []
 
 export function hasPublicConfig(url = SUPABASE_URL, anon = SUPABASE_ANON_KEY) {
   return typeof url === 'string' && url.trim() !== '' && typeof anon === 'string' && anon.trim() !== ''
@@ -17,11 +55,40 @@ export function getAccountStatus() {
   return lastStatus
 }
 
-export function setAccountStatus(text) {
+export function setAccountStatus(text, { error = false } = {}) {
   lastStatus = text == null ? '' : String(text)
   if (typeof document === 'undefined') return
   const node = document.getElementById('cuenta-status')
-  if (node) node.textContent = lastStatus
+  if (!node) return
+  node.textContent = lastStatus
+  if (lastStatus) node.hidden = false
+  node.dataset.error = error ? 'true' : 'false'
+}
+
+export function getSignedInUser() {
+  return signedInUser
+}
+
+export function generateSuggestedPassword(byteLength = 12) {
+  const size = Number.isInteger(byteLength) && byteLength > 0 ? byteLength : 12
+  const bytes = new Uint8Array(size)
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256)
+  }
+  return Array.from(bytes, (n) => n.toString(16).padStart(2, '0')).join('')
+}
+
+export function appAuthRedirectUrl({ recovery = false } = {}) {
+  if (typeof location === 'undefined' || !location?.origin) return undefined
+  try {
+    const url = new URL(location.pathname || '/', location.origin)
+    if (recovery) url.searchParams.set('recovery', '1')
+    return url.toString()
+  } catch {
+    return undefined
+  }
 }
 
 export function formatSyncError(err) {
@@ -63,9 +130,95 @@ export async function getClient() {
   return cachedClient
 }
 
-function userIdFromKeys(keys) {
-  const match = String(keys?.settings || '').match(/^getfit\.u\.([^.]+)\./)
-  return match ? match[1] : null
+function pendingPushKey(uid, profileId) {
+  return `${uid}:${profileId}`
+}
+
+function rememberStorage(storage) {
+  if (storage) lastStorage = storage
+}
+
+export function getSyncConflicts() {
+  return lastConflicts.slice()
+}
+
+function writeConflicts(storage, uid, conflicts) {
+  lastConflicts = Array.isArray(conflicts) ? conflicts.map((row) => ({ ...row })) : []
+  if (storage && uid) {
+    storage.setItem(conflictsKey(uid), JSON.stringify(lastConflicts))
+  }
+}
+
+function isNetworkError(err) {
+  const msg = String(err?.message || err?.error_description || err || '').toLowerCase()
+  return (
+    msg.includes('failed to fetch')
+    || msg.includes('networkerror')
+    || msg.includes('fetch failed')
+    || err?.name === 'TypeError'
+  )
+}
+
+function blobHasData(blob) {
+  if (!blob || typeof blob !== 'object') return false
+  return SYNC_FIELDS.some((field) => blob[field] != null)
+}
+
+function blobHasUserData(blob) {
+  if (!blob || typeof blob !== 'object') return false
+  return SYNC_FIELDS.some((field) => field !== 'routineConfig' && blob[field] != null)
+}
+
+function blobsDiffer(local, remote, { ignore = [] } = {}) {
+  for (const field of SYNC_FIELDS) {
+    if (ignore.includes(field)) continue
+    try {
+      if (JSON.stringify(local?.[field] ?? null) !== JSON.stringify(remote?.[field] ?? null)) return true
+    } catch {
+      return true
+    }
+  }
+  return false
+}
+
+function rowBlob(row) {
+  const blob = row?.blob && typeof row.blob === 'object' && !Array.isArray(row.blob)
+    ? { ...row.blob }
+    : {}
+  const at = Number(row?.updated_at_ms)
+  blob.updatedAt = Number.isFinite(at) ? at : Number(blob.updatedAt) || 0
+  blob.revision = Number(row?.revision) || 0
+  return blob
+}
+
+function userFromRow(row) {
+  const user = {
+    id: row.profile_id,
+    name: typeof row.display_name === 'string' ? row.display_name : row.profile_id,
+    updatedAt: Number(row.updated_at_ms) || 0,
+    theme: normalizeTheme(row.theme),
+  }
+  if (row.city) user.city = String(row.city)
+  if (row.sex) user.sex = String(row.sex)
+  if (row.legacy_blob_imported) user.legacyBlobImported = true
+  return user
+}
+
+function profileRow(storage, uid, user, keys, { deleted = false, legacyBlobImported } = {}) {
+  const blob = pickSyncBlob(storage, keys)
+  return {
+    user_id: uid,
+    profile_id: user.id,
+    display_name: user.name,
+    city: user.city ?? null,
+    sex: user.sex ?? null,
+    theme: normalizeTheme(user.theme),
+    revision: readRevision(storage, keys),
+    updated_at_ms: readUpdatedAt(storage, keys),
+    deleted,
+    blob,
+    legacy_blob_imported: legacyBlobImported ?? Boolean(user.legacyBlobImported),
+  }
 }
 
 function show(id, visible) {
@@ -77,77 +230,415 @@ function show(id, visible) {
 export function renderCuenta() {
   const configured = hasPublicConfig()
   show('cuenta-setup', !configured)
-  show('cuenta-form', configured)
   const inSession = Boolean(signedInUser)
-  show('cuenta-in', configured && !inSession)
-  show('cuenta-up', configured && !inSession)
-  show('cuenta-recover', configured && !inSession)
-  show('cuenta-out', configured && inSession)
-  show('cuenta-email', configured && !inSession)
-  show('cuenta-pass', configured && !inSession)
+  show('account-guest', configured && !inSession)
+  show('account-member', configured && inSession)
   if (typeof document === 'undefined') return
-  const email = document.getElementById('cuenta-email')
-  if (email && inSession && signedInUser.email) email.value = signedInUser.email
+  if (!configured || inSession) {
+    show('account-login', false)
+    show('account-signup', false)
+    show('account-recover', false)
+    document.getElementById('account-login')?.reset()
+    document.getElementById('account-signup')?.reset()
+    document.getElementById('account-recover')?.reset()
+  }
+  if (!configured || !inSession) {
+    show('account-password', false)
+    document.getElementById('account-password')?.reset()
+  }
+  const addr = document.getElementById('account-address')
+  const state = document.getElementById('account-state')
+  const help = document.getElementById('account-help')
+  if (inSession) {
+    if (addr) {
+      addr.hidden = !signedInUser.email
+      addr.textContent = signedInUser.email || ''
+    }
+    if (state) state.textContent = 'Sesión activa'
+    if (help) help.textContent = 'Los perfiles de esta cuenta se sincronizan.'
+  } else {
+    if (addr) {
+      addr.hidden = true
+      addr.textContent = ''
+    }
+    if (state) state.textContent = 'Sin sesión'
+    if (help) help.textContent = 'Podés entrenar con tus perfiles locales.'
+  }
 }
 
-async function upsertBlob(client, uid, blob) {
-  return client.from('user_blobs').upsert({
-    user_id: uid,
-    updated_at_ms: blob.updatedAt,
-    blob,
+async function listRemoteProfiles(client, uid) {
+  const { data, error } = await client
+    .from('account_profiles')
+    .select('*')
+    .eq('user_id', uid)
+  if (error) return { rows: [], error }
+  return { rows: Array.isArray(data) ? data : [], error: null }
+}
+
+async function upsertProfileRow(client, row) {
+  return client.from('account_profiles').upsert(row, { onConflict: 'user_id,profile_id' })
+}
+
+async function readLegacyUserBlob(client, uid) {
+  try {
+    const table = client.from('user_blobs')
+    if (!table || typeof table.select !== 'function') return null
+    const { data, error } = await table.select('blob, updated_at_ms').eq('user_id', uid).maybeSingle()
+    if (error || !data) return null
+    return {
+      ...(data.blob && typeof data.blob === 'object' && !Array.isArray(data.blob) ? data.blob : {}),
+      updatedAt: Number(data.updated_at_ms) || 0,
+    }
+  } catch {
+    return null
+  }
+}
+
+function applyRemoteProfile(storage, spaceId, row) {
+  const user = upsertLocalProfile(storage, userFromRow(row), spaceId)
+  const keys = keysFor(user.id, spaceId)
+  applyBlob(storage, keys, rowBlob(row), {
+    revision: Number(row.revision) || 0,
+    lastRemoteRevision: Number(row.revision) || 0,
   })
+  return keys
+}
+
+async function pushProfileRow(client, storage, uid, user, keys, extras) {
+  const row = profileRow(storage, uid, user, keys, extras)
+  const { error } = await upsertProfileRow(client, row)
+  if (error) return { ok: false, error }
+  setLastRemoteRevision(storage, keys, row.revision)
+  pendingPushes.delete(pendingPushKey(uid, user.id))
+  return { ok: true, row }
+}
+
+function markPending(uid, profileId, storage, keys, extra = {}) {
+  pendingPushes.set(pendingPushKey(uid, profileId), {
+    uid,
+    profileId,
+    storage,
+    keys,
+    kind: extra.kind || 'upsert',
+    revision: extra.revision,
+    displayName: extra.displayName,
+  })
+}
+
+function accountKeysFor(storage, uid, fallbackKeys) {
+  const spaceId = accountSpaceId(uid)
+  const activeId = loadMeta(storage, spaceId)?.activeUserId
+    || listUsers(storage, spaceId)[0]?.id
+    || parseKeys(fallbackKeys || {}).userId
+  return keysFor(activeId && activeId !== '_' ? activeId : (parseKeys(fallbackKeys || {}).userId || '_'), spaceId)
+}
+
+async function readRemoteProfile(client, uid, profileId) {
+  try {
+    const table = client.from('account_profiles')
+    if (!table || typeof table.select !== 'function') return null
+    const { data, error } = await table.select('*').eq('user_id', uid).eq('profile_id', profileId).maybeSingle()
+    if (error || data == null) return null
+    if (Array.isArray(data)) return data.find((row) => row.profile_id === profileId) || null
+    return data
+  } catch {
+    return null
+  }
+}
+
+function conflictForProfile(profileId) {
+  return getSyncConflicts().some((row) => row.profileId === profileId)
 }
 
 export async function pullMergePush(storage, keys, client, session) {
   const uid = session?.user?.id
   if (!uid) return { ok: false, error: 'Sin sesión' }
-  const { data, error } = await client
-    .from('user_blobs')
-    .select('blob, updated_at_ms')
-    .eq('user_id', uid)
-    .maybeSingle()
+  rememberStorage(storage)
+  const spaceId = setAccountContext(storage, uid)
+  const { rows, error } = await listRemoteProfiles(client, uid)
   if (error) {
     setAccountStatus(formatSyncError(error))
+    if (isNetworkError(error) && storage) {
+      const accountKeys = accountKeysFor(storage, uid, keys)
+      const parsed = parseKeys(accountKeys)
+      if (parsed.userId && parsed.userId !== '_') {
+        markPending(uid, parsed.userId, storage, accountKeys)
+      }
+    }
     return { ok: false, error }
   }
-  const remote = data
-    ? {
-      ...(data.blob && typeof data.blob === 'object' && !Array.isArray(data.blob) ? data.blob : {}),
-      updatedAt: Number(data.updated_at_ms),
+
+  const remoteById = new Map(rows.map((row) => [row.profile_id, row]))
+  const localUsers = listUsers(storage, spaceId)
+  const conflicts = []
+  let appliedRemote = 0
+  let appliedLocal = 0
+
+  for (const tomb of listTombstones(storage, spaceId)) {
+    const remote = remoteById.get(tomb.profile_id)
+    const revision = Math.max(Number(tomb.revision) || 0, Number(remote?.revision) || 0)
+    const { error: delErr } = await upsertProfileRow(client, {
+      user_id: uid,
+      profile_id: tomb.profile_id,
+      display_name: remote?.display_name || tomb.profile_id,
+      city: remote?.city ?? null,
+      sex: remote?.sex ?? null,
+      theme: normalizeTheme(remote?.theme),
+      revision,
+      updated_at_ms: Date.now(),
+      deleted: true,
+      blob: remote?.blob && typeof remote.blob === 'object' ? remote.blob : {},
+      legacy_blob_imported: Boolean(remote?.legacy_blob_imported),
+    })
+    if (delErr) {
+      if (isNetworkError(delErr)) {
+        markPending(uid, tomb.profile_id, storage, keysFor(tomb.profile_id, spaceId), {
+          kind: 'tombstone',
+          revision,
+          displayName: remote?.display_name || tomb.profile_id,
+        })
+      }
+      setAccountStatus(formatSyncError(delErr))
+      return { ok: false, error: delErr, conflicts }
     }
-    : null
-  const local = pickSyncBlob(storage, keys)
-  const winner = mergeByUpdatedAt(local, remote)
-  if (winner !== local) {
-    applyBlob(storage, keys, winner)
+    clearTombstone(storage, tomb.profile_id, spaceId)
+    remoteById.delete(tomb.profile_id)
+  }
+
+  for (const user of localUsers) {
+    const profileKeys = keysFor(user.id, spaceId)
+    const local = pickSyncBlob(storage, profileKeys)
+    const localRev = readRevision(storage, profileKeys)
+    const lastRemote = readLastRemoteRevision(storage, profileKeys)
+    const remote = remoteById.get(user.id)
+    remoteById.delete(user.id)
+
+    if (!remote || remote.deleted) {
+      if (remote?.deleted) {
+        removeLocalProfile(storage, user.id, spaceId)
+        continue
+      }
+      const pushed = await pushProfileRow(client, storage, uid, user, profileKeys)
+      if (!pushed.ok) {
+        if (isNetworkError(pushed.error)) markPending(uid, user.id, storage, profileKeys)
+        setAccountStatus(formatSyncError(pushed.error))
+        return { ok: false, error: pushed.error, conflicts }
+      }
+      appliedLocal += 1
+      continue
+    }
+
+    const remoteRev = Number(remote.revision) || 0
+    const remoteBlob = rowBlob(remote)
+    const conflictInfo = {
+      profileId: user.id,
+      conflict: true,
+      using: 'local',
+      local: { revision: localRev, blob: local, display_name: user.name, theme: user.theme, city: user.city, sex: user.sex },
+      remote: {
+        revision: remoteRev,
+        blob: remoteBlob,
+        display_name: remote.display_name,
+        theme: remote.theme,
+        city: remote.city,
+        sex: remote.sex,
+      },
+    }
+    if (detectRevisionConflict(localRev, lastRemote, remoteRev)) {
+      conflicts.push(conflictInfo)
+      continue
+    }
+
+    const dirty = lastRemote == null ? blobHasData(local) : localRev > lastRemote
+    const remoteChanged = lastRemote == null ? blobHasData(remoteBlob) : remoteRev !== lastRemote
+
+    if (lastRemote == null && dirty && remoteChanged && blobsDiffer(local, remoteBlob)) {
+      conflicts.push(conflictInfo)
+      continue
+    }
+    if (dirty && !remoteChanged) {
+      const pushed = await pushProfileRow(client, storage, uid, user, profileKeys, {
+        legacyBlobImported: Boolean(user.legacyBlobImported || remote.legacy_blob_imported),
+      })
+      if (!pushed.ok) {
+        if (isNetworkError(pushed.error)) markPending(uid, user.id, storage, profileKeys)
+        setAccountStatus(formatSyncError(pushed.error))
+        return { ok: false, error: pushed.error, conflicts }
+      }
+      appliedLocal += 1
+      continue
+    }
+    if (remoteChanged && !dirty) {
+      applyRemoteProfile(storage, spaceId, remote)
+      appliedRemote += 1
+      continue
+    }
+    if (dirty && remoteChanged) {
+      conflicts.push(conflictInfo)
+      continue
+    }
+
+    setLastRemoteRevision(storage, profileKeys, remoteRev)
+  }
+
+  for (const row of remoteById.values()) {
+    if (row.deleted) continue
+    applyRemoteProfile(storage, spaceId, row)
+    appliedRemote += 1
+  }
+
+  writeConflicts(storage, uid, conflicts)
+
+  let needsLegacyImport = false
+  let legacyBlob = null
+  const allRows = rows
+  const alreadyImported = allRows.some((row) => row.legacy_blob_imported)
+  if (!alreadyImported && listUsers(storage, spaceId).length === 0) {
+    legacyBlob = await readLegacyUserBlob(client, uid)
+    needsLegacyImport = Boolean(legacyBlob)
+  }
+
+  if (conflicts.length) {
+    setAccountStatus('Hay cambios locales y en la nube. Se conservan los de este teléfono hasta resolver.')
+  } else if (appliedRemote && !appliedLocal) {
     setAccountStatus('Datos actualizados desde la nube.')
-    return { ok: true, applied: 'remote' }
+  } else {
+    setAccountStatus('Cuenta vinculada.')
   }
-  const { error: upErr } = await upsertBlob(client, uid, local)
-  if (upErr) {
-    setAccountStatus(formatSyncError(upErr))
-    return { ok: false, error: upErr }
+
+  const applied = conflicts.length
+    ? (appliedRemote || appliedLocal ? 'mixed' : 'conflict')
+    : appliedRemote && !appliedLocal ? 'remote' : 'local'
+  return { ok: true, applied, conflicts, needsLegacyImport, legacyBlob }
+}
+
+export async function importLegacyBlob(storage, client, session, { targetProfileId } = {}) {
+  const uid = session?.user?.id
+  if (!uid) return { ok: false, error: 'Sin sesión' }
+  if (!targetProfileId) return { ok: false, error: 'Perfil receptor requerido' }
+  rememberStorage(storage)
+  const spaceId = setAccountContext(storage, uid)
+  const { rows, error } = await listRemoteProfiles(client, uid)
+  if (error) return { ok: false, error }
+  if (rows.some((row) => row.legacy_blob_imported) || listUsers(storage, spaceId).some((user) => user.legacyBlobImported)) {
+    return { ok: true, skipped: true, reason: 'already-imported' }
   }
-  setAccountStatus('Cuenta vinculada.')
-  return { ok: true, applied: 'local' }
+  const remote = await readLegacyUserBlob(client, uid)
+  if (!remote) return { ok: true, skipped: true, reason: 'no-blob' }
+
+  let meta = loadMeta(storage, spaceId)
+  let user = (meta?.users || []).find((row) => row.id === targetProfileId)
+  if (!user) {
+    const created = createUser(storage, targetProfileId, {}, spaceId)
+    if (!created.ok) return created
+    if (created.user.id !== targetProfileId) {
+      return { ok: false, error: 'No se pudo usar el id receptor' }
+    }
+    user = created.user
+  }
+  const keys = keysFor(user.id, spaceId)
+  const local = pickSyncBlob(storage, keys)
+  if (blobHasUserData(local) && blobsDiffer(local, remote, { ignore: ['routineConfig'] })) {
+    writeConflicts(storage, uid, [{
+      profileId: user.id,
+      conflict: true,
+      using: 'local',
+      source: 'legacy-blob',
+      local: { blob: local, revision: readRevision(storage, keys) },
+      remote: { blob: remote, revision: 0 },
+    }])
+    return { ok: true, pending: true, using: 'local', local, remote }
+  }
+  if (!blobHasUserData(local)) applyBlob(storage, keys, remote, { revision: readRevision(storage, keys) })
+  const pushed = await pushProfileRow(client, storage, uid, user, keys, { legacyBlobImported: true })
+  if (!pushed.ok) {
+    if (isNetworkError(pushed.error)) markPending(uid, user.id, storage, keys)
+    return pushed
+  }
+  const marked = updateProfile(storage, user.id, { legacyBlobImported: true }, spaceId)
+  if (marked.ok) user = marked.user
+  return { ok: true, applied: blobHasData(local) ? 'local' : 'remote' }
+}
+
+export async function importSelectedProfiles(storage, client, session, { profileIds = [], sourceSpaceId = GUEST_SPACE } = {}) {
+  const uid = session?.user?.id
+  if (!uid) return { ok: false, error: 'Sin sesión' }
+  rememberStorage(storage)
+  const destSpace = setAccountContext(storage, uid)
+  const selected = Array.isArray(profileIds) ? profileIds.filter(Boolean) : []
+  const map = loadImportMap(storage, uid)
+  for (const srcId of selected) {
+    if (!map[srcId]) map[srcId] = srcId
+  }
+  saveImportMap(storage, uid, map)
+
+  const imported = new Set(selected)
+  const sourceUsers = listUsers(storage, sourceSpaceId)
+  for (const srcId of selected) {
+    const srcUser = sourceUsers.find((user) => user.id === srcId)
+    if (!srcUser) continue
+    const destId = map[srcId]
+    const srcKeys = keysFor(srcId, sourceSpaceId)
+    const destKeys = keysFor(destId, destSpace)
+    copyProfileDomain(storage, srcKeys, destKeys, { includeSession: false })
+    const spoterRaw = destKeys.spoter ? storage.getItem(destKeys.spoter) : null
+    if (spoterRaw) {
+      try {
+        const remapped = remapSpoterForImport(JSON.parse(spoterRaw), map, imported)
+        storage.setItem(destKeys.spoter, JSON.stringify(remapped))
+      } catch { /* spoter inválido se deja */ }
+    }
+    upsertLocalProfile(storage, { ...srcUser, id: destId }, destSpace)
+  }
+
+  const result = await pullMergePush(storage, keysFor(selected[0] ? map[selected[0]] : 'armando', destSpace), client, session)
+  return { ok: result.ok, map, ...result }
+}
+
+export function spaceKeysAfterAuth(storage) {
+  const spaceId = readSpaceId(storage)
+  const userId = loadMeta(storage, spaceId)?.activeUserId || null
+  return {
+    spaceId,
+    userId,
+    keys: userId ? keysFor(userId, spaceId) : keysFor('_', spaceId),
+  }
+}
+
+function syncFields(result) {
+  const syncOk = result?.ok !== false
+  return {
+    syncOk,
+    error: syncOk ? undefined : result?.error,
+    conflicts: result?.conflicts,
+  }
 }
 
 async function afterAuth(session, ctx, client) {
   signedInUser = session?.user || null
-  if (ctx?.userId && session?.user?.id) {
-    setCloudUid(ctx.storage, ctx.userId, session.user.id)
+  rememberStorage(ctx?.storage)
+  const uid = session?.user?.id
+  if (ctx?.storage && uid) setAccountContext(ctx.storage, uid)
+  const keys = ctx?.storage && uid
+    ? accountKeysFor(ctx.storage, uid, ctx.keys)
+    : ctx?.keys
+  try {
+    const c = client || await getClient()
+    const result = await pullMergePush(ctx.storage, keys, c, session)
+    renderCuenta()
+    return syncFields(result)
+  } catch (err) {
+    setAccountStatus(formatSyncError(err), { error: true })
+    renderCuenta()
+    return { syncOk: false, error: err }
   }
-  const c = client || await getClient()
-  const result = await pullMergePush(ctx.storage, ctx.keys, c, session)
-  renderCuenta()
-  return result
 }
 
 export async function signIn(email, password, ctx, clientOverride) {
   try {
     const client = clientOverride || await getClient()
     if (!client) {
-      setAccountStatus('Faltan la URL y la anon key de Supabase.')
+      setAccountStatus('Faltan la URL y la anon key de Supabase.', { error: true })
       return { ok: false }
     }
     const { data, error } = await client.auth.signInWithPassword({
@@ -155,12 +646,12 @@ export async function signIn(email, password, ctx, clientOverride) {
       password: String(password || ''),
     })
     if (error) {
-      setAccountStatus(formatSyncError(error))
+      setAccountStatus(formatSyncError(error), { error: true })
       return { ok: false, error }
     }
     return { ok: true, ...(await afterAuth(data.session, ctx, client)) }
   } catch (err) {
-    setAccountStatus(formatSyncError(err))
+    setAccountStatus(formatSyncError(err), { error: true })
     return { ok: false, error: err }
   }
 }
@@ -169,15 +660,17 @@ export async function signUp(email, password, ctx, clientOverride) {
   try {
     const client = clientOverride || await getClient()
     if (!client) {
-      setAccountStatus('Faltan la URL y la anon key de Supabase.')
+      setAccountStatus('Faltan la URL y la anon key de Supabase.', { error: true })
       return { ok: false }
     }
+    const redirectTo = appAuthRedirectUrl()
     const { data, error } = await client.auth.signUp({
       email: String(email || '').trim(),
       password: String(password || ''),
+      options: redirectTo ? { emailRedirectTo: redirectTo } : undefined,
     })
     if (error) {
-      setAccountStatus(formatSyncError(error))
+      setAccountStatus(formatSyncError(error), { error: true })
       return { ok: false, error }
     }
     if (!data.session) {
@@ -187,16 +680,19 @@ export async function signUp(email, password, ctx, clientOverride) {
     }
     return { ok: true, ...(await afterAuth(data.session, ctx, client)) }
   } catch (err) {
-    setAccountStatus(formatSyncError(err))
+    setAccountStatus(formatSyncError(err), { error: true })
     return { ok: false, error: err }
   }
 }
 
-export async function signOut(clientOverride) {
+export async function signOut(clientOverride, storageOverride) {
   try {
     const client = clientOverride || await getClient()
     if (client) await client.auth.signOut()
     signedInUser = null
+    const storage = storageOverride || lastStorage
+    if (storage) setGuestContext(storage)
+    lastConflicts = []
     setAccountStatus('Sesión cerrada. Los datos de este teléfono siguen.')
     renderCuenta()
     return { ok: true }
@@ -210,60 +706,162 @@ export async function recoverPassword(email, clientOverride) {
   try {
     const client = clientOverride || await getClient()
     if (!client) {
-      setAccountStatus('Faltan la URL y la anon key de Supabase.')
+      setAccountStatus('Faltan la URL y la anon key de Supabase.', { error: true })
       return { ok: false }
     }
-    const { error } = await client.auth.resetPasswordForEmail(String(email || '').trim())
+    const redirectTo = appAuthRedirectUrl({ recovery: true })
+    const { error } = await client.auth.resetPasswordForEmail(
+      String(email || '').trim(),
+      redirectTo ? { redirectTo } : undefined,
+    )
     if (error) {
-      setAccountStatus(formatSyncError(error))
+      setAccountStatus(formatSyncError(error), { error: true })
       return { ok: false, error }
     }
     setAccountStatus('Si el correo existe, vas a recibir el enlace para cambiar la clave.')
     return { ok: true }
   } catch (err) {
+    setAccountStatus(formatSyncError(err), { error: true })
+    return { ok: false, error: err }
+  }
+}
+
+export async function updatePassword(password, clientOverride) {
+  try {
+    const client = clientOverride || await getClient()
+    if (!client) {
+      setAccountStatus('Faltan la URL y la anon key de Supabase.', { error: true })
+      return { ok: false }
+    }
+    const { error } = await client.auth.updateUser({ password: String(password || '') })
+    if (error) {
+      setAccountStatus(formatSyncError(error), { error: true })
+      return { ok: false, error }
+    }
+    setAccountStatus('Contraseña actualizada.')
+    renderCuenta()
+    return { ok: true }
+  } catch (err) {
+    setAccountStatus(formatSyncError(err), { error: true })
+    return { ok: false, error: err }
+  }
+}
+
+export async function pushLocalBlob(storage, keys, clientOverride) {
+  try {
+    const parsed = parseKeys(keys)
+    if (!parsed.userId || isGuestSpace(parsed.spaceId)) return { ok: true, skipped: true }
+    const client = clientOverride || await getClient()
+    if (!client) return { ok: true, skipped: true }
+    const { data: { session } } = await client.auth.getSession()
+    if (!session?.user?.id) return { ok: true, skipped: true }
+    if (parsed.spaceId !== accountSpaceId(session.user.id)) return { ok: true, skipped: true }
+    rememberStorage(storage)
+    const uid = session.user.id
+    const spaceId = parsed.spaceId
+    const user = listUsers(storage, spaceId).find((row) => row.id === parsed.userId)
+    if (!user) return { ok: true, skipped: true }
+    if (conflictForProfile(parsed.userId)) {
+      setAccountStatus('Hay cambios locales y en la nube. Se conservan los de este teléfono hasta resolver.')
+      return { ok: true, skipped: true, conflict: true }
+    }
+    const lastRemote = readLastRemoteRevision(storage, keys)
+    const localRev = readRevision(storage, keys)
+    const remote = await readRemoteProfile(client, uid, parsed.userId)
+    const remoteRev = remote == null ? null : Number(remote.revision) || 0
+    if (remote && detectRevisionConflict(localRev, lastRemote, remoteRev)) {
+      writeConflicts(storage, uid, [
+        ...getSyncConflicts().filter((row) => row.profileId !== parsed.userId),
+        {
+          profileId: parsed.userId,
+          conflict: true,
+          using: 'local',
+          local: { revision: localRev, blob: pickSyncBlob(storage, keys), display_name: user.name, theme: user.theme },
+          remote: { revision: remoteRev, blob: rowBlob(remote), display_name: remote.display_name, theme: remote.theme },
+        },
+      ])
+      setAccountStatus('Hay cambios locales y en la nube. Se conservan los de este teléfono hasta resolver.')
+      return { ok: true, skipped: true, conflict: true }
+    }
+    const pushed = await pushProfileRow(client, storage, uid, user, keys)
+    if (!pushed.ok) {
+      if (isNetworkError(pushed.error)) markPending(uid, user.id, storage, keys)
+      setAccountStatus(formatSyncError(pushed.error))
+      return { ok: false, error: pushed.error }
+    }
+    return { ok: true }
+  } catch (err) {
+    const parsed = parseKeys(keys)
+    if (parsed.userId && isNetworkError(err) && signedInUser?.id) {
+      markPending(signedInUser.id, parsed.userId, storage, keys)
+    }
     setAccountStatus(formatSyncError(err))
     return { ok: false, error: err }
   }
 }
 
-export async function pushLocalBlob(storage, keys) {
-  try {
-    const client = await getClient()
-    if (!client) return { ok: true, skipped: true }
-    const { data: { session } } = await client.auth.getSession()
-    if (!session?.user?.id) return { ok: true, skipped: true }
-    const userId = userIdFromKeys(keys)
-    const user = userId ? listUsers(storage).find((row) => row.id === userId) : null
-    if (!user || user.cloudUid !== session.user.id) return { ok: true, skipped: true }
-    const local = pickSyncBlob(storage, keys)
-    const { error } = await upsertBlob(client, session.user.id, local)
-    if (error) {
-      setAccountStatus(formatSyncError(error))
-      return { ok: false, error }
-    }
-    return { ok: true }
-  } catch (err) {
-    setAccountStatus(formatSyncError(err))
-    return { ok: false, error: err }
+export async function retryPendingPushes(clientOverride) {
+  const uid = signedInUser?.id
+  if (!uid) return { ok: true, skipped: true }
+  const client = clientOverride || await getClient()
+  if (!client) return { ok: true, skipped: true }
+  const storage = lastStorage
+  const items = [...pendingPushes.values()].filter((item) => item.uid === uid)
+
+  for (const item of items) {
+    if (item.kind !== 'tombstone') continue
+    const { error } = await upsertProfileRow(client, {
+      user_id: uid,
+      profile_id: item.profileId,
+      display_name: item.displayName || item.profileId,
+      city: null,
+      sex: null,
+      theme: 'lima',
+      revision: Number(item.revision) || 0,
+      updated_at_ms: Date.now(),
+      deleted: true,
+      blob: {},
+      legacy_blob_imported: false,
+    })
+    if (!error) pendingPushes.delete(pendingPushKey(uid, item.profileId))
   }
+
+  if (storage) {
+    const accountKeys = accountKeysFor(storage, uid, items[0]?.keys)
+    const pulled = await pullMergePush(storage, accountKeys, client, { user: { id: uid } })
+    if (!pulled.ok) return pulled
+  }
+
+  let last = { ok: true }
+  for (const item of [...pendingPushes.values()].filter((row) => row.uid === uid && row.kind !== 'tombstone')) {
+    last = await pushLocalBlob(item.storage, item.keys, client)
+  }
+  return last
 }
 
 export async function bootCuenta(ctx, { onApplied } = {}) {
   try {
     renderCuenta()
+    rememberStorage(ctx?.storage)
     if (!hasPublicConfig()) return { ok: true, configured: false }
     const client = await getClient()
     if (!client) return { ok: true, configured: true }
     const { data: { session } } = await client.auth.getSession()
     if (!session?.user) {
       signedInUser = null
+      if (ctx?.storage) setGuestContext(ctx.storage)
       renderCuenta()
       return { ok: true, configured: true }
     }
     signedInUser = session.user
-    const result = await pullMergePush(ctx.storage, ctx.keys, client, session)
+    if (ctx?.storage) setAccountContext(ctx.storage, session.user.id)
+    const accountKeys = ctx?.storage
+      ? accountKeysFor(ctx.storage, session.user.id, ctx.keys)
+      : ctx.keys
+    const result = await pullMergePush(ctx.storage, accountKeys, client, session)
+    if (result.ok) await retryPendingPushes(client)
     renderCuenta()
-    if (result.applied === 'remote') onApplied?.()
+    onApplied?.()
     return { ok: result.ok, configured: true, ...result }
   } catch (err) {
     setAccountStatus(formatSyncError(err))
@@ -274,3 +872,7 @@ export async function bootCuenta(ctx, { onApplied } = {}) {
 onUpdatedAtBump((storage, keys) => {
   void pushLocalBlob(storage, keys)
 })
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('online', () => { void retryPendingPushes() })
+}
