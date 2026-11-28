@@ -64,7 +64,7 @@ El banner «Nueva versión» y el reload automático solo corren si el `CACHE` d
 
 ## Viewport PWA iOS
 
-`apple-mobile-web-app-status-bar-style` lo fija iOS **al instalar** el ícono. Cambiar el meta en el HTML no alcanza: hay que borrar el ícono y volver a Añadir a pantalla de inicio. Preferir `default` (no `black-translucent`: abre un hueco negro bajo el tabbar). En standalone, anclar altura al máximo de probes `vh`/`lvh`/`screen` y no bajarla cuando `visualViewport` se encoja. Con `default`, `--tabbar-shift` solo si `envTopPx > 0` alinea al gap (si no, el hueco screen−inner es la barra superior y no hay que empujar el menú). Volver a Hoy/tabs **no pausa** la sesión; Pausar es solo el control de la ronda. Con sesión abierta, Hoy muestra la card de progreso y el Play central va a la sesión en curso.
+`apple-mobile-web-app-status-bar-style` lo fija iOS **al instalar** el ícono. Cambiar el meta en el HTML no alcanza: hay que borrar el ícono y volver a Añadir a pantalla de inicio. Preferir `default` (no `black-translucent`: abre un hueco negro bajo el tabbar). En standalone, anclar altura al máximo de probes `vh`/`lvh`/`screen` y no bajarla cuando `visualViewport` se encoja. Con `default`, `--tabbar-shift` solo si `envTopPx > 0` alinea al gap (si no, el hueco screen−inner es la barra superior y no hay que empujar el menú). Volver a Hoy/tabs **no pausa** la sesión; Pausar es solo el control de la ronda. Con sesión abierta, Hoy muestra solo la card de progreso (sin Empezar/Solo caminata ni FAB «Volver»); el Play central va a la sesión; el FAB «Volver a la sesión» aparece en el resto de tabs.
 
 ## Audio en iOS
 
@@ -75,7 +75,7 @@ Dos motores en Ajustes › Sonido:
 
 Paleta de pitidos (`src/cues.js`): `count` (4, 3 y 2), `start` (el «1» hacia trote/caminata, misma duración que `finish`), `finish` (el «1» al cerrar un trote o al cerrar hacia enfriamiento/fin, grave). En cardio, el «1» de un segmento `jog` es siempre `finish`; en el resto mira el siguiente (`jog`/`walk` → `start`, si no → `finish`). La secuencia arranca a −4 s. Sin cue extra en el límite del segmento. Ajustes › **Testeo** reproduce tipos unitarios, Demo 4-3-2-1 y los ciclos de inicio/fin (`test-cycle-start`, `test-cycle-finish`) sin crear sesión.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v28`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v29`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
 
 ## Ajustes permanentes (no borrar)
 

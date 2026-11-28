@@ -382,8 +382,11 @@ function syncSessionFab(show) {
   const app = el('app')
   const fab = el('session-fab')
   if (!app) return
-  app.dataset.sessionFab = show ? '1' : '0'
-  if (fab) fab.hidden = !show
+  // En Hoy la card de progreso cubre el volver; el FAB solo en otras vistas.
+  const onHoy = Boolean(document.querySelector('[data-screen="hoy"]:not([hidden])'))
+  const visible = Boolean(show && sessionState && !onHoy)
+  app.dataset.sessionFab = visible ? '1' : '0'
+  if (fab) fab.hidden = !visible
   syncPlayFab()
 }
 
@@ -2111,6 +2114,10 @@ function renderRutina() {
 }
 
 function openJornadaDialog() {
+  if (sessionState) {
+    openSessionView(sessionTarget(), { replace: true })
+    return
+  }
   const settings = store.getSettings()
   const snap = snapshotForRun()
   const levelId = snap.levelId || settings.activeLevelId
@@ -4128,10 +4135,21 @@ function otherBusyProfiles() {
   })
 }
 
+function paintHomeStartCtas() {
+  const start = el('start')
+  const walk = el('walk-only')
+  const stack = start?.closest('.cta-stack') || walk?.closest('.cta-stack')
+  const hide = Boolean(sessionState)
+  if (stack) stack.hidden = hide
+  if (start) start.hidden = hide
+  if (walk) walk.hidden = hide
+}
+
 function paintResumeCard() {
   const resumeCard = el('resume-card')
   const copy = el('resume-copy')
   const openBtn = el('resume-open')
+  paintHomeStartCtas()
   if (!resumeCard) return
   if (!sessionState) {
     resumeCard.hidden = true
