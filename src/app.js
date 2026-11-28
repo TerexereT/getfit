@@ -1,4 +1,5 @@
 import { APP_NAME, CACHE_NAME, STORAGE_KEYS } from './config.js'
+import { parseCacheName, remoteIsNewer, withTimeout } from './update.js'
 import { createStore } from './store.js'
 import { formatClock, routineSummary, routineTotals } from './format.js'
 import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor } from './routine.js'
@@ -1852,23 +1853,38 @@ async function forceAppUpdate() {
   if (status) status.textContent = 'Actualizando…'
   try {
     const registration = await navigator.serviceWorker.getRegistration()
-    if (registration?.waiting) {
-      registration.waiting.postMessage({ type: 'SKIP_WAITING' })
-    } else if (registration?.installing) {
-      await new Promise((resolve) => {
-        const worker = registration.installing
-        worker.addEventListener('statechange', () => {
-          if (worker.state === 'installed' || worker.state === 'activated') resolve()
+    if (registration) {
+      try {
+        await withTimeout(registration.update(), 4000, 'sw-update')
+      } catch { /* iOS standalone a veces cuelga update() */ }
+      if (registration.waiting) {
+        const activated = new Promise((resolve) => {
+          navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true })
         })
-        setTimeout(resolve, 4000)
-      })
-      registration.waiting?.postMessage({ type: 'SKIP_WAITING' })
+        registration.waiting.postMessage({ type: 'SKIP_WAITING' })
+        await Promise.race([activated, new Promise((r) => setTimeout(r, 2000))])
+      } else if (registration.installing) {
+        await new Promise((resolve) => {
+          const worker = registration.installing
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' || worker.state === 'activated') resolve()
+          })
+          setTimeout(resolve, 4000)
+        })
+        if (registration.waiting) {
+          registration.waiting.postMessage({ type: 'SKIP_WAITING' })
+          await new Promise((r) => setTimeout(r, 500))
+        }
+      }
     }
     const regs = await navigator.serviceWorker.getRegistrations()
     await Promise.all(regs.map((reg) => reg.unregister()))
     await clearSiteCaches()
   } catch { /* igual se recarga */ }
-  location.reload()
+  // Cache-bust de navegación: en PWA iOS reload() puede reabrir el shell viejo.
+  const next = new URL(location.href)
+  next.searchParams.set('_up', String(Date.now()))
+  location.replace(next.href)
 }
 
 function watchRegistration(registration) {
@@ -1888,11 +1904,12 @@ function watchRegistration(registration) {
 }
 
 async function remoteCacheName() {
-  const response = await fetch(`./sw.js?t=${Date.now()}`, { cache: 'no-store' })
+  const response = await fetch(`./sw.js?t=${Date.now()}`, {
+    cache: 'no-store',
+    headers: { 'Cache-Control': 'no-cache' },
+  })
   if (!response.ok) return null
-  const text = await response.text()
-  const match = text.match(/const CACHE = ['"]([^'"]+)['"]/)
-  return match ? match[1] : null
+  return parseCacheName(await response.text())
 }
 
 async function checkForUpdate() {
@@ -1910,7 +1927,9 @@ async function checkForUpdate() {
           setTimeout(resolve, 5000)
         })
         : Promise.resolve()
-      await registration.update()
+      try {
+        await withTimeout(registration.update(), 4000, 'sw-update')
+      } catch { /* iOS PWA: update() cuelga; seguimos con comparación de CACHE */ }
       await waitInstalled
       if (registration.waiting) {
         noteUpdate(registration.waiting)
@@ -1919,7 +1938,7 @@ async function checkForUpdate() {
       }
     }
     const remote = await remoteCacheName()
-    if (remote && remote !== CACHE_NAME) {
+    if (remoteIsNewer(remote, CACHE_NAME)) {
       showUpdateBanner()
       return true
     }
@@ -1938,7 +1957,7 @@ function registerServiceWorker() {
     }
   })
   const boot = () => {
-    navigator.serviceWorker.register('./sw.js').then((registration) => {
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((registration) => {
       watchRegistration(registration)
       void checkForUpdate()
     }).catch(() => {})
@@ -2398,6 +2417,14 @@ async function toggleReminders(on) {
 }
 
 function boot() {
+  // Quita el cache-bust de forceAppUpdate sin disparar otra navegación.
+  try {
+    const url = new URL(location.href)
+    if (url.searchParams.has('_up')) {
+      url.searchParams.delete('_up')
+      history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+    }
+  } catch { /* ignore */ }
   applyViewport()
   window.__getfit = { report: () => buildReport(collectSnapshot()) }
   setText(el('brand-name'), APP_NAME)
@@ -2549,7 +2576,14 @@ function boot() {
   el('check-update')?.addEventListener('click', async () => {
     const status = el('diag-copy-status')
     if (status) status.textContent = 'Buscando…'
-    const found = await checkForUpdate()
+    let found = false
+    try {
+      found = await withTimeout(checkForUpdate(), 10000, 'check-update')
+    } catch {
+      if (status) status.textContent = 'La búsqueda tardó demasiado; forzando recarga…'
+      await forceAppUpdate()
+      return
+    }
     if (found || updateWorker) {
       if (status) status.textContent = 'Hay versión nueva: actualizando…'
       await forceAppUpdate()
@@ -2558,14 +2592,20 @@ function boot() {
     // Comparación directa con la red por si el SW de iOS no avisó.
     try {
       const remote = await remoteCacheName()
-      if (remote && remote !== CACHE_NAME) {
+      if (remoteIsNewer(remote, CACHE_NAME)) {
         if (status) status.textContent = `Red tiene ${remote}: forzando…`
         await forceAppUpdate()
         return
       }
-    } catch { /* caer al mensaje de abajo */ }
-    if (status) {
-      status.textContent = 'No hay actualización pendiente. Si el informe no muestra la cache nueva, tocá de nuevo o abrí la URL en Safari una vez.'
+      if (status) {
+        status.textContent = remote
+          ? `Al día (${remote}).`
+          : 'No pude leer sw.js de la red. Probá con Wi‑Fi o abrí la URL en Safari una vez.'
+      }
+    } catch {
+      if (status) {
+        status.textContent = 'Sin red para comprobar. Si sabés que hay versión nueva, tocá de nuevo.'
+      }
     }
   })
   el('copy-diag')?.addEventListener('click', () => {

@@ -1,4 +1,4 @@
-const CACHE = 'getfit-v12'
+const CACHE = 'getfit-v13'
 
 const APP_SHELL = [
   './',
@@ -23,6 +23,7 @@ const APP_SHELL = [
   './src/session.js',
   './src/strength.js',
   './src/store.js',
+  './src/update.js',
   './src/viewport.js',
   './src/wav.js',
   './icons/icon-192.png',
@@ -31,10 +32,19 @@ const APP_SHELL = [
   './icons/apple-touch-icon.png',
 ]
 
+function shellRequests() {
+  // cache:'reload' evita que iOS precachee HTML/JS viejos del HTTP cache.
+  return APP_SHELL.map((path) => new Request(path, { cache: 'reload' }))
+}
+
+function isServiceWorkerScript(url) {
+  return url.pathname.endsWith('/sw.js') || url.pathname.endsWith('/sw.js/')
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(APP_SHELL))
+      .then((cache) => cache.addAll(shellRequests()))
       .then(() => self.skipWaiting()),
   )
 })
@@ -58,6 +68,11 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
+  // Nunca cachear sw.js: "Buscar actualización" en la PWA de iOS lo necesita fresco.
+  if (isServiceWorkerScript(url)) {
+    event.respondWith(fetch(request, { cache: 'no-store' }))
+    return
+  }
   event.respondWith(fromCacheThenNetwork(request))
 })
 

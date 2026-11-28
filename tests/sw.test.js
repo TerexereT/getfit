@@ -23,6 +23,12 @@ test('el SW hace skipWaiting al instalar', () => {
   assert.match(sw, /CACHE_UPDATED/)
 })
 
+test('sw.js se sirve siempre desde la red (PWA iOS)', () => {
+  assert.match(sw, /isServiceWorkerScript/)
+  assert.match(sw, /cache: 'no-store'/)
+  assert.match(sw, /cache: 'reload'/)
+})
+
 test('B14 CACHE_NAME coincide con el literal CACHE de sw.js', () => {
   assert.match(CACHE_NAME, /^getfit-v\d+$/)
   const match = sw.match(/const CACHE = ['"]([^'"]+)['"]/)
