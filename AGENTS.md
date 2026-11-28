@@ -64,7 +64,7 @@ El banner «Nueva versión» y el reload automático solo corren si el `CACHE` d
 
 ## Viewport PWA iOS
 
-`apple-mobile-web-app-status-bar-style` lo fija iOS **al instalar** el ícono. Cambiar el meta en el HTML no alcanza: hay que borrar el ícono y volver a Añadir a pantalla de inicio. Preferir `default` (no `black-translucent`: abre un hueco negro bajo el tabbar). En standalone, anclar altura al máximo de probes `vh`/`lvh`/`screen` y no bajarla cuando `visualViewport` se encoja.
+`apple-mobile-web-app-status-bar-style` lo fija iOS **al instalar** el ícono. Cambiar el meta en el HTML no alcanza: hay que borrar el ícono y volver a Añadir a pantalla de inicio. Preferir `default` (no `black-translucent`: abre un hueco negro bajo el tabbar). En standalone, anclar altura al máximo de probes `vh`/`lvh`/`screen` y no bajarla cuando `visualViewport` se encoja. Con `default`, `--tabbar-shift` solo si `envTopPx > 0` alinea al gap (si no, el hueco screen−inner es la barra superior y no hay que empujar el menú). Volver a Hoy/tabs **no pausa** la sesión; Pausar es solo el control de la ronda. Con sesión abierta, Hoy muestra la card de progreso y el Play central va a la sesión en curso.
 
 ## Audio en iOS
 
