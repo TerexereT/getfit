@@ -4107,7 +4107,8 @@ function readStoredSession(userId) {
   try {
     const raw = localStorage.getItem(keysFor(userId).session)
     if (!raw) return null
-    return session.restore(JSON.parse(raw))
+    // session.restore espera el string crudo (parsea adentro)
+    return session.restore(raw)
   } catch {
     return null
   }
