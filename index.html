@@ -86,6 +86,10 @@
       <p id="resume-copy">Hay una salida en curso.</p>
       <button class="btn primary block" type="button" id="resume-open"><svg class="solid" aria-hidden="true"><use href="#i-play"/></svg>Reanudar</button>
     </div>
+    <div class="note" id="other-session-banner" hidden>
+      <svg aria-hidden="true"><use href="#i-info"/></svg>
+      <span id="other-session-copy">Otro perfil tiene una salida en curso.</span>
+    </div>
     <div class="hero card glow" id="next-card">
       <span class="eyebrow">Próxima salida</span>
       <h2 id="h-title"></h2>
@@ -749,6 +753,16 @@
         <svg aria-hidden="true"><use href="#i-walk"/></svg>Solo caminata
       </button>
       <button class="btn ghost block" type="button" data-close>Cancelar</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="dlg-switch-busy" role="dialog" aria-modal="true" aria-labelledby="dlg-switch-busy-t" hidden>
+  <div class="modal-card glass">
+    <h2 id="dlg-switch-busy-t">Hay una rutina en progreso</h2>
+    <p id="dlg-switch-busy-copy">Seguir no cambia de perfil. Cambiar igual deja la salida en el perfil actual.</p>
+    <div class="dlg-actions">
+      <button class="btn" type="button" data-close id="switch-busy-stay">Seguir</button>
+      <button class="btn primary" type="button" id="switch-busy-force">Cambiar igual</button>
     </div>
   </div>
 </div>
