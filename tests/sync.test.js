@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { accountSpaceId, keysFor, readSpaceId } from '../src/config.js'
+import { accountSpaceId, GUEST_SPACE, keysFor, readSpaceId } from '../src/config.js'
 import { createStore } from '../src/store.js'
 import {
   pickSyncBlob,
@@ -17,7 +17,7 @@ import {
   setLastRemoteRevision,
   SYNC_FIELDS,
 } from '../src/sync.js'
-import { createUser, deleteUser, listTombstones, listUsers, setAccountContext } from '../src/users.js'
+import { createUser, deleteUser, listTombstones, listUsers, loadImportMap, setAccountContext } from '../src/users.js'
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../src/supabase.public.js'
 import {
   hasPublicConfig,
@@ -786,4 +786,26 @@ test('cuenta y guest no comparten claves; session queda en el dueño', () => {
   assert.equal(storage.getItem(acctKeys.session), null)
   assert.deepEqual(JSON.parse(storage.getItem(guestKeys.history)), [{ id: 'h-guest' }])
   assert.deepEqual(JSON.parse(storage.getItem(acctKeys.history)), [{ id: 'h-acct' }])
+})
+
+test('signIn importa guest Armando+Novia a la cuenta y renombra Novia a Michelle', async () => {
+  const storage = memory()
+  createUser(storage, 'Armando')
+  createUser(storage, 'Novia')
+  const guestA = keysFor('armando', GUEST_SPACE)
+  storage.setItem(guestA.history, JSON.stringify([{ id: 'h-armando' }]))
+  storage.setItem(keysFor('novia', GUEST_SPACE).history, JSON.stringify([{ id: 'h-novia' }]))
+  const fake = accountClient()
+  fake.auth.signInWithPassword = async () => ({
+    data: { session: { user: { id: 'uid-1', email: 'a@b.c' } } },
+    error: null,
+  })
+  const result = await signIn('a@b.c', 'x', { storage, keys: guestA, userId: 'armando' }, fake)
+  assert.equal(result.ok, true)
+  const spaceId = accountSpaceId('uid-1')
+  const users = listUsers(storage, spaceId)
+  assert.equal(users.length, 2)
+  assert.equal(users.find((user) => user.id === 'armando')?.name, 'Armando')
+  assert.equal(users.find((user) => user.id === 'novia')?.name, 'Michelle')
+  assert.deepEqual(loadImportMap(storage, 'uid-1'), { armando: 'armando', novia: 'novia' })
 })
