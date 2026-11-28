@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { STORAGE_KEYS } from '../src/config.js'
 import { SEED_PLAN, snapshotPlan } from '../src/plan.js'
+import { TIME_ZONE, zonedIso } from '../src/calendar.js'
 import { suggestNext } from '../src/progression.js'
 import {
   createStrengthState,
@@ -27,6 +28,7 @@ import {
   getSession,
   summaries,
   acceptLevel,
+  rangeBounds,
 } from '../src/history.js'
 
 function memory(initial = {}) {
@@ -388,6 +390,72 @@ test('sin gap strengthStartedAt === arrivedAt; con gap la diferencia es el tramo
   assert.equal(saved.gapsRun[0].endedAt - saved.gapsRun[0].startedAt, 180_000)
   const restored = getSession(storage, saved.id)
   assert.equal(restored.gapsRun[0].id, 'g-park-bars')
+})
+
+test('rangeBounds day|week|month|year en America/Montevideo; grano inválido → week', () => {
+  const wed = Date.parse(zonedIso(2026, 11, 25, 16, 30))
+  const week = rangeBounds('week', wed)
+  assert.equal(week.start, Date.parse(zonedIso(2026, 11, 23, 0, 0)))
+  assert.equal(week.end, Date.parse(zonedIso(2026, 11, 30, 0, 0)))
+  assert.equal(rangeBounds('nope', wed).start, week.start)
+  assert.equal(rangeBounds('nope', wed).end, week.end)
+  const late = rangeBounds('day', Date.parse(zonedIso(2026, 11, 28, 23, 45)))
+  assert.equal(late.start, Date.parse(zonedIso(2026, 11, 28, 0, 0)))
+  assert.equal(late.end, Date.parse(zonedIso(2026, 11, 29, 0, 0)))
+  const month = rangeBounds('month', Date.parse(zonedIso(2026, 12, 31, 23, 0)))
+  assert.equal(month.start, Date.parse(zonedIso(2026, 12, 1, 0, 0)))
+  assert.equal(month.end, Date.parse(zonedIso(2027, 1, 1, 0, 0)))
+  const year = rangeBounds('year', Date.parse(zonedIso(2026, 6, 15, 12, 0)))
+  assert.equal(year.start, Date.parse(zonedIso(2026, 1, 1, 0, 0)))
+  assert.equal(year.end, Date.parse(zonedIso(2027, 1, 1, 0, 0)))
+  assert.equal(TIME_ZONE, 'America/Montevideo')
+})
+
+test('filtro de rango usa startedAt o, si falta, savedAt', () => {
+  const inside = Date.parse(zonedIso(2026, 1, 7, 10, 0))
+  const { start, end } = rangeBounds('week', inside)
+  const outside = end + 60_000
+  const inRange = (row) => {
+    const ts = Number.isFinite(row.startedAt) ? row.startedAt : row.savedAt
+    return Number.isFinite(ts) && ts >= start && ts < end
+  }
+  assert.equal(inRange({ startedAt: inside, savedAt: outside }), true)
+  assert.equal(inRange({ savedAt: inside }), true)
+  assert.equal(inRange({ startedAt: outside, savedAt: inside }), false)
+  assert.equal(inRange({ savedAt: outside }), false)
+})
+
+test('editSession persiste cover; custom solo JPEG; setItem que tira deja la portada anterior', () => {
+  const storage = memory()
+  const saved = saveSession(storage, {
+    planSnapshot: snapshotPlan(SEED_PLAN),
+    levelId: 1,
+    cardio: { actualJogMs: 1000 },
+    strength: [],
+    feel: 'ok',
+    discomfort: false,
+    status: 'complete',
+  })
+  const lima = editSession(storage, saved.id, { cover: { style: 'lima' } })
+  assert.deepEqual(lima.cover, { style: 'lima' })
+  assert.deepEqual(getSession(storage, saved.id).cover, { style: 'lima' })
+  const bad = editSession(storage, saved.id, { cover: { style: 'neon' } })
+  assert.deepEqual(bad.cover, { style: 'foto' })
+  const jpeg = 'data:image/jpeg;base64,abc'
+  const custom = editSession(storage, saved.id, { cover: { style: 'custom', dataUrl: jpeg } })
+  assert.equal(custom.cover.style, 'custom')
+  assert.equal(custom.cover.dataUrl, jpeg)
+  const png = editSession(storage, saved.id, { cover: { style: 'custom', dataUrl: 'data:image/png;base64,xx' } })
+  assert.deepEqual(png.cover, { style: 'foto' })
+  editSession(storage, saved.id, { cover: { style: 'aurora' } })
+  const origSet = storage.setItem.bind(storage)
+  storage.setItem = (key, value) => {
+    if (String(value).includes('"custom"')) throw new Error('QuotaExceededError')
+    origSet(key, value)
+  }
+  const failed = editSession(storage, saved.id, { cover: { style: 'custom', dataUrl: jpeg } })
+  assert.equal(failed.cover.style, 'aurora')
+  assert.equal(getSession(storage, saved.id).cover.style, 'aurora')
 })
 
 test('applyResolvedDose pisa bloques y nivel si source!==manual', () => {

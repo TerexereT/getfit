@@ -68,6 +68,19 @@ test('Calendario, Señales, Plan activo y Editor libre viven en Rutina', () => {
   assert.match(rutina, /Volver al plan del modelo/)
 })
 
+test('Historial tiene grano y jornada no es tab', () => {
+  const hist = section('historial')
+  assert.ok(hist.includes('id="hist-grain"'))
+  assert.ok(hist.includes('id="hist-prev"'))
+  assert.ok(hist.includes('id="hist-next"'))
+  assert.ok(hist.includes('id="hist-chip"'))
+  const jornada = section('jornada')
+  assert.ok(jornada.includes('id="outing-banner"'))
+  assert.ok(jornada.includes('id="outing-cover-file"'))
+  assert.doesNotMatch(jornada, /has-tabs/)
+  assert.match(html, /data-screen="jornada"/)
+})
+
 test('Tabbar de 5 y diálogo de jornada', () => {
   assert.match(html, /id="tab-play"/)
   assert.match(html, /<button class="fab-play" type="button" id="tab-play"/)

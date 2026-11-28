@@ -31,7 +31,7 @@ import {
   restClosedAt,
   restNextSetAt,
 } from './strength.js'
-import { saveSession as persistHistory, listSessions, summaries, acceptLevel } from './history.js'
+import { saveSession as persistHistory, listSessions, getSession, editSession, acceptLevel, rangeBounds } from './history.js'
 import {
   sanitizeConfig,
   seedFor,
@@ -126,6 +126,15 @@ const modalReturn = new WeakMap()
 const modalProbes = new Map()
 let rest = { timerId: 0, endsAt: 0, hint: '', active: false }
 let gapTimerId = 0
+let histAnchorMs = Date.now()
+let openOutingId = null
+const lastCustomCover = new Map()
+const HIST_GRAINS = ['day', 'week', 'month', 'year']
+const HIST_GRAIN_LABEL = { day: 'Día', week: 'Semana', month: 'Mes', year: 'Año' }
+const COVER_CYCLE = ['foto', 'lima', 'aurora', 'dusk', 'pista', 'custom']
+const COVER_MAX_PX = 720
+const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+const DOW_SHORT = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
 
 function el(id) {
   return document.getElementById(id)
@@ -163,6 +172,7 @@ function parseHash() {
   const id = slash === -1 ? '' : raw.slice(slash + 1)
   if (head === 'editor') return { view: 'editor', id: id || 'nueva' }
   if (head === 'instalar') return { view: 'instalar', id: '' }
+  if (head === 'jornada') return { view: 'jornada', id }
   if (TABS.has(head) || SESSION_VIEWS.has(head) || head === 'rutinas') return { view: head, id: '' }
   return { view: 'hoy', id: '' }
 }
@@ -411,6 +421,7 @@ function bindUser(userId) {
   activeUserId = userId
   activeKeys = keysFor(userId)
   store = createStore(localStorage, activeKeys)
+  histAnchorMs = Date.now()
 }
 
 function route() {
@@ -432,6 +443,12 @@ function route() {
       return
     }
     // Tabs u otras pantallas con sesión abierta: no forzar curso (evita cuelgue al swipe-back).
+    if (view === 'jornada') {
+      showView('jornada')
+      renderJornada(id)
+      syncSessionFab(true)
+      return
+    }
     if (TABS.has(view) || view === 'rutinas' || view === 'editor' || view === 'instalar') {
       clearRest()
       if (view === 'instalar') {
@@ -470,6 +487,11 @@ function route() {
     setHash('#hoy', true)
     showView('hoy')
     renderHome()
+    return
+  }
+  if (view === 'jornada') {
+    showView('jornada')
+    renderJornada(id)
     return
   }
   showView(view)
@@ -2941,69 +2963,381 @@ function saveCurrentSession() {
   abortSession()
 }
 
-function renderHistory() {
-  const sessions = listSessions(localStorage, activeKeys)
-  const stats = summaries(localStorage, activeKeys)
-  const calendar = store.getCalendar()
-  const label = el('history-week-label')
-  if (label) setText(label, `America/${TIME_ZONE.split('/')[1] || 'Montevideo'}`)
-  const weekHost = el('history-week')
-  if (weekHost) {
-    const now = new Date()
-    const parts = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(now)
-    const map = Object.fromEntries(parts.map((p) => [p.type, p.value]))
-    // render simple list of sessions + planned
-    weekHost.replaceChildren()
-    const wrap = document.createElement('div')
-    wrap.className = 'card'
-    wrap.style.padding = '14px 12px 16px'
-    const done = sessions.length
-    const planned = calendar.length
-    const p = document.createElement('p')
-    p.className = 'muted'
-    p.style.margin = '0'
-    p.textContent = `${done} hechas · ${planned} planificadas`
-    wrap.append(p)
-    weekHost.append(wrap)
+function outingMs(row) {
+  if (Number.isFinite(row?.startedAt)) return row.startedAt
+  if (Number.isFinite(row?.savedAt)) return row.savedAt
+  return null
+}
+
+function addYmdKey(key, delta) {
+  const [y, m, d] = String(key).split('-').map(Number)
+  const utc = new Date(Date.UTC(y, m - 1, d + delta))
+  return `${utc.getUTCFullYear()}-${String(utc.getUTCMonth() + 1).padStart(2, '0')}-${String(utc.getUTCDate()).padStart(2, '0')}`
+}
+
+function ymdParts(key) {
+  const [y, m, d] = String(key).split('-').map(Number)
+  return { y, m, d }
+}
+
+function mondayIndexYmd(key) {
+  const { y, m, d } = ymdParts(key)
+  return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7
+}
+
+function sessionsInHistoryRange(sessions, grain, anchor) {
+  const { start, end } = rangeBounds(grain, anchor)
+  return sessions.filter((row) => {
+    const ts = outingMs(row)
+    return ts != null && ts >= start && ts < end
+  })
+}
+
+function formatRangeLabel(grain, start, end) {
+  const from = localYmd(new Date(start).toISOString())
+  const to = localYmd(new Date(end - 1).toISOString())
+  const a = ymdParts(from)
+  const b = ymdParts(to)
+  if (grain === 'day') {
+    if (from === localYmd(new Date().toISOString())) return 'Hoy'
+    return `${DOW_SHORT[mondayIndexYmd(from)]} ${a.d} ${MONTHS_SHORT[a.m - 1]}`
   }
-  const statsHost = el('history-stats')
-  if (statsHost) {
-    statsHost.replaceChildren()
-    const add = (icon, value, caption) => {
-      const div = document.createElement('div')
-      div.className = 'stat'
-      div.innerHTML = `<svg aria-hidden="true"><use href="#${icon}"/></svg><b class="num">${value}</b><span>${caption}</span>`
-      statsHost.append(div)
+  if (grain === 'week') {
+    if (a.m === b.m) return `${a.d}–${b.d} ${MONTHS_SHORT[b.m - 1]}`
+    return `${a.d} ${MONTHS_SHORT[a.m - 1]} – ${b.d} ${MONTHS_SHORT[b.m - 1]}`
+  }
+  if (grain === 'month') return `${MONTHS_SHORT[a.m - 1]} ${a.y}`
+  return String(a.y)
+}
+
+function outingTitle(row) {
+  if (row.status === 'walk-only') return 'Solo caminata'
+  const level = row.levelId ?? row.level
+  return level != null ? `Nivel ${level}` : 'Jornada'
+}
+
+function outingDurationSec(row) {
+  if (Number.isFinite(row.startedAt) && Number.isFinite(row.endedAt)) {
+    return Math.max(0, Math.floor((row.endedAt - row.startedAt) / 1000))
+  }
+  return Math.floor((row.cardio?.actualJogMs || 0) / 1000)
+}
+
+function clockInZone(ms) {
+  try {
+    return new Intl.DateTimeFormat('es-UY', {
+      timeZone: TIME_ZONE,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).format(new Date(ms))
+  } catch {
+    return ''
+  }
+}
+
+function shiftHistoryAnchor(dir) {
+  const grain = store.getSettings().historyGrain
+  const { start, end } = rangeBounds(grain, histAnchorMs)
+  histAnchorMs = dir < 0 ? start - 1 : end
+  renderHistory()
+}
+
+function cycleHistoryGrain() {
+  const cur = store.getSettings().historyGrain
+  const index = HIST_GRAINS.indexOf(cur)
+  const next = HIST_GRAINS[(index < 0 ? 0 : index + 1) % HIST_GRAINS.length]
+  store.saveSettings({ historyGrain: next })
+  renderHistory()
+}
+
+function paintHistCal(grain, range, counts, focusKey) {
+  const host = el('hist-cal')
+  if (!host) return
+  const todayKey = localYmd(new Date().toISOString())
+  if (grain === 'day') {
+    host.hidden = true
+    host.replaceChildren()
+    return
+  }
+  host.hidden = false
+  if (grain === 'year') {
+    const startKey = localYmd(new Date(range.start).toISOString())
+    const year = ymdParts(startKey).y
+    const byMonth = Array.from({ length: 12 }, () => 0)
+    for (const [key, n] of Object.entries(counts)) {
+      if (key.startsWith(`${year}-`)) byMonth[Number(key.slice(5, 7)) - 1] += n
     }
-    add('i-check', `${stats.sessionsDone}/${calendar.length || stats.sessionsDone}`, 'Salidas')
-    add('i-bolt', formatClock(Math.floor((stats.totalJogMs || 0) / 1000)), 'Trote')
-    add('i-bars', store.getSettings().activeLevelId, 'Nivel')
+    const wrap = document.createElement('div')
+    wrap.className = 'cal-year'
+    MONTHS_SHORT.forEach((name, i) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'cal-month-card'
+      btn.setAttribute('aria-pressed', ymdParts(focusKey).m === i + 1 ? 'true' : 'false')
+      btn.innerHTML = `<b>${name}</b><small>${byMonth[i] ? `${byMonth[i]} salida${byMonth[i] === 1 ? '' : 's'}` : '—'}</small>`
+      btn.addEventListener('click', () => {
+        histAnchorMs = Date.parse(zonedIso(year, i + 1, 15, 12, 0))
+        renderHistory()
+      })
+      wrap.append(btn)
+    })
+    host.replaceChildren(wrap)
+    return
   }
+  const startKey = localYmd(new Date(range.start).toISOString())
+  const cellCount = grain === 'week' ? 7 : 42
+  const gridStart = grain === 'week' ? startKey : (() => {
+    const first = `${ymdParts(startKey).y}-${String(ymdParts(startKey).m).padStart(2, '0')}-01`
+    return addYmdKey(first, -mondayIndexYmd(first))
+  })()
+  const month = ymdParts(startKey).m
+  const weekdays = document.createElement('div')
+  weekdays.className = 'cal-weekdays'
+  weekdays.innerHTML = DOW_SHORT.map((d) => `<span>${d}</span>`).join('')
+  const grid = document.createElement('div')
+  grid.className = 'cal-grid'
+  for (let i = 0; i < cellCount; i += 1) {
+    const key = addYmdKey(gridStart, i)
+    const { y, m, d } = ymdParts(key)
+    const n = counts[key] || 0
+    const inMonth = grain === 'week' || m === month
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = `cal-cell${inMonth ? '' : ' muted'}${n ? ' has' : ''}${key === todayKey ? ' today' : ''}`
+    btn.setAttribute('aria-pressed', key === focusKey ? 'true' : 'false')
+    btn.innerHTML = `<span class="n num">${d}</span><span class="dots">${n && inMonth ? '<i></i>'.repeat(Math.min(3, n)) : ''}</span>`
+    btn.addEventListener('click', () => {
+      histAnchorMs = Date.parse(zonedIso(y, m, d, 12, 0))
+      renderHistory()
+    })
+    grid.append(btn)
+  }
+  host.replaceChildren(weekdays, grid)
+}
+
+function renderHistory() {
+  const grain = store.getSettings().historyGrain
+  const sessions = listSessions(localStorage, activeKeys)
+  const range = rangeBounds(grain, histAnchorMs)
+  const inRange = sessionsInHistoryRange(sessions, grain, histAnchorMs)
+    .slice()
+    .sort((a, b) => (outingMs(b) ?? 0) - (outingMs(a) ?? 0))
+  const counts = {}
+  for (const row of inRange) {
+    const ts = outingMs(row)
+    const key = localYmd(new Date(ts).toISOString())
+    counts[key] = (counts[key] || 0) + 1
+  }
+  const focusKey = localYmd(new Date(histAnchorMs).toISOString())
+  const grainBtn = el('hist-grain')
+  if (grainBtn) {
+    grainBtn.textContent = HIST_GRAIN_LABEL[grain] || grain
+    grainBtn.dataset.grain = grain
+  }
+  const user = listUsers(localStorage).find((row) => row.id === activeUserId)
+  setText(el('hist-chip-name'), user?.name || '')
+  const av = el('hist-chip-av')
+  if (av) av.textContent = avatarLetter(user?.name)
+  setText(el('hist-range-label'), formatRangeLabel(grain, range.start, range.end))
+  setText(el('hist-range-sub'), `${inRange.length} salida${inRange.length === 1 ? '' : 's'}`)
+  paintHistCal(grain, range, counts, focusKey)
+  const label = el('hist-act-label')
+  if (label) setText(label, inRange.length ? `${inRange.length} actividad${inRange.length === 1 ? '' : 'es'}` : 'Actividades')
   const list = el('history-list')
   if (!list) return
   list.replaceChildren()
-  for (const row of sessions.slice().reverse()) {
-    const article = document.createElement('article')
-    article.className = 'sess card'
-    const badge = row.status === 'adapted' ? 'Adaptada' : row.status === 'walk-only' ? 'Caminata' : 'Hecha'
-    const when = row.savedAt ? formatOuting(new Date(row.savedAt).toISOString()) : ''
-    const force = (row.strength || []).map((item) => {
-      if (item.omitted && (!item.sets || item.sets.length === 0)) return `<div class="row"><span>${item.exerciseId}</span><b>Omitido</b></div>`
-      const parts = (item.sets || []).map((set) => `${set.side ? `${set.side} ` : ''}${set.reps}`).join(', ')
-      return `<div class="row"><span>${item.exerciseId} · ${variantLabel(item.variant)}</span><b>${parts}</b></div>`
-    }).join('')
-    article.innerHTML = `<div class="sess-head"><span class="sess-name">${when || 'Sesión'}</span><span class="badge">${badge}</span></div>
-      <p class="muted" style="margin:6px 0 0;font-size:14px">${row.feel || ''} · ${row.discomfort ? 'molestias' : 'sin molestias'}</p>
-      <div class="rows"><div class="row"><span>Trote</span><b class="num">${formatClock(Math.floor((row.cardio?.actualJogMs || 0) / 1000))}</b></div>${force}</div>`
-    list.append(article)
+  if (inRange.length === 0) {
+    const empty = document.createElement('div')
+    empty.className = 'hist-empty'
+    empty.textContent = 'Nada en este recorte. Probá otro periodo.'
+    list.append(empty)
+    return
   }
-  for (const day of calendar) {
-    if (Date.parse(day.atIso) < Date.now()) continue
-    const article = document.createElement('article')
-    article.className = 'sess card'
-    article.innerHTML = `<div class="sess-head"><span class="sess-name">${formatOuting(day.atIso)}</span><span class="badge ok">Planificada</span></div>`
-    list.append(article)
+  for (const row of inRange) {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'act-item'
+    const ts = outingMs(row)
+    const when = ts != null ? formatOuting(new Date(ts).toISOString()) : 'Sesión'
+    const dur = formatClock(outingDurationSec(row))
+    btn.innerHTML = `<div><b>${outingTitle(row)}</b><small class="num">${when}</small></div><span class="dur num">${dur}</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>`
+    btn.addEventListener('click', () => setHash(`#jornada/${row.id}`))
+    list.append(btn)
   }
+}
+
+function coverOf(row) {
+  const style = COVER_CYCLE.includes(row?.cover?.style) ? row.cover.style : 'foto'
+  if (style === 'custom' && typeof row.cover?.dataUrl === 'string') {
+    return { style: 'custom', dataUrl: row.cover.dataUrl }
+  }
+  return { style: style === 'custom' ? 'foto' : style }
+}
+
+function applyOutingBanner(row) {
+  const banner = el('outing-banner')
+  if (!banner) return
+  const cover = coverOf(row)
+  banner.dataset.style = cover.style
+  if (cover.style === 'custom' && cover.dataUrl) {
+    banner.style.backgroundImage = `linear-gradient(180deg, rgba(7,9,8,.25), rgba(7,9,8,.85)), url("${cover.dataUrl}")`
+  } else {
+    banner.style.backgroundImage = ''
+  }
+}
+
+function persistOutingCover(sessionId, cover) {
+  const before = getSession(localStorage, sessionId, activeKeys)
+  const result = editSession(localStorage, sessionId, { cover }, activeKeys)
+  const error = el('outing-cover-error')
+  if (!result) {
+    if (error) error.textContent = 'No se pudo guardar la portada. Se mantiene la anterior.'
+    return false
+  }
+  const sameStyle = result.cover?.style === cover.style
+  const sameCustom = cover.style !== 'custom' || result.cover?.dataUrl === cover.dataUrl
+  if (!sameStyle || !sameCustom) {
+    if (error) error.textContent = 'No se pudo guardar la portada. Se mantiene la anterior.'
+    applyOutingBanner(before || result)
+    return false
+  }
+  if (error) error.textContent = ''
+  if (cover.style === 'custom' && cover.dataUrl) lastCustomCover.set(sessionId, cover.dataUrl)
+  applyOutingBanner(result)
+  return true
+}
+
+function cycleOutingCover() {
+  if (!openOutingId) return
+  const row = getSession(localStorage, openOutingId, activeKeys)
+  const current = coverOf(row).style
+  const index = COVER_CYCLE.indexOf(current)
+  const next = COVER_CYCLE[(index < 0 ? 0 : index + 1) % COVER_CYCLE.length]
+  if (next === 'custom') {
+    const dataUrl = row?.cover?.dataUrl || lastCustomCover.get(openOutingId)
+    if (dataUrl) {
+      persistOutingCover(openOutingId, { style: 'custom', dataUrl })
+      return
+    }
+    el('outing-cover-file')?.click()
+    return
+  }
+  persistOutingCover(openOutingId, { style: next })
+}
+
+function resizeCoverFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      let width = img.naturalWidth || img.width
+      let height = img.naturalHeight || img.height
+      if (width > COVER_MAX_PX || height > COVER_MAX_PX) {
+        if (width >= height) {
+          height = Math.max(1, Math.round(height * COVER_MAX_PX / width))
+          width = COVER_MAX_PX
+        } else {
+          width = Math.max(1, Math.round(width * COVER_MAX_PX / height))
+          height = COVER_MAX_PX
+        }
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        URL.revokeObjectURL(url)
+        reject(new Error('canvas'))
+        return
+      }
+      ctx.drawImage(img, 0, 0, width, height)
+      URL.revokeObjectURL(url)
+      resolve(canvas.toDataURL('image/jpeg', 0.85))
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error('imagen'))
+    }
+    img.src = url
+  })
+}
+
+function renderJornada(sessionId) {
+  const row = getSession(localStorage, sessionId, activeKeys)
+  if (!row) {
+    openOutingId = null
+    setHash('#historial', true)
+    showView('historial')
+    renderHistory()
+    return
+  }
+  openOutingId = row.id
+  const error = el('outing-cover-error')
+  if (error) error.textContent = ''
+  applyOutingBanner(row)
+  const ts = outingMs(row)
+  setText(el('outing-eyebrow'), ts != null ? formatOuting(new Date(ts).toISOString()) : 'Jornada')
+  setText(el('outing-title'), outingTitle(row))
+  const host = el('outing-body')
+  if (!host) return
+  host.replaceChildren()
+  const start = Number.isFinite(row.startedAt) ? clockInZone(row.startedAt) : ''
+  const end = Number.isFinite(row.endedAt) ? clockInZone(row.endedAt) : ''
+  const total = formatClock(outingDurationSec(row))
+  const head = document.createElement('div')
+  head.className = 'glass'
+  head.style.padding = '14px 16px'
+  head.style.marginBottom = '12px'
+  head.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline">
+      <span class="set-title">Inicio → fin</span>
+      <b class="num" style="color:var(--accent)">${total}</b>
+    </div>
+    <p class="muted num" style="margin:6px 0 0;font-size:14px">${start && end ? `${start} → ${end}` : (row.feel || '')}</p>`
+  host.append(head)
+  const stages = document.createElement('div')
+  stages.className = 'hist-stages glass'
+  const cardioMs = Number.isFinite(row.cardio?.actualJogMs) ? row.cardio.actualJogMs : 0
+  const cardioName = row.cardio?.mode === 'walk-only' ? 'Caminata' : 'Cardio'
+  const cardioDur = formatClock(Math.floor(cardioMs / 1000))
+  stages.insertAdjacentHTML('beforeend', `<div class="hist-stage">
+    <span class="dot" style="--c:var(--jog)"></span>
+    <div><span class="name">${cardioName}</span><span class="when num">${row.status === 'adapted' ? 'Adaptada' : ''}</span></div>
+    <span class="dur num">${cardioDur}</span>
+  </div>`)
+  for (const gap of row.gapsRun || []) {
+    const ms = Number.isFinite(gap.endedAt) && Number.isFinite(gap.startedAt) ? gap.endedAt - gap.startedAt : 0
+    stages.insertAdjacentHTML('beforeend', `<div class="hist-stage">
+      <span class="dot" style="--c:var(--cool)"></span>
+      <div><span class="name">${gap.label || 'Traslado'}</span><span class="when num">${Number.isFinite(gap.startedAt) && Number.isFinite(gap.endedAt) ? `${clockInZone(gap.startedAt)} → ${clockInZone(gap.endedAt)}` : ''}</span></div>
+      <span class="dur num">${formatClock(Math.max(0, Math.floor(ms / 1000)))}</span>
+    </div>`)
+  }
+  const strengthRows = (row.strength || []).map((item) => {
+    if (item.omitted && (!item.sets || item.sets.length === 0)) {
+      return `<li><span>${item.exerciseId}</span><span>Omitido</span></li>`
+    }
+    const parts = (item.sets || []).map((set) => {
+      const side = set.side ? `${set.side} ` : ''
+      const setMs = Number.isFinite(set.startedAt) && Number.isFinite(set.endedAt) ? set.endedAt - set.startedAt : null
+      const restMs = set.rest && Number.isFinite(set.rest.startedAt) && Number.isFinite(set.rest.endedAt)
+        ? set.rest.endedAt - set.rest.startedAt
+        : null
+      const clocks = [
+        setMs != null ? formatClock(Math.floor(setMs / 1000)) : '',
+        restMs != null ? `descanso ${formatClock(Math.floor(restMs / 1000))}` : '',
+      ].filter(Boolean).join(' · ')
+      return `${side}${set.reps}${clocks ? ` · ${clocks}` : ''}`
+    }).join(', ')
+    return `<li><span>${item.exerciseId} · ${variantLabel(item.variant)}</span><span>${parts || '—'}</span></li>`
+  }).join('')
+  stages.insertAdjacentHTML('beforeend', `<div class="hist-stage">
+    <span class="dot" style="--c:var(--accent)"></span>
+    <div><span class="name">Fuerza</span>${strengthRows ? `<ul class="hist-sets">${strengthRows}</ul>` : '<span class="when">Sin series</span>'}</div>
+    <span class="dur num"></span>
+  </div>`)
+  host.append(stages)
 }
 
 function parseScheduleTime(value) {
@@ -3324,6 +3658,43 @@ function boot() {
   })
   el('save-session')?.addEventListener('click', saveCurrentSession)
   el('summary-home')?.addEventListener('click', abortSession)
+  el('hist-grain')?.addEventListener('click', cycleHistoryGrain)
+  el('hist-prev')?.addEventListener('click', () => shiftHistoryAnchor(-1))
+  el('hist-next')?.addEventListener('click', () => shiftHistoryAnchor(1))
+  el('hist-chip')?.addEventListener('click', () => {
+    if (listUsers(localStorage).length > 1) {
+      profileGate = true
+      showProfileGate()
+      return
+    }
+    setHash('#ajustes')
+  })
+  el('outing-back')?.addEventListener('click', (event) => {
+    event.stopPropagation()
+    setHash('#historial')
+  })
+  el('outing-back-wrap')?.addEventListener('click', (event) => event.stopPropagation())
+  el('outing-banner')?.addEventListener('click', (event) => {
+    if (event.target.closest('#outing-back-wrap')) return
+    cycleOutingCover()
+  })
+  el('outing-banner')?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    cycleOutingCover()
+  })
+  el('outing-cover-file')?.addEventListener('change', async (event) => {
+    const file = event.target.files && event.target.files[0]
+    event.target.value = ''
+    if (!file || !openOutingId) return
+    const error = el('outing-cover-error')
+    try {
+      const dataUrl = await resizeCoverFile(file)
+      persistOutingCover(openOutingId, { style: 'custom', dataUrl })
+    } catch {
+      if (error) error.textContent = 'No se pudo leer la imagen.'
+    }
+  })
   el('offer-accept')?.addEventListener('click', () => {
     const settings = store.getSettings()
     const suggestion = suggestNext({

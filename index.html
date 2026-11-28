@@ -222,11 +222,49 @@
   </section>
 
   <section class="screen scroll has-tabs" data-screen="historial" aria-label="Historial" hidden>
-    <h1 class="h1" style="margin-top:6px">Historial</h1>
-    <p class="muted" id="history-week-label" style="margin:0 0 14px;font-size:15px"></p>
-    <div id="history-week"></div>
-    <div class="stats card" style="padding:14px 0;margin-top:14px" id="history-stats"></div>
-    <div id="history-list"></div>
+    <div class="hist-top">
+      <h1 class="h1" style="margin:0">Historial</h1>
+      <div class="hist-top-actions">
+        <button class="hist-grain" type="button" id="hist-grain" aria-label="Cambiar grano del historial">Semana</button>
+        <button class="chip" type="button" id="hist-chip" aria-label="Cambiar perfil">
+          <span class="avatar" id="hist-chip-av"></span>
+          <span id="hist-chip-name"></span>
+        </button>
+      </div>
+    </div>
+    <div class="hist-cal-nav">
+      <button class="nav-btn" type="button" id="hist-prev" aria-label="Anterior">
+        <svg aria-hidden="true"><use href="#i-back"/></svg>
+      </button>
+      <div class="range">
+        <b id="hist-range-label"></b>
+        <small id="hist-range-sub"></small>
+      </div>
+      <button class="nav-btn" type="button" id="hist-next" aria-label="Siguiente">
+        <svg aria-hidden="true" style="transform:scaleX(-1)"><use href="#i-back"/></svg>
+      </button>
+    </div>
+    <div class="cal-panel glass" id="hist-cal"></div>
+    <p class="eyebrow section-label" id="hist-act-label">Actividades</p>
+    <div class="glass act-list" id="history-list"></div>
+  </section>
+
+  <section class="screen scroll" data-screen="jornada" aria-label="Jornada" hidden>
+    <div class="outing-banner" id="outing-banner" data-style="foto" role="button" tabindex="0" aria-label="Cambiar portada de la jornada">
+      <div class="outing-banner-inner">
+        <div class="page-top" style="margin:0" id="outing-back-wrap">
+          <button class="back" type="button" id="outing-back" style="color:#fff">
+            <svg aria-hidden="true"><use href="#i-back"/></svg>Historial
+          </button>
+        </div>
+        <span class="eyebrow" id="outing-eyebrow" style="color:var(--accent)">Jornada</span>
+        <h1 id="outing-title">…</h1>
+        <p class="hint-tap">Tocá el fondo para cambiar la portada</p>
+      </div>
+    </div>
+    <p class="muted" id="outing-cover-error" style="margin:0 0 10px;font-size:14px"></p>
+    <div id="outing-body"></div>
+    <input type="file" id="outing-cover-file" accept="image/*" hidden>
   </section>
 
   <section class="screen scroll has-tabs" data-screen="rutinas" aria-label="Rutinas avanzadas" hidden>

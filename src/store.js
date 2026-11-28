@@ -97,6 +97,12 @@ function sanitizeSettings(raw, routines) {
   const activeLevelId = source.activeLevelId === 2 || source.activeLevelId === 3 ? source.activeLevelId : 1
   const legsWeek = source.legsWeek === 2 ? 2 : 1
   const levelPinned = source.levelPinned === true
+  const historyGrain = source.historyGrain === 'day'
+    || source.historyGrain === 'week'
+    || source.historyGrain === 'month'
+    || source.historyGrain === 'year'
+    ? source.historyGrain
+    : 'week'
   return {
     audioMode,
     volume,
@@ -108,6 +114,7 @@ function sanitizeSettings(raw, routines) {
     activeLevelId,
     legsWeek,
     levelPinned,
+    historyGrain,
   }
 }
 
