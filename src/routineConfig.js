@@ -292,6 +292,63 @@ export function resolveRoutine(config, levels) {
   }
 }
 
+/** Pisa bloques y el nivel (pin o meta) cuando `source!=='manual'`. */
+export function applyResolvedDose(plan, { settings, resolved, source } = {}) {
+  const next = structuredClone(plan && typeof plan === 'object' ? plan : {})
+  const src = source === 'manual' ? 'manual' : 'config'
+  next.source = src
+  next.legsWeek = settings?.legsWeek === 2 ? 2 : 1
+  if (src === 'manual') {
+    const id = settings?.activeLevelId
+    next.levelId = id === 2 || id === 3 ? id : 1
+    return next
+  }
+  const pinned = settings?.levelPinned === true
+  const proposed = resolved?.meta?.levelId ?? resolved?.levelId
+  let levelId
+  if (pinned) {
+    const id = settings?.activeLevelId
+    levelId = id === 2 || id === 3 ? id : 1
+  } else if (proposed === 1 || proposed === 2 || proposed === 3) {
+    levelId = proposed
+  } else {
+    const id = settings?.activeLevelId
+    levelId = id === 2 || id === 3 ? id : 1
+  }
+  next.levelId = levelId
+  const level = Array.isArray(next.levels) ? next.levels.find((row) => row.id === levelId) : null
+  if (level && Number.isFinite(resolved?.blocks)) level.blocks = resolved.blocks
+  return next
+}
+
+export function gapAfterCardio(gaps) {
+  if (!Array.isArray(gaps)) return null
+  return gaps.find((gap) => gap && gap.after === 'cardio') ?? null
+}
+
+export function startGapRun(gap, arrivedAt) {
+  if (!gap) return { strengthStartedAt: arrivedAt, pendingGap: null }
+  return {
+    strengthStartedAt: null,
+    pendingGap: { ...gap, startedAt: arrivedAt },
+  }
+}
+
+export function finishGapRun(pendingGap, endedAt) {
+  if (!pendingGap) return { gapRun: null, strengthStartedAt: endedAt }
+  const run = {
+    id: pendingGap.id,
+    after: pendingGap.after,
+    label: pendingGap.label,
+    mode: pendingGap.mode,
+    cta: pendingGap.cta,
+    startedAt: pendingGap.startedAt,
+    endedAt,
+  }
+  if (pendingGap.seconds != null) run.seconds = pendingGap.seconds
+  return { gapRun: run, strengthStartedAt: endedAt }
+}
+
 /** Candidatos de `resolveRoutine` con el mapa guardado `{ items, dismissed }`. */
 export function effectiveGaps(resolved, saved) {
   const candidates = Array.isArray(resolved?.gaps) ? resolved.gaps : []

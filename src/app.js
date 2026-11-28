@@ -26,8 +26,22 @@ import {
   isExerciseComplete,
   currentExerciseIndex,
   setsDone,
+  attachRest,
+  REST_TAIL_MS,
+  restClosedAt,
+  restNextSetAt,
 } from './strength.js'
 import { saveSession as persistHistory, listSessions, summaries, acceptLevel } from './history.js'
+import {
+  sanitizeConfig,
+  seedFor,
+  resolveRoutine,
+  effectiveGaps,
+  applyResolvedDose,
+  gapAfterCardio,
+  startGapRun,
+  finishGapRun,
+} from './routineConfig.js'
 import { syncReminders } from './reminders.js'
 import {
   migrateLegacyIfNeeded,
@@ -44,7 +58,7 @@ let activeUserId = null
 let profileGate = false
 let pendingProfileId = null
 const TABS = new Set(['hoy', 'historial', 'ajustes'])
-const SESSION_VIEWS = new Set(['curso', 'fuerza', 'resumen'])
+const SESSION_VIEWS = new Set(['curso', 'fuerza', 'resumen', 'traslado'])
 const VARIANT_LABEL = {
   assisted: 'Asistida',
   negative: 'Negativa',
@@ -104,6 +118,7 @@ const reminderTimers = new Map()
 const modalReturn = new WeakMap()
 const modalProbes = new Map()
 let rest = { timerId: 0, endsAt: 0, hint: '', active: false }
+let gapTimerId = 0
 
 function el(id) {
   return document.getElementById(id)
@@ -333,8 +348,11 @@ function syncSessionFab(show) {
 }
 
 function sessionTarget() {
-  if (live.view === 'fuerza' || live.view === 'resumen' || live.view === 'curso') return live.view
-  if (sessionState?.arrivedAt) return 'fuerza'
+  if (live.pendingGap && live.pendingGap.endedAt == null) return 'traslado'
+  if (live.view === 'fuerza' || live.view === 'resumen' || live.view === 'curso' || live.view === 'traslado') {
+    return live.view
+  }
+  if (sessionState?.arrivedAt) return live.strengthStartedAt != null ? 'fuerza' : 'traslado'
   return 'curso'
 }
 
@@ -345,12 +363,20 @@ function openSessionView(name, { replace = true } = {}) {
   setHash(`#${view}`, replace)
   showView(view)
   syncSessionFab(false)
-  if (view === 'fuerza') renderStrength()
+  if (view === 'fuerza') {
+    resumeRestIfNeeded()
+    renderStrength()
+  }
   else if (view === 'resumen') {
     clearRest()
+    clearGapClock()
     renderSummary()
+  } else if (view === 'traslado') {
+    clearRest()
+    renderTraslado()
   } else {
     clearRest()
+    clearGapClock()
     tickUI()
   }
 }
@@ -492,20 +518,43 @@ function clearStoredSession() {
   } catch { /* nada que borrar */ }
 }
 
+function emptyLive() {
+  return { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
+}
+
+function readActiveJson(key) {
+  if (!key) return null
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw == null || String(raw).trim() === '') return null
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
 function readLive() {
   try {
     const raw = localStorage.getItem(activeKeys.live)
-    if (!raw) return { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
+    if (!raw) return emptyLive()
     const data = JSON.parse(raw)
-    if (!data || typeof data !== 'object') return { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
-    return {
+    if (!data || typeof data !== 'object') return emptyLive()
+    const next = {
       strength: data.strength ?? null,
       view: data.view ?? null,
       scheduledIds: Array.isArray(data.scheduledIds) ? data.scheduledIds : [],
       focusIndex: Number.isInteger(data.focusIndex) ? data.focusIndex : 0,
     }
+    if (data.rest && typeof data.rest === 'object') next.rest = data.rest
+    if (Number.isFinite(data.strengthStartedAt)) next.strengthStartedAt = data.strengthStartedAt
+    if (Array.isArray(data.gapsRun)) next.gapsRun = data.gapsRun
+    if (data.spoter != null) next.spoter = data.spoter
+    if (Number.isFinite(data.setStartedAt)) next.setStartedAt = data.setStartedAt
+    if (data.pendingGap && typeof data.pendingGap === 'object') next.pendingGap = data.pendingGap
+    if (typeof data.restingExerciseId === 'string') next.restingExerciseId = data.restingExerciseId
+    return next
   } catch {
-    return { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
+    return emptyLive()
   }
 }
 
@@ -520,11 +569,26 @@ function clearLive() {
   writeLive()
 }
 
+function clearRestTimer() {
+  if (rest.timerId) {
+    window.clearInterval(rest.timerId)
+    window.clearTimeout(rest.timerId)
+    rest.timerId = 0
+  }
+}
+
 function clearRest() {
-  if (rest.timerId) window.clearInterval(rest.timerId)
+  clearRestTimer()
   rest = { timerId: 0, endsAt: 0, hint: '', active: false }
   const overlay = el('rest-overlay')
   if (overlay) overlay.hidden = true
+}
+
+function clearGapClock() {
+  if (gapTimerId) {
+    window.clearInterval(gapTimerId)
+    gapTimerId = 0
+  }
 }
 
 function paintRest() {
@@ -535,20 +599,48 @@ function paintRest() {
 }
 
 function finishRest({ skipped = false } = {}) {
-  clearRest()
-  if (!skipped) {
+  const now = Date.now()
+  const stamp = live.rest && typeof live.rest === 'object' ? live.rest : null
+  const startedAt = Number.isFinite(stamp?.startedAt) ? stamp.startedAt : rest.endsAt
+  const endsAt = Number.isFinite(stamp?.endsAt) ? stamp.endsAt : rest.endsAt
+  const endedAt = restClosedAt({ endsAt, now, skipped })
+  live.rest = { startedAt, endsAt, endedAt }
+  if (live.strength && live.restingExerciseId) {
+    live.strength = attachRest(live.strength, live.restingExerciseId, { startedAt, endedAt })
+  }
+  live.setStartedAt = restNextSetAt({ endsAt, now, skipped })
+  writeLive()
+  clearRestTimer()
+  if (skipped) {
+    clearRest()
+    afterRestAdvance()
+    return
+  }
+  rest.active = true
+  rest.endsAt = endsAt
+  const overlay = el('rest-overlay')
+  if (overlay) overlay.hidden = false
+  paintRest()
+  const wait = Math.max(0, endsAt + REST_TAIL_MS - now)
+  rest.timerId = window.setTimeout(() => {
+    rest.timerId = 0
+    clearRest()
     try { playCue('start') } catch { /* sin audio */ }
     vibrate([80, 40, 80])
-  }
-  afterRestAdvance()
+    afterRestAdvance()
+  }, wait)
 }
 
 function startRest(seconds, hint) {
   const sec = Math.max(1, Math.trunc(seconds) || 90)
   clearRest()
+  const now = Date.now()
+  const endsAt = now + sec * 1000
+  live.rest = { startedAt: now, endsAt, endedAt: null }
+  writeLive()
   rest = {
     timerId: 0,
-    endsAt: Date.now() + sec * 1000,
+    endsAt,
     hint: hint || 'Siguiente serie',
     active: true,
   }
@@ -558,6 +650,37 @@ function startRest(seconds, hint) {
   rest.timerId = window.setInterval(() => {
     if (paintRest() <= 0) finishRest({ skipped: false })
   }, 250)
+}
+
+function resumeRestIfNeeded() {
+  if (rest.active) return
+  const stamp = live.rest
+  if (!stamp || stamp.endedAt != null) return
+  const now = Date.now()
+  if (now >= stamp.endsAt) {
+    finishRest({ skipped: false })
+    return
+  }
+  rest = {
+    timerId: 0,
+    endsAt: stamp.endsAt,
+    hint: 'Siguiente serie',
+    active: true,
+  }
+  const overlay = el('rest-overlay')
+  if (overlay) overlay.hidden = false
+  paintRest()
+  rest.timerId = window.setInterval(() => {
+    if (paintRest() <= 0) finishRest({ skipped: false })
+  }, 250)
+}
+
+function clockForSet() {
+  const now = Date.now()
+  const startedAt = Number.isFinite(live.setStartedAt)
+    ? live.setStartedAt
+    : (Number.isFinite(live.strengthStartedAt) ? live.strengthStartedAt : now)
+  return { now, startedAt }
 }
 
 function ensureStrengthFocus() {
@@ -584,6 +707,8 @@ function afterRestAdvance() {
 function onStrengthSetConfirmed(exercise) {
   ensureStrengthFocus()
   const fresh = live.strength.exercises.find((item) => item.id === exercise.id) || exercise
+  live.restingExerciseId = fresh.id
+  writeLive()
   const done = isExerciseComplete(fresh)
   const allDone = currentExerciseIndex(live.strength) < 0
   const restHint = allDone ? 'Siguiente: resumen' : (done ? 'Siguiente ejercicio' : 'Siguiente serie')
@@ -598,11 +723,11 @@ function activeLevelOf(plan, settings) {
 function snapshotForRun() {
   const plan = store.getPlan()
   const settings = store.getSettings()
-  const level = activeLevelOf(plan, settings)
-  const base = structuredClone(plan)
-  base.levelId = level.id
-  base.legsWeek = settings.legsWeek
-  return snapshotPlan(base)
+  const config = sanitizeConfig(readActiveJson(activeKeys.routineConfig) || seedFor(activeUserId))
+  const resolved = config.source === 'manual' ? null : resolveRoutine(config, plan.levels)
+  const dosed = applyResolvedDose(plan, { settings, resolved, source: config.source })
+  if (config.source === 'manual') dosed.selectedRoutineId = settings.selectedRoutineId
+  return snapshotPlan(dosed)
 }
 
 function routineFromSession() {
@@ -620,6 +745,20 @@ function routineFromSession() {
       walkSec: level.walkSec,
       blocks: 0,
       cooldownSec: null,
+    }
+  }
+  if (snap.source === 'manual') {
+    const saved = store.get(snap.selectedRoutineId) || store.get(store.getSettings().selectedRoutineId)
+    if (saved) {
+      return {
+        id: sessionState.routineId,
+        name: saved.name,
+        warmupSec: saved.warmupSec,
+        jogSec: saved.jogSec,
+        walkSec: saved.walkSec,
+        blocks: saved.blocks,
+        cooldownSec: saved.cooldownSec ?? null,
+      }
     }
   }
   return {
@@ -1653,6 +1792,12 @@ function beginRun(mode) {
   sessionState = session.start(`level-${levelId}`, Date.now(), { mode, planSnapshot: snap })
   live.strength = createStrengthState({ planSnapshot: snap, legsWeek: settings.legsWeek })
   live.view = 'curso'
+  live.gapsRun = []
+  live.strengthStartedAt = null
+  live.rest = null
+  live.setStartedAt = null
+  live.pendingGap = null
+  live.restingExerciseId = null
   writeLive()
   writeSession(sessionState)
   resetRunChrome()
@@ -1686,6 +1831,13 @@ function skipCurrent() {
   tickUI()
 }
 
+function cardioGapForRun() {
+  const snap = sessionState?.planSnapshot || store.getPlan()
+  const config = sanitizeConfig(readActiveJson(activeKeys.routineConfig) || seedFor(activeUserId))
+  const resolved = resolveRoutine(config, snap.levels)
+  return gapAfterCardio(effectiveGaps(resolved, readActiveJson(activeKeys.gaps)))
+}
+
 function arriveSession() {
   if (!sessionState) return
   const routine = currentRoutine()
@@ -1693,7 +1845,94 @@ function arriveSession() {
   sessionState = session.arrive(sessionState, timeline, Date.now())
   writeSession(sessionState)
   clearTestTimers(true)
+  const arrivedAt = sessionState.arrivedAt
+  const next = startGapRun(cardioGapForRun(), arrivedAt)
+  if (next.pendingGap) {
+    live.pendingGap = next.pendingGap
+    live.strengthStartedAt = null
+    writeLive()
+    stopLoops()
+    setLocked(false)
+    clearBanners()
+    clearAudioWatch()
+    Promise.resolve(releaseWakeLock()).catch(() => {})
+    openSessionView('traslado', { replace: true })
+    return
+  }
+  live.strengthStartedAt = next.strengthStartedAt
+  live.setStartedAt = next.strengthStartedAt
+  writeLive()
   goToStrength()
+}
+
+function completeTraslado() {
+  const now = Date.now()
+  const done = finishGapRun(live.pendingGap, now)
+  if (done.gapRun) {
+    live.gapsRun = [...(live.gapsRun || []), done.gapRun]
+  }
+  live.strengthStartedAt = done.strengthStartedAt
+  live.setStartedAt = done.strengthStartedAt
+  live.pendingGap = null
+  writeLive()
+  clearGapClock()
+  goToStrength()
+}
+
+function paintGapTime() {
+  const gap = live.pendingGap
+  const timed = gap && gap.mode === 'timed' && Number.isFinite(gap.seconds)
+  const timer = el('gap-time')
+  if (!timer) return 0
+  if (!timed) {
+    timer.hidden = true
+    return 0
+  }
+  timer.hidden = false
+  const endsAt = gap.startedAt + gap.seconds * 1000
+  const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000))
+  setText(timer, formatClock(left))
+  return left
+}
+
+function startGapClock() {
+  clearGapClock()
+  const gap = live.pendingGap
+  if (!gap || gap.mode !== 'timed' || !Number.isFinite(gap.seconds)) return
+  if (paintGapTime() <= 0) {
+    completeTraslado()
+    return
+  }
+  gapTimerId = window.setInterval(() => {
+    if (paintGapTime() <= 0) completeTraslado()
+  }, 250)
+}
+
+function renderTraslado() {
+  const gap = live.pendingGap
+  if (!gap) {
+    if (Number.isFinite(live.strengthStartedAt)) {
+      goToStrength()
+      return
+    }
+    live.strengthStartedAt = sessionState?.arrivedAt ?? Date.now()
+    live.setStartedAt = live.strengthStartedAt
+    writeLive()
+    goToStrength()
+    return
+  }
+  const timed = gap.mode === 'timed' && Number.isFinite(gap.seconds)
+  setText(el('gap-title'), gap.label || 'Traslado')
+  setText(el('gap-cta'), gap.cta || 'Continuar')
+  setText(el('gap-eyebrow'), timed ? `Después del cardio · ${gap.seconds}s` : 'Después del cardio · sin reloj')
+  setText(
+    el('gap-copy'),
+    timed
+      ? 'Podés terminar antes con el botón. Al cero pasa solo.'
+      : 'Seguí a tu ritmo. Tocá el botón cuando estés listo para la siguiente etapa.',
+  )
+  paintGapTime()
+  startGapClock()
 }
 
 function goToStrength() {
@@ -1702,6 +1941,7 @@ function goToStrength() {
   clearBanners()
   clearAudioWatch()
   clearRest()
+  clearGapClock()
   Promise.resolve(releaseWakeLock()).catch(() => {})
   ensureStrengthFocus()
   openSessionView('fuerza', { replace: true })
@@ -1745,6 +1985,7 @@ function abortSession() {
   clearAudioWatch()
   clearTestTimers(true)
   clearRest()
+  clearGapClock()
   Promise.resolve(releaseWakeLock()).catch(() => {})
   clearStoredSession()
   clearLive()
@@ -1763,6 +2004,7 @@ function abortSession() {
 function leaveSessionToTabs() {
   if (!sessionState) return
   clearRest()
+  clearGapClock()
   if (live.view === 'curso' && sessionState.pausedAt == null) {
     pauseSession()
   }
@@ -1871,7 +2113,7 @@ function restoreOrRoute() {
     })
   }
   resetRunChrome()
-  if (live.view === 'fuerza' || live.view === 'resumen') {
+  if (live.view === 'fuerza' || live.view === 'resumen' || live.view === 'traslado') {
     openSessionView(live.view, { replace: true })
     return
   }
@@ -2186,7 +2428,7 @@ function strengthCard(exercise, options = {}) {
       confirm.className = 'btn primary block'
       confirm.textContent = 'Confirmar serie'
       confirm.addEventListener('click', () => {
-        live.strength = confirmSet(live.strength, exercise.id)
+        live.strength = confirmSet(live.strength, exercise.id, undefined, clockForSet())
         writeLive()
         const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
         onStrengthSetConfirmed(fresh)
@@ -2230,7 +2472,7 @@ function sideStepper(exercise, side, title) {
     confirm.className = 'btn primary block'
     confirm.textContent = `Confirmar ${title.toLowerCase()}`
     confirm.addEventListener('click', () => {
-      live.strength = confirmSet(live.strength, exercise.id, side)
+      live.strength = confirmSet(live.strength, exercise.id, side, clockForSet())
       writeLive()
       const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
       onStrengthSetConfirmed(fresh)
@@ -2346,6 +2588,19 @@ function renderSummary() {
     <div class="rows"><div class="row"><span>Trote real</span><b class="num">${jog}</b></div>
     <div class="row"><span>Nivel usado</span><b>${levelId}</b></div></div>`
   host.append(cardioCard)
+  const gaps = live.gapsRun || []
+  if (gaps.length > 0) {
+    const gapCard = document.createElement('div')
+    gapCard.className = 'summary-card card'
+    const gapRows = gaps.map((gap) => {
+      const ms = (Number.isFinite(gap.endedAt) && Number.isFinite(gap.startedAt))
+        ? gap.endedAt - gap.startedAt
+        : 0
+      return `<div class="row"><span>${gap.label || 'Traslado'}</span><b class="num">${formatClock(Math.floor(ms / 1000))}</b></div>`
+    }).join('')
+    gapCard.innerHTML = `<div class="sess-head"><span class="sess-name">Tramos</span></div><div class="rows">${gapRows}</div>`
+    host.append(gapCard)
+  }
   const forceCard = document.createElement('div')
   forceCard.className = 'summary-card card'
   const rows = strength.length
@@ -2353,7 +2608,15 @@ function renderSummary() {
       if (item.omitted && item.sets.length === 0) return `<div class="row"><span>${item.exerciseId}</span><b>Omitido</b></div>`
       const parts = item.sets.map((set) => {
         const side = set.side ? `${set.side} ` : ''
-        return `${side}${set.reps}`
+        const setMs = Number.isFinite(set.startedAt) && Number.isFinite(set.endedAt)
+          ? set.endedAt - set.startedAt
+          : null
+        const restMs = set.rest && Number.isFinite(set.rest.startedAt) && Number.isFinite(set.rest.endedAt)
+          ? set.rest.endedAt - set.rest.startedAt
+          : null
+        const setClock = setMs != null ? ` · ${formatClock(Math.floor(setMs / 1000))}` : ''
+        const restClock = restMs != null ? ` descanso ${formatClock(Math.floor(restMs / 1000))}` : ''
+        return `${side}${set.reps}${setClock}${restClock}`
       }).join(', ')
       return `<div class="row"><span>${item.exerciseId} · ${variantLabel(item.variant)}</span><b>${parts || '—'}</b></div>`
     }).join('')
@@ -2367,6 +2630,8 @@ function saveCurrentSession() {
   const feel = document.querySelector('input[name="feel"]:checked')?.value || 'comfortable'
   const hurt = document.querySelector('input[name="hurt"]:checked')?.value === 'yes'
   persistHistory(localStorage, {
+    startedAt: sessionState.startedAt,
+    endedAt: Date.now(),
     planSnapshot: sessionState.planSnapshot,
     levelId: sessionState.planSnapshot?.levelId,
     legsWeek: sessionState.planSnapshot?.legsWeek,
@@ -2377,6 +2642,8 @@ function saveCurrentSession() {
       jogEstimated: sessionState.jogEstimated,
     },
     strength: countedStrength(live.strength),
+    strengthStartedAt: live.strengthStartedAt,
+    gapsRun: live.gapsRun || [],
     feel,
     discomfort: hurt,
     discomfortNote: el('hurt-note')?.value || undefined,
@@ -2750,8 +3017,15 @@ function boot() {
   })
   el('rest-skip')?.addEventListener('click', () => {
     if (!rest.active) return
+    if (live.rest?.endedAt != null) return
     finishRest({ skipped: true })
   })
+  el('gap-cta')?.addEventListener('click', () => {
+    if (!live.pendingGap) return
+    completeTraslado()
+  })
+  el('traslado-back')?.addEventListener('click', leaveSessionToTabs)
+  el('traslado-stop')?.addEventListener('click', askStopSession)
   el('fuerza-done')?.addEventListener('click', () => {
     clearRest()
     openSessionView('resumen', { replace: true })

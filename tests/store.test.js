@@ -180,6 +180,7 @@ test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
     remindersEnabled: false,
     activeLevelId: 1,
     legsWeek: 1,
+    levelPinned: false,
   })
 
   const transient = store.saveSettings({ audioMode: 'transient', volume: -0.2 })

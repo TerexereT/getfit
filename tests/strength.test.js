@@ -14,6 +14,10 @@ import {
   isExerciseComplete,
   currentExerciseIndex,
   setsDone,
+  attachRest,
+  REST_TAIL_MS,
+  restClosedAt,
+  restNextSetAt,
 } from '../src/strength.js'
 
 function exercise(state, id) {
@@ -133,6 +137,56 @@ test('isExerciseComplete y currentExerciseIndex avanzan por series prescritas', 
   assert.equal(isExerciseComplete(exercise(lunge, 'reverse-lunge')), false)
   lunge = confirmSet(lunge, 'reverse-lunge', 'R')
   assert.equal(isExerciseComplete(exercise(lunge, 'reverse-lunge')), true)
+})
+
+test('confirmSet sin clock no pone startedAt ni endedAt', () => {
+  let state = createStrengthState({ catalog: SEED_PLAN.strength, legsWeek: 1 })
+  state = confirmSet(state, 'pushup')
+  const set = exercise(state, 'pushup').sets[0]
+  assert.equal('startedAt' in set, false)
+  assert.equal('endedAt' in set, false)
+  const counted = countedStrength(state).find((item) => item.exerciseId === 'pushup')
+  assert.equal('startedAt' in counted.sets[0], false)
+  assert.equal('endedAt' in counted.sets[0], false)
+})
+
+test('confirmSet con clock y editSet de reps no reescribe fechas', () => {
+  let state = createStrengthState({ catalog: SEED_PLAN.strength, legsWeek: 1 })
+  state = confirmSet(state, 'pushup', undefined, { startedAt: 1000, now: 2500 })
+  const origin = state
+  const set = exercise(state, 'pushup').sets[0]
+  assert.equal(set.startedAt, 1000)
+  assert.equal(set.endedAt, 2500)
+  state = editSet(state, 'pushup', 1, { reps: 9, variant: 'incline' })
+  assert.equal(exercise(origin, 'pushup').sets[0].startedAt, 1000)
+  assert.equal(exercise(origin, 'pushup').sets[0].reps, 6)
+  assert.equal(exercise(state, 'pushup').sets[0].reps, 9)
+  assert.equal(exercise(state, 'pushup').sets[0].variant, 'incline')
+  assert.equal(exercise(state, 'pushup').sets[0].startedAt, 1000)
+  assert.equal(exercise(state, 'pushup').sets[0].endedAt, 2500)
+  const counted = countedStrength(state).find((item) => item.exerciseId === 'pushup')
+  assert.equal(counted.sets[0].startedAt, 1000)
+  assert.equal(counted.sets[0].endedAt, 2500)
+})
+
+test('descanso completo dura endsAt-startedAt; skip a 20s no guarda 90; cola 500 no suma', () => {
+  const startedAt = 10_000
+  const endsAt = startedAt + 90_000
+  assert.equal(restClosedAt({ endsAt, now: endsAt + 12, skipped: false }) - startedAt, 90_000)
+  assert.equal(restNextSetAt({ endsAt, now: endsAt, skipped: false }) - endsAt, REST_TAIL_MS)
+  const skipNow = startedAt + 20_000
+  assert.equal(restClosedAt({ endsAt, now: skipNow, skipped: true }) - startedAt, 20_000)
+  assert.equal(restNextSetAt({ endsAt, now: skipNow, skipped: true }), skipNow)
+  let state = createStrengthState({ catalog: SEED_PLAN.strength, legsWeek: 1 })
+  state = confirmSet(state, 'pushup', undefined, { startedAt: 1000, now: 4000 })
+  const skipped = attachRest(state, 'pushup', { startedAt: 4000, endedAt: 24_000 })
+  const skipSet = countedStrength(skipped).find((item) => item.exerciseId === 'pushup').sets[0]
+  assert.equal(skipSet.endedAt - skipSet.startedAt, 3000)
+  assert.equal(skipSet.rest.endedAt - skipSet.rest.startedAt, 20_000)
+  const full = attachRest(state, 'pushup', { startedAt: 4000, endedAt: 94_000 })
+  const fullSet = countedStrength(full).find((item) => item.exerciseId === 'pushup').sets[0]
+  assert.equal(fullSet.rest.endedAt - fullSet.rest.startedAt, 90_000)
+  assert.equal(exercise(state, 'pushup').sets[0].rest, undefined)
 })
 
 test('dominada negativa confirma variant y eccentricsSec opcionales', () => {

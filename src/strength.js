@@ -126,10 +126,26 @@ export function setEccentrics(state, exerciseId, seconds) {
   })
 }
 
-export function confirmSet(state, exerciseId, side) {
+/** Cola de 0,5 s al llegar a cero el descanso. No suma a la duración. */
+export const REST_TAIL_MS = 500
+
+/** Fin del descanso: skip = now; a cero = endsAt (no el tick tardío). */
+export function restClosedAt({ endsAt, now, skipped }) {
+  return skipped ? now : endsAt
+}
+
+/** Cuándo abre la serie siguiente. Skip no espera la cola. */
+export function restNextSetAt({ endsAt, now, skipped }) {
+  if (skipped) return now
+  return endsAt + REST_TAIL_MS
+}
+
+export function confirmSet(state, exerciseId, side, clock) {
   const current = findExercise(state, exerciseId)
   if (!current) return state
   if (current.side === 'LR' && side !== 'L' && side !== 'R') return state
+  const stamp = clock && typeof clock === 'object' && !Array.isArray(clock) ? clock : null
+  const timed = stamp && Number.isFinite(stamp.now) && Number.isFinite(stamp.startedAt)
   return replaceExercise(state, exerciseId, (exercise) => {
     const set = {
       setIndex: nextSetIndex(exercise),
@@ -138,8 +154,24 @@ export function confirmSet(state, exerciseId, side) {
     }
     if (exercise.side === 'LR') set.side = side
     if (exercise.currentEccentricsSec != null) set.eccentricsSec = exercise.currentEccentricsSec
+    if (timed) {
+      set.startedAt = stamp.startedAt
+      set.endedAt = stamp.now
+    }
     exercise.sets.push(set)
     exercise.omitted = false
+    return exercise
+  })
+}
+
+/** Cuelga `rest: { startedAt, endedAt }` en la última serie del ejercicio. */
+export function attachRest(state, exerciseId, rest) {
+  if (!rest || !Number.isFinite(rest.startedAt) || !Number.isFinite(rest.endedAt)) return state
+  const current = findExercise(state, exerciseId)
+  if (!current || current.sets.length === 0) return state
+  return replaceExercise(state, exerciseId, (exercise) => {
+    const set = exercise.sets[exercise.sets.length - 1]
+    set.rest = { startedAt: rest.startedAt, endedAt: rest.endedAt }
     return exercise
   })
 }
@@ -228,6 +260,11 @@ export function countedStrength(state) {
           if (set.side) copy.side = set.side
           if (set.eccentricsSec != null) copy.eccentricsSec = set.eccentricsSec
           if (set.omitted) copy.omitted = true
+          if (set.startedAt != null) copy.startedAt = set.startedAt
+          if (set.endedAt != null) copy.endedAt = set.endedAt
+          if (set.rest && Number.isFinite(set.rest.startedAt) && Number.isFinite(set.rest.endedAt)) {
+            copy.rest = { startedAt: set.rest.startedAt, endedAt: set.rest.endedAt }
+          }
           return copy
         }),
       }

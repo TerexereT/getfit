@@ -10,7 +10,15 @@ import {
   setVariant,
   setEccentrics,
   countedStrength,
+  attachRest,
 } from '../src/strength.js'
+import {
+  seedFor,
+  resolveRoutine,
+  applyResolvedDose,
+  startGapRun,
+  finishGapRun,
+} from '../src/routineConfig.js'
 import {
   saveSession,
   editSession,
@@ -282,4 +290,127 @@ test('summaries acumula salidas hechas, trote total y series×reps por variante'
   const push = summary.variants.find((row) => row.exerciseId === 'pushup')
   assert.equal(push.setCount, 6)
   assert.equal(push.totalReps, 28)
+})
+
+test('saveSession persiste startedAt/endedAt; edit de sensación no los toca', () => {
+  const storage = memory()
+  const saved = saveSession(storage, {
+    planSnapshot: snapshotPlan(SEED_PLAN),
+    levelId: 1,
+    startedAt: 100,
+    endedAt: 500,
+    cardio: { actualJogMs: 60000 },
+    strength: [],
+    feel: 'comfortable',
+    discomfort: false,
+    status: 'complete',
+  })
+  assert.equal(saved.startedAt, 100)
+  assert.equal(saved.endedAt, 500)
+  const listed = getSession(storage, saved.id)
+  assert.equal(listed.startedAt, 100)
+  assert.equal(listed.endedAt, 500)
+  const edited = editSession(storage, saved.id, {
+    feel: 'ok',
+    startedAt: 1,
+    endedAt: 2,
+    strengthStartedAt: 99,
+    gapsRun: [],
+  })
+  assert.equal(edited.feel, 'ok')
+  assert.equal(edited.startedAt, 100)
+  assert.equal(edited.endedAt, 500)
+  assert.equal(edited.strengthStartedAt, undefined)
+})
+
+test('serie + rest van al objeto de saveSession; skip 20s no guarda 90', () => {
+  const storage = memory()
+  let state = createStrengthState({ planSnapshot: snapshotPlan(SEED_PLAN), legsWeek: 1 })
+  state = confirmSet(state, 'pushup', undefined, { startedAt: 1000, now: 4000 })
+  state = attachRest(state, 'pushup', { startedAt: 4000, endedAt: 24_000 })
+  const payload = {
+    planSnapshot: snapshotPlan(SEED_PLAN),
+    levelId: 1,
+    startedAt: 100,
+    endedAt: 25_000,
+    cardio: { actualJogMs: 60000 },
+    strength: countedStrength(state),
+    feel: 'comfortable',
+    discomfort: false,
+    status: 'complete',
+  }
+  const set = payload.strength.find((item) => item.exerciseId === 'pushup').sets[0]
+  assert.equal(set.endedAt - set.startedAt, 3000)
+  assert.equal(set.rest.endedAt - set.rest.startedAt, 20_000)
+  const saved = saveSession(storage, payload)
+  const listed = saved.strength.find((item) => item.exerciseId === 'pushup').sets[0]
+  assert.equal(listed.endedAt - listed.startedAt, 3000)
+  assert.equal(listed.rest.endedAt - listed.rest.startedAt, 20_000)
+})
+
+test('sin gap strengthStartedAt === arrivedAt; con gap la diferencia es el tramo', () => {
+  const storage = memory()
+  const arrivedAt = 5000
+  const none = startGapRun(null, arrivedAt)
+  assert.equal(none.strengthStartedAt, arrivedAt)
+  const savedNone = saveSession(storage, {
+    planSnapshot: snapshotPlan(SEED_PLAN),
+    levelId: 1,
+    cardio: { arrivedAt, actualJogMs: 60000 },
+    strengthStartedAt: none.strengthStartedAt,
+    strength: [],
+    feel: 'comfortable',
+    discomfort: false,
+    status: 'adapted',
+  })
+  assert.equal(savedNone.strengthStartedAt, savedNone.cardio.arrivedAt)
+  const started = startGapRun({
+    id: 'g-park-bars',
+    after: 'cardio',
+    label: 'Caminá hasta las barras',
+    mode: 'libre',
+    cta: 'Empezar fuerza',
+  }, arrivedAt)
+  const done = finishGapRun(started.pendingGap, arrivedAt + 3 * 60 * 1000)
+  assert.equal(done.strengthStartedAt - arrivedAt, 180_000)
+  const saved = saveSession(storage, {
+    planSnapshot: snapshotPlan(SEED_PLAN),
+    levelId: 1,
+    cardio: { arrivedAt, actualJogMs: 60000 },
+    strengthStartedAt: done.strengthStartedAt,
+    gapsRun: [done.gapRun],
+    strength: [],
+    feel: 'comfortable',
+    discomfort: false,
+    status: 'adapted',
+  })
+  assert.equal(saved.strengthStartedAt - saved.cardio.arrivedAt, 180_000)
+  assert.equal(saved.gapsRun[0].endedAt - saved.gapsRun[0].startedAt, 180_000)
+  const restored = getSession(storage, saved.id)
+  assert.equal(restored.gapsRun[0].id, 'g-park-bars')
+})
+
+test('applyResolvedDose pisa bloques y nivel si source!==manual', () => {
+  const resolved = resolveRoutine({ ...seedFor('armando'), timeBudgetMin: 20 }, SEED_PLAN.levels)
+  const next = applyResolvedDose(SEED_PLAN, {
+    settings: { activeLevelId: 2, levelPinned: false, legsWeek: 1 },
+    resolved,
+    source: 'config',
+  })
+  assert.equal(next.source, 'config')
+  assert.equal(next.levelId, resolved.meta.levelId)
+  assert.equal(next.levels.find((row) => row.id === next.levelId).blocks, 3)
+  const pinned = applyResolvedDose(SEED_PLAN, {
+    settings: { activeLevelId: 2, levelPinned: true, legsWeek: 1 },
+    resolved,
+    source: 'config',
+  })
+  assert.equal(pinned.levelId, 2)
+  const manual = applyResolvedDose(SEED_PLAN, {
+    settings: { activeLevelId: 1, legsWeek: 1 },
+    resolved,
+    source: 'manual',
+  })
+  assert.equal(manual.source, 'manual')
+  assert.equal(manual.levels.find((row) => row.id === 1).blocks, 4)
 })

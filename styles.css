@@ -476,6 +476,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
   background: rgba(8,10,9,.94); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 .rest-time { font-size: 72px; font-weight: 800; letter-spacing: -.04em; line-height: 1; margin: 12px 0 8px; color: var(--accent); }
+.gap-time { font-size: 64px; font-weight: 800; letter-spacing: -.04em; line-height: 1; margin: 16px 0 12px; color: var(--cool); }
 
 .ex { padding: 16px; margin-bottom: 12px; }
 .ex.focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }

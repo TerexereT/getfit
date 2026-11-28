@@ -96,6 +96,7 @@ function sanitizeSettings(raw, routines) {
   const remindersEnabled = source.remindersEnabled === true
   const activeLevelId = source.activeLevelId === 2 || source.activeLevelId === 3 ? source.activeLevelId : 1
   const legsWeek = source.legsWeek === 2 ? 2 : 1
+  const levelPinned = source.levelPinned === true
   return {
     audioMode,
     volume,
@@ -106,6 +107,7 @@ function sanitizeSettings(raw, routines) {
     remindersEnabled,
     activeLevelId,
     legsWeek,
+    levelPinned,
   }
 }
 
