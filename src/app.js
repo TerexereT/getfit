@@ -57,7 +57,14 @@ let activeKeys = STORAGE_KEYS
 let activeUserId = null
 let profileGate = false
 let pendingProfileId = null
-const TABS = new Set(['hoy', 'historial', 'ajustes'])
+const TABS = new Set(['hoy', 'historial', 'rutina', 'ajustes'])
+const TABBAR_ALSO = new Set(['rutinas', 'editor'])
+const GAP_AFTER = ['commute', 'cardio', 'strength']
+const GAP_AFTER_LABEL = {
+  commute: 'Desplazamiento',
+  cardio: 'Cardio',
+  strength: 'Fuerza',
+}
 const SESSION_VIEWS = new Set(['curso', 'fuerza', 'resumen', 'traslado'])
 const VARIANT_LABEL = {
   assisted: 'Asistida',
@@ -389,9 +396,10 @@ function showView(name) {
   document.querySelectorAll('.screen').forEach((screen) => {
     screen.hidden = screen.dataset.screen !== name
   })
-  el('app').dataset.tabs = TABS.has(name) ? '1' : '0'
+  el('app').dataset.tabs = TABS.has(name) || TABBAR_ALSO.has(name) ? '1' : '0'
+  const tab = TABBAR_ALSO.has(name) ? 'rutina' : name
   document.querySelectorAll('.tabbar a').forEach((link) => {
-    if (link.dataset.tab === name) link.setAttribute('aria-current', 'page')
+    if (link.dataset.tab === tab) link.setAttribute('aria-current', 'page')
     else link.removeAttribute('aria-current')
   })
   closeDialogs()
@@ -436,6 +444,7 @@ function route() {
         showView(view)
         if (view === 'hoy') renderHome()
         else if (view === 'historial') renderHistory()
+        else if (view === 'rutina') renderRutina()
         else if (view === 'rutinas') renderRoutines()
         else renderSettings()
       }
@@ -466,6 +475,7 @@ function route() {
   showView(view)
   if (view === 'hoy') renderHome()
   else if (view === 'historial') renderHistory()
+  else if (view === 'rutina') renderRutina()
   else if (view === 'rutinas') renderRoutines()
   else renderSettings()
 }
@@ -531,6 +541,64 @@ function readActiveJson(key) {
   } catch {
     return null
   }
+}
+
+function writeActiveJson(key, value) {
+  if (!key) return
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch { /* el estado sigue en memoria */ }
+}
+
+function readRoutineConfig() {
+  return sanitizeConfig(readActiveJson(activeKeys.routineConfig) || seedFor(activeUserId))
+}
+
+function writeRoutineConfig(config) {
+  writeActiveJson(activeKeys.routineConfig, sanitizeConfig(config))
+}
+
+function readGapsSaved() {
+  const raw = readActiveJson(activeKeys.gaps)
+  return {
+    items: Array.isArray(raw?.items) ? raw.items.filter((item) => item && typeof item === 'object') : [],
+    dismissed: Array.isArray(raw?.dismissed) ? raw.dismissed.filter((id) => typeof id === 'string') : [],
+  }
+}
+
+function writeGapsSaved(saved) {
+  writeActiveJson(activeKeys.gaps, {
+    items: Array.isArray(saved?.items) ? saved.items : [],
+    dismissed: Array.isArray(saved?.dismissed) ? saved.dismissed : [],
+  })
+}
+
+function listedGaps() {
+  const resolved = resolveRoutine(readRoutineConfig(), store.getPlan().levels)
+  const saved = readGapsSaved()
+  const base = effectiveGaps(resolved, saved)
+  const seen = new Set(base.map((gap) => gap.id))
+  const extras = []
+  for (const item of saved.items) {
+    if (!item || typeof item.id !== 'string' || seen.has(item.id)) continue
+    if (saved.dismissed.includes(item.id)) continue
+    if (!GAP_AFTER.includes(item.after)) continue
+    const mode = item.mode === 'timed' ? 'timed' : 'libre'
+    const row = {
+      id: item.id,
+      after: item.after,
+      label: typeof item.label === 'string' && item.label.trim() ? item.label.trim() : 'Entre etapas',
+      cta: typeof item.cta === 'string' && item.cta.trim() ? item.cta.trim() : 'Continuar',
+      mode,
+    }
+    if (mode === 'timed') {
+      const sec = Number(item.seconds)
+      row.seconds = Number.isFinite(sec) && sec > 0 ? Math.trunc(sec) : 300
+    }
+    extras.push(row)
+    seen.add(item.id)
+  }
+  return [...base, ...extras]
 }
 
 function readLive() {
@@ -1199,6 +1267,10 @@ function onEditorSubmit(event) {
     else route()
     return
   }
+  const config = readRoutineConfig()
+  config.source = 'manual'
+  writeRoutineConfig(config)
+  if (result.routine?.id) store.saveSettings({ selectedRoutineId: result.routine.id })
   if (location.hash !== '#rutinas') location.hash = '#rutinas'
   else route()
 }
@@ -1240,6 +1312,202 @@ function renderSettings() {
   }
   const diag = el('diag')
   if (diag) diag.textContent = buildReport(collectSnapshot())
+  renderProfiles()
+}
+
+function setRadio(name, value) {
+  const node = document.querySelector(`input[name="${name}"][value="${value}"]`)
+  if (node) node.checked = true
+}
+
+function readPrefsFromUi() {
+  const current = readRoutineConfig()
+  const daysRaw = Math.trunc(Number(el('pref-days')?.value))
+  return sanitizeConfig({
+    commute: document.querySelector('input[name="pref-commute"]:checked')?.value || current.commute,
+    commuteMode: document.querySelector('input[name="pref-cmode"]:checked')?.value || current.commuteMode,
+    cardio: document.querySelector('input[name="pref-cardio"]:checked')?.value || current.cardio,
+    strength: document.querySelector('input[name="pref-strength"]:checked')?.value || current.strength,
+    order: document.querySelector('input[name="pref-order"]:checked')?.value || current.order,
+    timeBudgetMin: Number(document.querySelector('input[name="pref-time"]:checked')?.value || current.timeBudgetMin),
+    intensity: document.querySelector('input[name="pref-intensity"]:checked')?.value || current.intensity,
+    daysPerWeek: Number.isFinite(daysRaw) ? daysRaw : current.daysPerWeek,
+    source: current.source,
+  })
+}
+
+function savePrefsFromUi() {
+  const current = readRoutineConfig()
+  const next = readPrefsFromUi()
+  next.source = current.source === 'manual' ? 'manual' : 'config'
+  writeRoutineConfig(next)
+  const settings = store.getSettings()
+  if (settings.levelPinned !== true && next.source !== 'manual') {
+    const proposed = resolveRoutine(next, store.getPlan().levels).meta?.levelId
+    if (proposed === 1 || proposed === 2 || proposed === 3) {
+      store.saveSettings({ activeLevelId: proposed })
+    }
+  }
+  renderRutina()
+}
+
+function resetToModelPlan() {
+  const config = readRoutineConfig()
+  config.source = 'config'
+  writeRoutineConfig(config)
+  const settings = store.getSettings()
+  if (settings.levelPinned !== true) {
+    const proposed = resolveRoutine(config, store.getPlan().levels).meta?.levelId
+    if (proposed === 1 || proposed === 2 || proposed === 3) {
+      store.saveSettings({ activeLevelId: proposed })
+    }
+  }
+  renderRutina()
+}
+
+function upsertGapOverlay(gap) {
+  const saved = readGapsSaved()
+  const items = saved.items.filter((item) => item.id !== gap.id)
+  const row = {
+    id: gap.id,
+    after: gap.after,
+    label: gap.label,
+    cta: gap.cta,
+    mode: gap.mode,
+  }
+  if (gap.mode === 'timed' && Number.isFinite(gap.seconds)) row.seconds = gap.seconds
+  items.push(row)
+  writeGapsSaved({
+    items,
+    dismissed: saved.dismissed.filter((id) => id !== gap.id),
+  })
+}
+
+function removeGap(id) {
+  const saved = readGapsSaved()
+  writeGapsSaved({
+    items: saved.items.filter((item) => item.id !== id),
+    dismissed: saved.dismissed.includes(id) ? saved.dismissed : [...saved.dismissed, id],
+  })
+  renderRutina()
+}
+
+function addGapFromForm() {
+  const after = el('gap-new-after')?.value
+  if (!GAP_AFTER.includes(after)) return
+  const label = (el('gap-new-label')?.value || '').trim() || 'Entre etapas'
+  const cta = (el('gap-new-cta')?.value || '').trim() || 'Continuar'
+  const mode = document.querySelector('input[name="gap-new-mode"]:checked')?.value === 'timed' ? 'timed' : 'libre'
+  const mins = Math.min(90, Math.max(1, Math.trunc(Number(el('gap-new-minutes')?.value) || 5)))
+  const existing = listedGaps().find((gap) => gap.after === after)
+  const candidate = (resolveRoutine(readRoutineConfig(), store.getPlan().levels).gaps || [])
+    .find((gap) => gap.after === after)
+  const id = existing?.id || candidate?.id || `g-custom-${after}`
+  upsertGapOverlay({
+    id,
+    after,
+    label,
+    cta,
+    mode,
+    ...(mode === 'timed' ? { seconds: mins * 60 } : {}),
+  })
+  if (el('gap-new-label')) el('gap-new-label').value = ''
+  if (el('gap-new-cta')) el('gap-new-cta').value = ''
+  renderRutina()
+}
+
+function gapFromCard(card) {
+  const id = card?.dataset.gapId
+  if (!id) return null
+  const after = card.dataset.gapAfter
+  if (!GAP_AFTER.includes(after)) return null
+  const label = (card.querySelector('[data-gap-label]')?.value || '').trim() || 'Entre etapas'
+  const cta = (card.querySelector('[data-gap-cta]')?.value || '').trim() || 'Continuar'
+  const mode = card.querySelector('input[data-gap-mode]:checked')?.value === 'timed' ? 'timed' : 'libre'
+  const mins = Math.min(90, Math.max(1, Math.trunc(Number(card.querySelector('[data-gap-minutes]')?.value) || 5)))
+  return {
+    id,
+    after,
+    label,
+    cta,
+    mode,
+    ...(mode === 'timed' ? { seconds: mins * 60 } : {}),
+  }
+}
+
+function renderGapCard(gap) {
+  const card = document.createElement('div')
+  card.className = 'gap-card glass'
+  card.dataset.gapId = gap.id
+  card.dataset.gapAfter = gap.after
+  const free = gap.mode !== 'timed'
+  const minutes = free ? 5 : Math.max(1, Math.round((gap.seconds || 300) / 60))
+  const modeName = `gap-mode-${gap.id}`
+  card.innerHTML = `<div class="gap-head"><b>Después de ${GAP_AFTER_LABEL[gap.after] || gap.after}</b>
+    <button class="btn ghost" type="button" data-gap-remove style="min-height:40px;padding:0 10px;font-size:13px">Quitar</button></div>
+    <div class="field" style="margin:0"><label>Cómo lo llamás</label>
+    <input class="input" data-gap-label maxlength="60" autocomplete="off"></div>
+    <div class="field" style="margin:0"><label>Texto del botón al terminar</label>
+    <input class="input" data-gap-cta maxlength="40" autocomplete="off"></div>
+    <span class="set-title">Reloj</span>
+    <div class="seg" role="radiogroup" style="margin-top:8px">
+      <label><input type="radio" name="${modeName}" data-gap-mode value="libre">Sin reloj</label>
+      <label><input type="radio" name="${modeName}" data-gap-mode value="timed">Con minutos</label>
+    </div>
+    <div class="field" data-gap-minutes-wrap style="margin:12px 0 0">
+      <label>Minutos orientativos</label>
+      <input class="input num" data-gap-minutes inputmode="numeric">
+    </div>`
+  card.querySelector('[data-gap-label]').value = gap.label
+  card.querySelector('[data-gap-cta]').value = gap.cta
+  card.querySelector(`[data-gap-mode][value="${free ? 'libre' : 'timed'}"]`).checked = true
+  card.querySelector('[data-gap-minutes]').value = String(minutes)
+  card.querySelector('[data-gap-minutes-wrap]').hidden = free
+  const persist = () => {
+    const next = gapFromCard(card)
+    if (!next) return
+    const wrap = card.querySelector('[data-gap-minutes-wrap]')
+    if (wrap) wrap.hidden = next.mode !== 'timed'
+    upsertGapOverlay(next)
+  }
+  card.querySelector('[data-gap-label]').addEventListener('change', persist)
+  card.querySelector('[data-gap-cta]').addEventListener('change', persist)
+  card.querySelector('[data-gap-minutes]').addEventListener('change', persist)
+  for (const input of card.querySelectorAll('[data-gap-mode]')) {
+    input.addEventListener('change', persist)
+  }
+  card.querySelector('[data-gap-remove]').addEventListener('click', () => removeGap(gap.id))
+  return card
+}
+
+function renderRutina() {
+  const settings = store.getSettings()
+  const config = readRoutineConfig()
+  setRadio('pref-commute', config.commute)
+  setRadio('pref-cmode', config.commuteMode)
+  setRadio('pref-cardio', config.cardio)
+  setRadio('pref-strength', config.strength)
+  setRadio('pref-order', config.order)
+  setRadio('pref-time', String(config.timeBudgetMin))
+  setRadio('pref-intensity', config.intensity)
+  if (el('pref-days')) el('pref-days').value = String(config.daysPerWeek)
+  const pill = el('prefs-source-pill')
+  if (pill) {
+    pill.textContent = config.source === 'manual' ? 'Override manual' : 'Desde el modelo'
+    pill.classList.toggle('manual', config.source === 'manual')
+  }
+  const reset = el('prefs-reset-manual')
+  if (reset) reset.hidden = config.source !== 'manual'
+  const commuteWrap = el('pref-commute-mode-wrap')
+  if (commuteWrap) commuteWrap.hidden = config.commute === 'none'
+  const orderWrap = el('pref-order-wrap')
+  if (orderWrap) orderWrap.hidden = config.cardio === 'none' || config.strength === 'none'
+  const status = el('outing-status')
+  if (status) {
+    status.textContent = config.source === 'manual'
+      ? 'Override manual activo. La composición la controla el editor; no se lista acá.'
+      : 'La salida la compone el sistema a partir de estos parámetros. Los valores resueltos no se muestran acá.'
+  }
   const days = new Set(settings.scheduleDays)
   for (const input of document.querySelectorAll('input[name="sched-day"]')) {
     input.checked = days.has(Number(input.value))
@@ -1270,7 +1538,31 @@ function renderSettings() {
     p.innerHTML = `<span class="num">${formatClock(level.warmupSec)}</span> caminata + ${level.blocks} × (<span class="num">${formatClock(level.jogSec)}</span> trote + <span class="num">${formatClock(level.walkSec)}</span> caminata). Trote máximo <span class="num">${formatClock(level.maxJogSec)}</span>. Piernas semana ${settings.legsWeek}. No hay botón para 400 m, tempo ni 45–75 min.`
     planBox.append(eyebrow, title, p)
   }
-  renderProfiles()
+  const host = el('gaps-list')
+  if (host) {
+    host.replaceChildren()
+    for (const gap of listedGaps()) host.append(renderGapCard(gap))
+  }
+  const addMinutes = el('gap-new-minutes-wrap')
+  if (addMinutes) {
+    addMinutes.hidden = document.querySelector('input[name="gap-new-mode"]:checked')?.value !== 'timed'
+  }
+}
+
+function openJornadaDialog() {
+  const settings = store.getSettings()
+  const snap = snapshotForRun()
+  const levelId = snap.levelId || settings.activeLevelId
+  const level = (snap.levels || []).find((row) => row.id === levelId) || activeLevelOf(snap, settings)
+  const outing = nextOuting()
+  setText(el('dlg-j-t'), outing ? formatOuting(outing.atIso) : `Nivel ${level.id}`)
+  setText(el('dlg-j-copy'), outing
+    ? `${TIME_ZONE}. Confirmá para arrancar la salida del perfil activo.`
+    : 'Confirmá para arrancar la salida del perfil activo.')
+  setText(el('dlg-j-level'), String(level.id))
+  setText(el('dlg-j-jog'), formatClock(plannedJogSec(level)))
+  setText(el('dlg-j-blocks'), String(level.blocks))
+  openDialog('dlg-jornada')
 }
 
 function setGrantRow(id, ok, detail) {
@@ -1832,10 +2124,7 @@ function skipCurrent() {
 }
 
 function cardioGapForRun() {
-  const snap = sessionState?.planSnapshot || store.getPlan()
-  const config = sanitizeConfig(readActiveJson(activeKeys.routineConfig) || seedFor(activeUserId))
-  const resolved = resolveRoutine(config, snap.levels)
-  return gapAfterCardio(effectiveGaps(resolved, readActiveJson(activeKeys.gaps)))
+  return gapAfterCardio(listedGaps())
 }
 
 function arriveSession() {
@@ -2778,7 +3067,7 @@ async function toggleReminders(on) {
   }
   store.saveSettings({ remindersEnabled: on })
   applyReminderSync()
-  renderSettings()
+  renderRutina()
 }
 
 function maybeOpenProfileGate() {
@@ -2993,8 +3282,11 @@ function boot() {
     deferredInstall = event
     if (document.querySelector('[data-screen="instalar"]:not([hidden])')) renderInstall()
   })
-  el('start').addEventListener('click', startSession)
-  el('walk-only')?.addEventListener('click', startWalkOnly)
+  el('start').addEventListener('click', openJornadaDialog)
+  el('walk-only')?.addEventListener('click', openJornadaDialog)
+  el('tab-play')?.addEventListener('click', openJornadaDialog)
+  el('dlg-start')?.addEventListener('click', startSession)
+  el('dlg-walk')?.addEventListener('click', startWalkOnly)
   el('resume-open')?.addEventListener('click', () => {
     if (!sessionState) return
     openSessionView(sessionTarget(), { replace: true })
@@ -3059,6 +3351,21 @@ function boot() {
   el('reminders-enabled')?.addEventListener('change', () => {
     toggleReminders(el('reminders-enabled').checked)
   })
+  for (const name of ['pref-commute', 'pref-cmode', 'pref-cardio', 'pref-strength', 'pref-order', 'pref-time', 'pref-intensity']) {
+    for (const input of document.querySelectorAll(`input[name="${name}"]`)) {
+      input.addEventListener('change', savePrefsFromUi)
+    }
+  }
+  el('pref-days')?.addEventListener('change', savePrefsFromUi)
+  el('prefs-reset-manual')?.addEventListener('click', resetToModelPlan)
+  el('gap-add')?.addEventListener('click', addGapFromForm)
+  for (const input of document.querySelectorAll('input[name="gap-new-mode"]')) {
+    input.addEventListener('change', () => {
+      if (!input.checked) return
+      const wrap = el('gap-new-minutes-wrap')
+      if (wrap) wrap.hidden = input.value !== 'timed'
+    })
+  }
   for (const input of document.querySelectorAll('input[name="feel"], input[name="hurt"]')) {
     input.addEventListener('change', () => {
       if (el('summary-body')) renderSummary()

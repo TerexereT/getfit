@@ -43,6 +43,7 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="3"/></symbol>
     <symbol id="i-pocket" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></symbol>
     <symbol id="i-vibrate" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M4 8v8M20 8v8M1.5 10.5v3M22.5 10.5v3"/></symbol>
@@ -229,6 +230,9 @@
   </section>
 
   <section class="screen scroll has-tabs" data-screen="rutinas" aria-label="Rutinas avanzadas" hidden>
+    <div class="page-top">
+      <a class="back" href="#rutina"><svg aria-hidden="true"><use href="#i-back"/></svg>Rutina</a>
+    </div>
     <h1 class="h1" style="margin-top:6px">Rutinas</h1>
     <p class="muted" style="margin:0 0 18px;font-size:15px">Edita, duplica o crea las tuyas.</p>
     <div id="routine-list"></div>
@@ -238,7 +242,7 @@
     </div>
   </section>
 
-  <section class="screen scroll" data-screen="editor" aria-label="Editor de rutina" hidden>
+  <section class="screen scroll has-tabs" data-screen="editor" aria-label="Editor de rutina" hidden>
     <div class="page-top">
       <a class="back" href="#rutinas"><svg aria-hidden="true"><use href="#i-back"/></svg>Rutinas</a>
       <span style="flex:1"></span>
@@ -321,23 +325,93 @@
     </form>
   </section>
 
-  <section class="screen scroll has-tabs" data-screen="ajustes" aria-label="Ajustes" hidden>
-    <h1 class="h1" style="margin-top:6px">Ajustes</h1>
-    <p class="muted" style="margin:0;font-size:15px">Días, hora y señales. El plan no reescribe el historial. Sonido, Testeo y Diagnóstico se conservan.</p>
+  <section class="screen scroll has-tabs" data-screen="rutina" aria-label="Rutina" hidden>
+    <h1 class="h1" style="margin-top:6px">Rutina</h1>
+    <p class="lead muted" style="margin:0 0 16px;font-size:15px">Desplazamiento, cardio, fuerza y orden. Eso compone las etapas — no hace falta que sea trote + barras.</p>
 
-    <div class="eyebrow section-label">Perfiles</div>
-    <div class="profiles" id="profiles-list"></div>
-    <div class="set-card card" style="margin-top:10px">
-      <label class="set-title" for="profile-create-name">Crear perfil</label>
-      <input class="input" id="profile-create-name" maxlength="40" placeholder="Nombre" style="margin-top:10px">
-      <button class="btn primary block" type="button" id="profile-create" style="margin-top:10px">
-        <svg aria-hidden="true"><use href="#i-plus"/></svg>Crear perfil
-      </button>
-      <p class="set-help" id="profiles-status" aria-live="polite"></p>
+    <div class="cust glass glow" id="prefs-card">
+      <div class="prefs-head">
+        <span class="eyebrow" style="margin:0">Tu plan</span>
+        <span class="source-pill" id="prefs-source-pill">Desde el modelo</span>
+      </div>
+      <p class="sub">Parámetros flexibles. Los valores resueltos no se listan acá.</p>
+
+      <div class="pref-block">
+        <span class="set-title" id="l-pref-commute">Desplazamiento</span>
+        <div class="seg rows" role="radiogroup" aria-labelledby="l-pref-commute">
+          <label><input type="radio" name="pref-commute" value="none">Ninguno</label>
+          <label><input type="radio" name="pref-commute" value="home_work">Casa → trabajo</label>
+          <label><input type="radio" name="pref-commute" value="home_gym">Casa → gym</label>
+          <label><input type="radio" name="pref-commute" value="home_park">Casa → parque</label>
+          <label><input type="radio" name="pref-commute" value="work_gym">Trabajo → gym</label>
+        </div>
+      </div>
+      <div class="pref-block" id="pref-commute-mode-wrap">
+        <span class="set-title" id="l-pref-cmode">Cómo te movés</span>
+        <div class="seg" role="radiogroup" aria-labelledby="l-pref-cmode">
+          <label><input type="radio" name="pref-cmode" value="walk">Caminata</label>
+          <label><input type="radio" name="pref-cmode" value="jog">Trote suave</label>
+        </div>
+      </div>
+      <div class="pref-block">
+        <span class="set-title" id="l-pref-cardio">Cardio dedicado</span>
+        <div class="seg rows" role="radiogroup" aria-labelledby="l-pref-cardio">
+          <label><input type="radio" name="pref-cardio" value="none">No</label>
+          <label><input type="radio" name="pref-cardio" value="outdoor_intervals">Intervalos afuera</label>
+          <label><input type="radio" name="pref-cardio" value="outdoor_steady">Continuo afuera</label>
+          <label><input type="radio" name="pref-cardio" value="machine">Cinta / máquina</label>
+        </div>
+      </div>
+      <div class="pref-block">
+        <span class="set-title" id="l-pref-strength">Fuerza</span>
+        <div class="seg rows" role="radiogroup" aria-labelledby="l-pref-strength">
+          <label><input type="radio" name="pref-strength" value="none">No</label>
+          <label><input type="radio" name="pref-strength" value="bars">Barras</label>
+          <label><input type="radio" name="pref-strength" value="gym">Gym</label>
+          <label><input type="radio" name="pref-strength" value="bodyweight">Peso corporal</label>
+        </div>
+      </div>
+      <div class="pref-block" id="pref-order-wrap">
+        <span class="set-title" id="l-pref-order">Orden de bloques</span>
+        <div class="seg rows" role="radiogroup" aria-labelledby="l-pref-order">
+          <label><input type="radio" name="pref-order" value="cardio_then_strength">Cardio → fuerza</label>
+          <label><input type="radio" name="pref-order" value="strength_then_cardio">Fuerza → cardio</label>
+          <label><input type="radio" name="pref-order" value="commute_only">Solo desplazamiento</label>
+          <label><input type="radio" name="pref-order" value="strength_only">Solo fuerza</label>
+          <label><input type="radio" name="pref-order" value="cardio_only">Solo cardio</label>
+        </div>
+      </div>
+      <div class="pref-block">
+        <span class="set-title" id="l-pref-time">Tiempo total</span>
+        <div class="seg" role="radiogroup" aria-labelledby="l-pref-time">
+          <label><input type="radio" name="pref-time" value="20">20</label>
+          <label><input type="radio" name="pref-time" value="30">30</label>
+          <label><input type="radio" name="pref-time" value="45">45</label>
+          <label><input type="radio" name="pref-time" value="60">60</label>
+        </div>
+      </div>
+      <div class="pref-block">
+        <span class="set-title" id="l-pref-intensity">Esfuerzo</span>
+        <div class="seg" role="radiogroup" aria-labelledby="l-pref-intensity">
+          <label><input type="radio" name="pref-intensity" value="easy">Suave</label>
+          <label><input type="radio" name="pref-intensity" value="firm">Un poco más</label>
+        </div>
+      </div>
+      <div class="pref-block">
+        <label class="set-title" for="pref-days">Días por semana</label>
+        <div class="field" style="margin:8px 0 0">
+          <input class="input num" id="pref-days" inputmode="numeric" min="1" max="7" value="3" aria-describedby="pref-days-help">
+          <p class="set-help" id="pref-days-help">Libre (1–7). El calendario de abajo se retoca día a día y no se pisa.</p>
+        </div>
+      </div>
+      <div class="outing-card">
+        <p class="set-help" style="margin:0" id="outing-status">La salida la compone el sistema a partir de estos parámetros. Los valores resueltos no se muestran acá.</p>
+        <button class="btn ghost block" type="button" id="prefs-reset-manual" hidden style="margin-top:10px;min-height:44px">Volver al plan del modelo</button>
+      </div>
     </div>
 
     <div class="eyebrow section-label">Calendario</div>
-    <div class="set-card card">
+    <div class="set-card card glass">
       <span class="set-title" id="l-days">Días de salida</span>
       <div class="days" role="group" aria-labelledby="l-days" style="margin-top:10px">
         <label><input type="checkbox" name="sched-day" value="1">Lun</label>
@@ -350,7 +424,7 @@
       </div>
       <p class="hint set-help">Dejar un día sin trote entre salidas. Un tercer día suave no alarga intervalos ni piernas.</p>
     </div>
-    <div class="set-card card" style="margin-top:10px">
+    <div class="set-card card glass" style="margin-top:10px">
       <div class="field time-field" style="margin:0">
         <span class="set-title" id="l-hora">Hora (America/Montevideo)</span>
         <div class="time-row" role="group" aria-labelledby="l-hora">
@@ -362,7 +436,7 @@
     </div>
 
     <div class="eyebrow section-label">Señales</div>
-    <div class="set-card card">
+    <div class="set-card card glass">
       <div class="switch-row">
         <div>
           <div class="set-title" id="l-rem">Recordatorios de horario</div>
@@ -378,25 +452,86 @@
     </div>
 
     <div class="eyebrow section-label">Plan activo</div>
-    <div class="ref card glow" id="plan-active"></div>
+    <div class="ref card glow glass" id="plan-active"></div>
 
     <div class="eyebrow section-label">Referencia del carrusel</div>
     <p class="set-help" style="margin:0 4px 10px">Solo lectura. No se agendan desde acá.</p>
-    <article class="ref card locked">
+    <article class="ref card locked glass">
       <span class="lock-tag">Informativo</span>
       <div class="set-title">Corta y fuerte · 8 × 400 m</div>
       <p>No programar. Los 90 s de ahora recuperan un trote suave, no un 400 m rápido.</p>
     </article>
-    <article class="ref card locked">
+    <article class="ref card locked glass">
       <span class="lock-tag">Informativo</span>
       <div class="set-title">Tempo · 3 × 10 min</div>
       <p>El MVP busca poder hablar con comodidad, no un esfuerzo sostenido exigente.</p>
     </article>
-    <article class="ref card locked">
+    <article class="ref card locked glass">
       <span class="lock-tag">Informativo</span>
       <div class="set-title">Larga fácil · 45–75 min</div>
       <p>Se toma la prueba de conversación. No se exige esa duración ni se agenda.</p>
     </article>
+
+    <div class="eyebrow section-label">Entre etapas</div>
+    <p class="set-help" style="margin:0 4px 10px">Tramos opcionales entre partes de la salida. Nombre, después de qué, reloj y texto del botón.</p>
+    <div id="gaps-list"></div>
+    <div class="glass" style="padding:14px 16px;margin-bottom:10px" id="gap-add-card">
+      <div class="set-title" style="margin-bottom:10px">Agregar tramo</div>
+      <div class="field" style="margin:0 0 10px">
+        <label for="gap-new-label">Cómo lo llamás</label>
+        <input class="input" id="gap-new-label" maxlength="60" placeholder="Caminá hasta las barras" autocomplete="off">
+      </div>
+      <div class="field" style="margin:0 0 10px">
+        <label for="gap-new-after">Después de qué</label>
+        <select class="input" id="gap-new-after" aria-label="Después de qué">
+          <option value="cardio">Cardio</option>
+          <option value="commute">Desplazamiento</option>
+          <option value="strength">Fuerza</option>
+        </select>
+      </div>
+      <div class="field" style="margin:0 0 10px">
+        <label for="gap-new-cta">Texto del botón al terminar</label>
+        <input class="input" id="gap-new-cta" maxlength="40" placeholder="Empezar fuerza" autocomplete="off">
+      </div>
+      <span class="set-title" id="l-gap-new-mode">Reloj</span>
+      <div class="seg" role="radiogroup" aria-labelledby="l-gap-new-mode" style="margin-top:8px">
+        <label><input type="radio" name="gap-new-mode" value="libre" checked>Sin reloj</label>
+        <label><input type="radio" name="gap-new-mode" value="timed">Con minutos</label>
+      </div>
+      <div class="field" id="gap-new-minutes-wrap" hidden style="margin:12px 0 0">
+        <label for="gap-new-minutes">Minutos orientativos</label>
+        <input class="input num" id="gap-new-minutes" inputmode="numeric" value="5">
+      </div>
+      <button class="btn primary block" type="button" id="gap-add" style="margin-top:14px">
+        <svg aria-hidden="true"><use href="#i-plus"/></svg>Agregar tramo
+      </button>
+    </div>
+    <p class="set-help" id="gap-foot-help" style="margin:0 4px 16px">Los textos se usan en la salida y en el resumen.</p>
+
+    <div class="eyebrow section-label">Editor libre</div>
+    <div class="set-card card glass nopad">
+      <a class="row-link" href="#rutinas">
+        <svg class="lead-i" aria-hidden="true"><use href="#i-list"/></svg>
+        <div><b>Editor libre</b><small>Segundos y bloques a mano · marca el plan como manual</small></div>
+        <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+      </a>
+    </div>
+  </section>
+
+  <section class="screen scroll has-tabs" data-screen="ajustes" aria-label="Ajustes" hidden>
+    <h1 class="h1" style="margin-top:6px">Ajustes</h1>
+    <p class="muted" style="margin:0;font-size:15px">Perfiles, sonido y el dispositivo. Calendario y plan están en Rutina.</p>
+
+    <div class="eyebrow section-label">Perfiles</div>
+    <div class="profiles" id="profiles-list"></div>
+    <div class="set-card card" style="margin-top:10px">
+      <label class="set-title" for="profile-create-name">Crear perfil</label>
+      <input class="input" id="profile-create-name" maxlength="40" placeholder="Nombre" style="margin-top:10px">
+      <button class="btn primary block" type="button" id="profile-create" style="margin-top:10px">
+        <svg aria-hidden="true"><use href="#i-plus"/></svg>Crear perfil
+      </button>
+      <p class="set-help" id="profiles-status" aria-live="polite"></p>
+    </div>
 
     <div class="eyebrow section-label">Sonido</div>
     <div class="set-card card">
@@ -481,20 +616,15 @@
       <pre class="diag" id="diag" hidden tabindex="-1"></pre>
       <p id="diag-copy-status" class="hint" aria-live="polite"></p>
     </div>
-
-    <div class="eyebrow section-label">Rutinas avanzadas</div>
-    <div class="set-card card nopad">
-      <a class="row-link" href="#rutinas">
-        <svg class="lead-i" aria-hidden="true"><use href="#i-list"/></svg>
-        <div><b>Editor libre</b><small>No es la vía de inicio del plan suave</small></div>
-        <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
-      </a>
-    </div>
   </section>
 
   <nav class="tabbar" aria-label="Principal">
     <a href="#hoy" data-tab="hoy"><svg aria-hidden="true"><use href="#i-home"/></svg>Hoy</a>
     <a href="#historial" data-tab="historial"><svg aria-hidden="true"><use href="#i-list"/></svg>Historial</a>
+    <button class="fab-play" type="button" id="tab-play" aria-label="Play, jornada de hoy">
+      <svg aria-hidden="true"><use href="#i-play"/></svg>
+    </button>
+    <a href="#rutina" data-tab="rutina"><svg aria-hidden="true"><use href="#i-cal"/></svg>Rutina</a>
     <a href="#ajustes" data-tab="ajustes"><svg aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a>
   </nav>
   <button class="session-fab" type="button" id="session-fab" hidden>
@@ -514,6 +644,27 @@
   </div>
 </div>
 
+<div class="modal" id="dlg-jornada" role="dialog" aria-modal="true" aria-labelledby="dlg-j-t" hidden>
+  <div class="modal-card glass glow">
+    <span class="eyebrow">Jornada de hoy</span>
+    <h2 id="dlg-j-t">Empezar salida</h2>
+    <p id="dlg-j-copy">Confirmá para arrancar la salida del perfil activo.</p>
+    <div class="dlg-stats">
+      <div><b class="num" id="dlg-j-level"></b><span>Nivel</span></div>
+      <div><b class="num" id="dlg-j-jog"></b><span>Trote</span></div>
+      <div><b class="num" id="dlg-j-blocks"></b><span>Bloques</span></div>
+    </div>
+    <div class="dlg-actions stack">
+      <button class="btn primary xl block" type="button" id="dlg-start">
+        <svg class="solid" aria-hidden="true"><use href="#i-play"/></svg>Empezar
+      </button>
+      <button class="btn block" type="button" id="dlg-walk">
+        <svg aria-hidden="true"><use href="#i-walk"/></svg>Solo caminata
+      </button>
+      <button class="btn ghost block" type="button" data-close>Cancelar</button>
+    </div>
+  </div>
+</div>
 <div class="modal" id="dlg-end" role="dialog" aria-modal="true" aria-labelledby="dlg-end-t" hidden>
   <div class="modal-card">
     <h2 id="dlg-end-t">¿Terminar la sesión?</h2>
