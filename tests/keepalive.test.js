@@ -9,15 +9,14 @@ const workflow = readFileSync(join(root, '.github', 'workflows', 'keepalive.yml'
 const gitignore = readFileSync(join(root, '.gitignore'), 'utf8')
 
 test('el keepalive consulta la base con secrets y sin credenciales en el archivo', () => {
-  assert.match(workflow, /select 1 as keepalive/)
-  assert.match(workflow, /secrets\.SUPABASE_DB_HOST/)
-  assert.match(workflow, /secrets\.SUPABASE_DB_PORT/)
-  assert.match(workflow, /secrets\.SUPABASE_DB_USER/)
-  assert.match(workflow, /secrets\.SUPABASE_DB_PASSWORD/)
+  assert.match(workflow, /rpc\/keepalive/)
+  assert.match(workflow, /secrets\.SUPABASE_URL/)
+  assert.match(workflow, /secrets\.SUPABASE_ANON_KEY/)
   assert.match(workflow, /15 11,18,23 \* \* \*/)
   assert.equal(workflow.includes('postgres://'), false)
   assert.equal(workflow.includes('supabase.co'), false)
   assert.equal(workflow.includes('DATABASE_PASSWORD'), false)
+  assert.equal(workflow.includes('SUPABASE_DB_PASSWORD'), false)
 })
 
 test('el repo ignora archivos .env', () => {

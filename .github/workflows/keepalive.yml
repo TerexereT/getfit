@@ -10,15 +10,22 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
+      # Direct Postgres (db.*) es IPv6-only en Free; GitHub Actions es IPv4-only.
+      # El shared pooler devolvió ENOTFOUND para este tenant; PostgREST RPC toca la base por HTTPS.
       - name: Consulta a la base
         env:
-          PGHOST: ${{ secrets.SUPABASE_DB_HOST }}
-          PGPORT: ${{ secrets.SUPABASE_DB_PORT }}
-          PGUSER: ${{ secrets.SUPABASE_DB_USER }}
-          PGDATABASE: postgres
-          PGSSLMODE: require
-          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client
-          psql -v ON_ERROR_STOP=1 -c "select 1 as keepalive"
+          set -euo pipefail
+          if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
+            echo "Faltan secrets SUPABASE_URL / SUPABASE_ANON_KEY" >&2
+            exit 1
+          fi
+          body=$(curl -sS -f \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+            -H "Content-Type: application/json" \
+            "${SUPABASE_URL}/rest/v1/rpc/keepalive")
+          echo "$body"
+          echo "$body" | grep -q '"keepalive"[[:space:]]*:[[:space:]]*1'
