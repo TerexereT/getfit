@@ -384,6 +384,7 @@ function syncSessionFab(show) {
   if (!app) return
   app.dataset.sessionFab = show ? '1' : '0'
   if (fab) fab.hidden = !show
+  syncPlayFab()
 }
 
 function sessionTarget() {
@@ -1544,9 +1545,9 @@ function renderHome() {
   const reminder = applyReminderSync()
   const banner = el('manual-banner')
   if (banner) banner.hidden = reminder.mode !== 'manual'
-  const resumeCard = el('resume-card')
-  if (resumeCard) resumeCard.hidden = true
+  paintResumeCard()
   paintOtherSessionBanner()
+  syncPlayFab()
   setText(el('h-title'), outing ? formatOuting(outing.atIso) : 'Sin salida planificada')
   setText(el('h-desc'), `${TIME_ZONE} · 1,5 km de ida al parque (dato informativo, sin GPS).`)
   setText(el('h-level'), `Nivel ${level.id}`)
@@ -2464,6 +2465,8 @@ function renderRun(routine, timeline, pos, elapsedMs) {
 
 function tickUI() {
   if (!sessionState) return
+  const onHoy = Boolean(document.querySelector('[data-screen="hoy"]:not([hidden])'))
+  if (onHoy) paintResumeCard()
   const routine = currentRoutine()
   if (!routine) {
     finishSession()
@@ -2477,6 +2480,7 @@ function tickUI() {
   }
   const pos = positionAt(timeline, elapsedMs)
   if (!pos?.segment) return
+  if (onHoy) return
   renderRun(routine, timeline, pos, elapsedMs)
 }
 
@@ -2880,9 +2884,7 @@ function leaveSessionToTabs() {
   clearRest()
   clearGapClock()
   clearSpoterTick()
-  if (live.view === 'curso' && sessionState.pausedAt == null) {
-    pauseSession()
-  }
+  // No pausar: el contador sigue en Hoy / tabs; Pausar queda en los controles de la ronda.
   setHash('#hoy', true)
   route()
 }
@@ -4126,6 +4128,49 @@ function otherBusyProfiles() {
   })
 }
 
+function paintResumeCard() {
+  const resumeCard = el('resume-card')
+  const copy = el('resume-copy')
+  const openBtn = el('resume-open')
+  if (!resumeCard) return
+  if (!sessionState) {
+    resumeCard.hidden = true
+    return
+  }
+  resumeCard.hidden = false
+  const paused = sessionState.pausedAt != null
+  const elapsedSec = Math.floor(session.elapsed(sessionState, Date.now()) / 1000)
+  const clock = formatClock(elapsedSec)
+  const routine = currentRoutine()
+  let detail = 'Salida en curso'
+  if (live.view === 'fuerza') detail = 'En fuerza'
+  else if (live.view === 'traslado') detail = 'En traslado'
+  else if (live.view === 'resumen') detail = 'En resumen'
+  else if (routine) {
+    const pos = positionAt(buildTimeline(routine), session.elapsed(sessionState, Date.now()))
+    detail = paused ? 'Sesión en pausa' : (headTitle(pos) || phaseWord(pos) || 'En curso')
+  } else if (paused) {
+    detail = 'Sesión en pausa'
+  }
+  setText(copy, `${detail} · ${clock}`)
+  if (openBtn) {
+    const label = paused ? 'Reanudar' : 'Ir a la sesión'
+    openBtn.replaceChildren()
+    openBtn.append(svgIcon('i-play'), document.createTextNode(label))
+  }
+}
+
+function syncPlayFab() {
+  const play = el('tab-play')
+  if (!play) return
+  const liveSession = Boolean(sessionState)
+  play.classList.toggle('is-session', liveSession)
+  play.setAttribute(
+    'aria-label',
+    liveSession ? 'Ir a la sesión en curso' : 'Play, jornada de hoy',
+  )
+}
+
 function paintOtherSessionBanner() {
   const banner = el('other-session-banner')
   const copy = el('other-session-copy')
@@ -4294,11 +4339,18 @@ function boot() {
   })
   el('start').addEventListener('click', openJornadaDialog)
   el('walk-only')?.addEventListener('click', openJornadaDialog)
-  el('tab-play')?.addEventListener('click', openJornadaDialog)
+  el('tab-play')?.addEventListener('click', () => {
+    if (sessionState) {
+      openSessionView(sessionTarget(), { replace: true })
+      return
+    }
+    openJornadaDialog()
+  })
   el('dlg-start')?.addEventListener('click', startSession)
   el('dlg-walk')?.addEventListener('click', startWalkOnly)
   el('resume-open')?.addEventListener('click', () => {
     if (!sessionState) return
+    if (sessionState.pausedAt != null) resumeSession()
     openSessionView(sessionTarget(), { replace: true })
   })
   el('session-fab')?.addEventListener('click', () => {

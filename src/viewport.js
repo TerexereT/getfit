@@ -71,6 +71,8 @@ function isStandalone() {
 /**
  * Firma del “dead band” de iOS con status-bar black-translucent:
  * screen − layout ≈ safe-area top (o ~47–62 pt).
+ * Con status-bar `default` (envTopPx 0) no hay dead band inferior: el gap
+ * screen−layout suele ser la barra de estado; no empujar el tabbar.
  */
 export function iosDeadBandPx({ screenHeight, layoutHeight, envTopPx } = {}) {
   const screen = Number(screenHeight)
@@ -80,7 +82,6 @@ export function iosDeadBandPx({ screenHeight, layoutHeight, envTopPx } = {}) {
   if (!(gap > 20)) return 0
   const sat = Number(envTopPx)
   if (Number.isFinite(sat) && sat > 0 && Math.abs(gap - sat) <= 12) return Math.round(gap)
-  if (gap >= 44 && gap <= 72) return Math.round(gap)
   return 0
 }
 
