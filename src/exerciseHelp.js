@@ -1,0 +1,482 @@
+/** HTML/helpers de asistencia Exercise API (sheet, buscador, chip). Sin JSON del ref en UI. */
+
+import { EXERCISEAPI_PROVIDER, canonicalFromAlias, resolveLookup } from './exerciseMatch.js'
+import { cacheKeyDetail, cacheKeyRef } from './exerciseCache.js'
+import { quotaBarHtml, quotaBlockedCopy } from './exerciseQuota.js'
+
+export const HELP_TIP = 'Cómo se hace'
+export const SEARCH_DEBOUNCE_MS = 250
+export const EXERCISE_API_DOCS_URL = 'https://exerciseapi.dev/docs'
+export const EXERCISE_API_UPGRADE_URL = 'https://exerciseapi.dev/dashboard/billing'
+
+export const SEARCH_FILTERS = Object.freeze({
+  category: Object.freeze([
+    'all', 'calisthenics', 'strength', 'yoga', 'mobility', 'stretching',
+    'pilates', 'plyometrics', 'conditioning', 'physical_therapy',
+    'olympic_weightlifting', 'powerlifting', 'strongman',
+  ]),
+  level: Object.freeze(['all', 'beginner', 'intermediate', 'advanced']),
+  muscle: Object.freeze([
+    'all', 'back', 'chest', 'shoulders', 'biceps', 'triceps',
+    'core', 'quads', 'hamstrings', 'glutes', 'calves',
+  ]),
+  equipment: Object.freeze([
+    'all', 'body only', 'bands', 'barbell', 'dumbbell', 'cable', 'machine', 'other',
+  ]),
+})
+
+function nonEmptyString(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : ''
+}
+
+export function escapeHelpHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+export function linkedProviderName(ref, provider = EXERCISEAPI_PROVIDER) {
+  if (!ref || typeof ref !== 'object') return ''
+  const entry = ref.providers?.[provider]
+  return nonEmptyString(entry?.name) || nonEmptyString(ref.canonicalName)
+}
+
+export function hasExerciseLink(ref, provider = EXERCISEAPI_PROVIDER) {
+  return Boolean(nonEmptyString(ref?.providers?.[provider]?.id))
+}
+
+/** true solo si el pick actual ya está persistido con el mismo provider id. */
+export function isPickLinked(ref, pick, provider = EXERCISEAPI_PROVIDER) {
+  const persisted = nonEmptyString(ref?.providers?.[provider]?.id)
+  const pickId = nonEmptyString(pick?.id)
+  return Boolean(persisted && pickId && persisted === pickId)
+}
+
+export function defaultSearchQuery(local) {
+  return canonicalFromAlias(local) || nonEmptyString(local?.name)
+}
+
+export function listKeyForExercise(exercise, legsWeek) {
+  if (exercise?.group === 'upper') return 'upper'
+  return Number(legsWeek) === 2 ? 'semana2' : 'semana1'
+}
+
+export function firstVideo(detail) {
+  const list = Array.isArray(detail?.videos) ? detail.videos : []
+  const raw = list[0]
+  if (typeof raw === 'string' && raw.trim()) {
+    return { url: raw.trim(), aspectRatio: '9:16' }
+  }
+  if (raw && typeof raw === 'object') {
+    const url = nonEmptyString(raw.url) || nonEmptyString(raw.src)
+    if (!url) return null
+    return { url, aspectRatio: nonEmptyString(raw.aspectRatio) || '9:16' }
+  }
+  const fallback = nonEmptyString(detail?.videoUrl) || nonEmptyString(detail?.video)
+  return fallback ? { url: fallback, aspectRatio: '9:16' } : null
+}
+
+function asStringList(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => {
+      if (typeof item === 'string') return item.trim()
+      if (item && typeof item === 'object') {
+        return nonEmptyString(item.name) || nonEmptyString(item.hint) || nonEmptyString(item.text)
+      }
+      return ''
+    }).filter(Boolean)
+  }
+  const single = nonEmptyString(value)
+  return single ? [single] : []
+}
+
+export function searchHits(envelope) {
+  if (Array.isArray(envelope)) return envelope.filter((row) => row && typeof row === 'object')
+  if (Array.isArray(envelope?.data)) return envelope.data.filter((row) => row && typeof row === 'object')
+  return []
+}
+
+export function isExerciseCacheCold(cache, local) {
+  if (!cache || typeof cache.get !== 'function') return true
+  const lookup = resolveLookup(local)
+  if (lookup.method === 'none' || !lookup.query) return true
+  const refKey = cacheKeyRef(lookup)
+  if (refKey) {
+    const hit = cache.get(refKey)
+    if (hit?.fresh) return false
+  }
+  if (lookup.method === 'provider') {
+    const detail = cache.get(cacheKeyDetail(lookup.providerId || lookup.query))
+    if (detail?.fresh) return false
+  }
+  return true
+}
+
+function joinList(values) {
+  return asStringList(values).join(', ')
+}
+
+function cssAspect(ratio) {
+  const raw = nonEmptyString(ratio) || '9:16'
+  return raw.replace(':', ' / ')
+}
+
+export function editorLinkHtml(ref) {
+  const linked = hasExerciseLink(ref)
+  const name = linkedProviderName(ref)
+  const chip = linked
+    ? `<span class="ex-chip ok" id="ex-link-chip">Vinculado · ${escapeHelpHtml(name)}</span>`
+    : '<span class="ex-chip warn" id="ex-link-chip">Sin match</span>'
+  const actions = linked
+    ? `<button class="btn ghost" type="button" data-ex-change id="ex-link-change" style="min-height:40px;padding:0 12px">Cambiar</button>
+       <button class="btn ghost" type="button" data-ex-unlink id="ex-link-remove" style="min-height:40px;padding:0 12px">Quitar</button>`
+    : `<button class="btn ghost" type="button" data-ex-search id="ex-link-search" style="min-height:40px;padding:0 12px">Buscar</button>`
+  return `<div class="ex-link-row" id="ex-link-row">${chip}<div class="ex-link-actions">${actions}</div></div>`
+}
+
+function videoBlockHtml(detail) {
+  const video = firstVideo(detail)
+  if (!video) {
+    return `<div class="demo-video" id="exercise-help-video">
+      <div class="vid-fallback">
+        <div class="play-orb" aria-hidden="true">▶</div>
+        <div>Video no disponible todavía<br><span class="muted">La biblioteca aún no tiene clip para este movimiento</span></div>
+      </div>
+    </div>`
+  }
+  const ratio = cssAspect(video.aspectRatio)
+  return `<div class="demo-video" id="exercise-help-video" style="aspect-ratio:${escapeHelpHtml(ratio)}">
+    <video src="${escapeHelpHtml(video.url)}" muted loop playsinline autoplay controls aria-label="Demo del movimiento"></video>
+    <div class="vid-fallback" hidden>
+      <div class="play-orb" aria-hidden="true">▶</div>
+      <div>No se pudo reproducir el video</div>
+    </div>
+    <span class="vid-badge">Demo · loop</span>
+  </div>`
+}
+
+function matchBannerHtml(local, detail) {
+  const localName = nonEmptyString(local?.name) || nonEmptyString(local?.localName)
+  const apiName = nonEmptyString(detail?.name)
+  if (!localName || !apiName) return ''
+  return `<div class="match-banner" id="exercise-help-match">
+    <span>${escapeHelpHtml(localName)}</span>
+    <span class="arrow">→</span>
+    <span>${escapeHelpHtml(apiName)}</span>
+  </div>`
+}
+
+function calloutHtml(kind, title, items) {
+  const list = asStringList(items)
+  if (!list.length) return ''
+  return `<div class="callout ${escapeHelpHtml(kind)}">
+    <h4>${escapeHelpHtml(title)}</h4>
+    <ul>${list.map((item) => `<li>${escapeHelpHtml(item)}</li>`).join('')}</ul>
+  </div>`
+}
+
+function sheetChrome(title, extra = '') {
+  return `<div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Asistencia</p>
+        <h2 id="dlg-exercise-help-t">${escapeHelpHtml(title)}</h2>
+        ${extra}
+      </div>
+      <button class="icon-btn" type="button" data-close id="exercise-help-close" aria-label="Cerrar">×</button>
+    </div>`
+}
+
+export function sheetLoadingHtml(local) {
+  const title = nonEmptyString(local?.name) || 'Ejercicio'
+  return `${sheetChrome(title)}
+    <div class="sheet-body" id="exercise-help-body">
+      <div class="skel" id="exercise-help-skel" aria-busy="true" aria-label="Cargando">
+        <div class="bone video"></div>
+        <div class="bone lg"></div>
+        <div class="bone" style="width:40%"></div>
+        <div class="bone"></div>
+        <div class="bone" style="width:85%"></div>
+        <div class="bone block"></div>
+      </div>
+    </div>`
+}
+
+export function sheetEmptyHtml(local) {
+  const name = nonEmptyString(local?.name) || 'este ejercicio'
+  return `${sheetChrome(name)}
+    <div class="sheet-body" id="exercise-help-body">
+      <div class="empty" id="exercise-help-empty">
+        <h3>Sin match</h3>
+        <p>«${escapeHelpHtml(name)}» no está vinculado. Buscá por nombre, categoría, nivel o músculo y elegí el ejercicio correcto.</p>
+        <button class="btn primary block" type="button" data-open-search id="exercise-help-open-search">Abrir buscador</button>
+      </div>
+    </div>`
+}
+
+export function sheetNotFoundHtml(local) {
+  const name = nonEmptyString(local?.name) || 'Ejercicio'
+  return `${sheetChrome(name)}
+    <div class="sheet-body" id="exercise-help-body">
+      <div class="empty" id="exercise-help-404">
+        <h3>No está en la biblioteca</h3>
+        <p>No encontramos ese movimiento. Probá el buscador con otro nombre o filtro.</p>
+        <button class="btn primary block" type="button" data-open-search id="exercise-help-open-search">Abrir buscador</button>
+      </div>
+    </div>`
+}
+
+export function sheetRateHtml(error) {
+  const retry = Number(error?.retryAfter)
+  const wait = Number.isFinite(retry) && retry > 0 ? ` Reintentá en ~${Math.ceil(retry)} s.` : ''
+  const hint = nonEmptyString(error?.hint)
+  const upgrade = nonEmptyString(error?.upgradeUrl) || EXERCISE_API_UPGRADE_URL
+  const code = nonEmptyString(error?.code) || 'RATE_LIMIT_EXCEEDED'
+  return `${sheetChrome('Biblioteca')}
+    <div class="sheet-body" id="exercise-help-body">
+      <div class="upgrade" id="exercise-help-429">
+        <h4>Límite de la API</h4>
+        <p>${escapeHelpHtml(code)} · ${escapeHelpHtml(error?.message || 'Free tier 100 req/day.')}${escapeHelpHtml(wait)}${hint ? ` ${escapeHelpHtml(hint)}` : ''}</p>
+        <a class="btn primary block" id="exercise-help-upgrade" href="${escapeHelpHtml(upgrade)}" target="_blank" rel="noopener noreferrer">Ver planes / upgrade</a>
+      </div>
+      <p class="muted" style="font-size:12px;margin:0">docs → ${escapeHelpHtml(EXERCISE_API_DOCS_URL)}</p>
+    </div>`
+}
+
+export function sheetQuotaHtml(status) {
+  const copy = quotaBlockedCopy(status)
+  const upgradeBtn = copy.upgrade
+    ? `<button class="btn primary block" type="button" data-quota-upgrade id="exercise-help-quota-upgrade">${escapeHelpHtml(copy.cta || 'Pasar a registrado (3)')}</button>`
+    : (copy.cta
+      ? `<button class="btn primary block" type="button" data-quota-account id="exercise-help-quota-account">${escapeHelpHtml(copy.cta)}</button>`
+      : '')
+  return `${sheetChrome(copy.title || 'Biblioteca')}
+    <div class="sheet-body" id="exercise-help-body">
+      ${quotaBarHtml(status)}
+      <div class="empty" id="exercise-help-quota" style="padding-top:8px">
+        <h3>${escapeHelpHtml(copy.title)}</h3>
+        <p>${escapeHelpHtml(copy.body)}</p>
+        <div class="stack">${upgradeBtn}</div>
+      </div>
+    </div>`
+}
+
+export function sheetRichHtml({ local, detail } = {}) {
+  const data = detail && typeof detail === 'object' ? detail : {}
+  const title = nonEmptyString(data.name) || nonEmptyString(local?.name) || 'Ejercicio'
+  const canonical = nonEmptyString(local?.exerciseRef?.canonicalName) || nonEmptyString(data.name)
+  const tips = data.exerciseTips || data.tips
+  const mistakes = data.commonMistakes || data.mistakes
+  const safety = data.safetyInfo || data.safety
+  const variations = asStringList(data.variations)
+  const primary = joinList(data.primaryMuscles || data.primary)
+  const secondary = joinList(data.secondaryMuscles || data.secondary)
+  const chips = [data.category, data.level, data.equipment].filter((value) => nonEmptyString(value))
+  const overview = nonEmptyString(data.overview)
+  const instructions = asStringList(data.instructions)
+  return `${sheetChrome(title, canonical ? `<p class="muted" style="margin:4px 0 0;font-size:13px">${escapeHelpHtml(canonical)}</p>` : '')}
+    <div class="sheet-body" id="exercise-help-body">
+      ${matchBannerHtml(local, data)}
+      ${videoBlockHtml(data)}
+      ${chips.length ? `<div class="meta-row">${chips.map((chip) => `<span class="ex-chip">${escapeHelpHtml(chip)}</span>`).join('')}</div>` : ''}
+      ${overview ? `<p class="overview">${escapeHelpHtml(overview)}</p>` : ''}
+      ${primary || secondary ? `<p class="muscle">${primary ? `<strong>Primarios:</strong> ${escapeHelpHtml(primary)}` : ''}${primary && secondary ? '<br>' : ''}${secondary ? `<strong>Secundarios:</strong> ${escapeHelpHtml(secondary)}` : ''}</p>` : ''}
+      ${instructions.length ? `<p class="section-title">Instrucciones</p><ol class="ex-help-steps">${instructions.map((step) => `<li>${escapeHelpHtml(step)}</li>`).join('')}</ol>` : ''}
+      ${calloutHtml('tips', 'Tips', tips)}
+      ${calloutHtml('mistakes', 'Errores comunes', mistakes)}
+      ${safety ? `<div class="callout safety"><h4>Seguridad</h4><p>${escapeHelpHtml(safety)}</p></div>` : ''}
+      ${variations.length ? `<p class="section-title">Variaciones</p>
+        <div class="vars" id="exercise-help-vars">
+          ${variations.map((name) => `<button type="button" class="var-card" data-search-q="${escapeHelpHtml(name)}"><b>${escapeHelpHtml(name)}</b><span>variación</span></button>`).join('')}
+        </div>` : ''}
+    </div>`
+}
+
+function filterChipsHtml(key, values, current) {
+  return values.map((value) => {
+    const label = value === 'all' ? 'Todas' : value.replace(/_/g, ' ')
+    const pressed = (current || 'all') === value
+    return `<button type="button" class="filter-chip" data-filter="${escapeHelpHtml(key)}" data-value="${escapeHelpHtml(value)}" aria-pressed="${pressed}">${escapeHelpHtml(label)}</button>`
+  }).join('')
+}
+
+export function searchPanelHtml({
+  local,
+  q = '',
+  filters = {},
+  rows = [],
+  status,
+  message = '',
+} = {}) {
+  const localName = nonEmptyString(local?.name) || 'ejercicio'
+  const linked = hasExerciseLink(local?.exerciseRef)
+  const linkedName = linkedProviderName(local?.exerciseRef)
+  const count = rows.length
+  return `<div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Biblioteca</p>
+        <h2 id="dlg-exercise-search-t">Buscar ejercicio</h2>
+      </div>
+      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar">×</button>
+    </div>
+    <div class="sheet-body" id="exercise-search-body">
+      <div id="exercise-search-quota">${status ? quotaBarHtml(status) : ''}</div>
+      <div class="local-pill">
+        <span class="ex-chip ${linked ? 'ok' : 'warn'}">${linked ? `Vinculado · ${escapeHelpHtml(linkedName)}` : 'Sin match'}</span>
+        <span>Local · <b>${escapeHelpHtml(localName)}</b></span>
+      </div>
+      <div class="field" style="margin-bottom:10px">
+        <label for="exercise-search-q">Buscar</label>
+        <input class="input" id="exercise-search-q" value="${escapeHelpHtml(q)}" placeholder="pullup, bench, squat…" autocomplete="off" enterkeyhint="search">
+      </div>
+      <div class="filter-row">
+        <label>Categoría</label>
+        <div class="ex-filters">${filterChipsHtml('category', SEARCH_FILTERS.category, filters.category)}</div>
+      </div>
+      <div class="filter-row">
+        <label>Nivel</label>
+        <div class="ex-filters">${filterChipsHtml('level', SEARCH_FILTERS.level, filters.level)}</div>
+      </div>
+      <div class="filter-row">
+        <label>Músculo</label>
+        <div class="ex-filters">${filterChipsHtml('muscle', SEARCH_FILTERS.muscle, filters.muscle)}</div>
+      </div>
+      <div class="filter-row">
+        <label>Equipo</label>
+        <div class="ex-filters">${filterChipsHtml('equipment', SEARCH_FILTERS.equipment, filters.equipment)}</div>
+      </div>
+      <p class="muted" id="exercise-search-count" style="margin:0 0 6px;font-size:13px">${message || `${count} resultado${count === 1 ? '' : 's'}`}</p>
+      <div class="result-list" id="exercise-search-results">
+        ${count === 0
+          ? `<div class="empty" id="exercise-search-empty" style="padding:18px 8px"><h3>Nada con esos filtros</h3><p>Probá otra categoría o borrá el texto.</p></div>`
+          : rows.map((row) => {
+            const meta = [row.category, row.level, row.equipment].filter((value) => nonEmptyString(value)).join(' · ')
+            return `<button type="button" class="hit" data-pick-id="${escapeHelpHtml(row.id)}">
+              <span><b>${escapeHelpHtml(row.name || row.id)}</b><span class="result-meta">${escapeHelpHtml(meta)}</span></span>
+              <span class="ex-chip ok">Elegir</span>
+            </button>`
+          }).join('')}
+      </div>
+    </div>`
+}
+
+export function searchRateHtml(error) {
+  const retry = Number(error?.retryAfter)
+  const wait = Number.isFinite(retry) && retry > 0 ? ` Reintentá en ~${Math.ceil(retry)} s.` : ''
+  const upgrade = nonEmptyString(error?.upgradeUrl) || EXERCISE_API_UPGRADE_URL
+  const code = nonEmptyString(error?.code) || 'RATE_LIMIT_EXCEEDED'
+  return `<div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Biblioteca</p>
+        <h2 id="dlg-exercise-search-t">Límite de la API</h2>
+      </div>
+      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar">×</button>
+    </div>
+    <div class="sheet-body" id="exercise-search-body">
+      <div class="upgrade" id="exercise-search-429">
+        <h4>Límite de la API</h4>
+        <p>${escapeHelpHtml(code)} · ${escapeHelpHtml(error?.message || 'Free tier 100 req/day.')}${escapeHelpHtml(wait)}</p>
+        <a class="btn primary block" id="exercise-search-upgrade" href="${escapeHelpHtml(upgrade)}" target="_blank" rel="noopener noreferrer">Ver planes / upgrade</a>
+      </div>
+    </div>`
+}
+
+export function searchQuotaHtml(status) {
+  const copy = quotaBlockedCopy(status)
+  const upgradeBtn = copy.upgrade
+    ? `<button class="btn primary block" type="button" data-quota-upgrade id="exercise-search-quota-upgrade">${escapeHelpHtml(copy.cta || 'Pasar a registrado (3)')}</button>`
+    : (copy.cta
+      ? `<button class="btn primary block" type="button" data-quota-account id="exercise-search-quota-account">${escapeHelpHtml(copy.cta)}</button>`
+      : '')
+  return `<div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Biblioteca</p>
+        <h2 id="dlg-exercise-search-t">${escapeHelpHtml(copy.title)}</h2>
+      </div>
+      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar">×</button>
+    </div>
+    <div class="sheet-body" id="exercise-search-body">
+      <div id="exercise-search-quota">${quotaBarHtml(status)}</div>
+      <div class="empty" id="exercise-search-blocked">
+        <h3>${escapeHelpHtml(copy.title)}</h3>
+        <p>${escapeHelpHtml(copy.body)}</p>
+        <div class="stack">${upgradeBtn}</div>
+      </div>
+    </div>`
+}
+
+export function matchConfirmHtml({ local, pick, linked } = {}) {
+  const already = linked !== undefined ? Boolean(linked) : isPickLinked(local?.exerciseRef, pick)
+  const localName = nonEmptyString(local?.name) || 'Tu ejercicio'
+  const cue = nonEmptyString(local?.cue)
+  const pickName = nonEmptyString(pick?.name) || nonEmptyString(pick?.id)
+  const meta = [pick?.category, pick?.level, pick?.equipment].filter((value) => nonEmptyString(value)).join(' · ')
+  const linkedName = (already && linkedProviderName(local?.exerciseRef)) || pickName
+  return `<div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Biblioteca</p>
+        <h2 id="dlg-exercise-search-t">Confirmar match</h2>
+      </div>
+      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar">×</button>
+    </div>
+    <div class="sheet-body" id="exercise-search-body">
+      <p class="muted" style="margin:0 0 4px;font-size:14px;line-height:1.45">Revisá que el de la biblioteca sea el movimiento correcto. Al confirmar se guarda el vínculo en tu plan.</p>
+      <div class="match-pair">
+        <div class="match-card">
+          <p class="who">Tu rutina (local)</p>
+          <h3>${escapeHelpHtml(localName)}</h3>
+          ${cue ? `<p>${escapeHelpHtml(cue)}</p>` : ''}
+        </div>
+        <div class="match-arrow">match</div>
+        <div class="match-card api">
+          <p class="who">${escapeHelpHtml(EXERCISEAPI_PROVIDER)}</p>
+          <h3>${escapeHelpHtml(pickName)}</h3>
+          ${meta ? `<p>${escapeHelpHtml(meta)}</p>` : ''}
+        </div>
+      </div>
+      ${already
+        ? `<span class="ex-chip ok">Vinculado · ${escapeHelpHtml(linkedName)}</span>
+           <div class="stack" style="margin-top:12px">
+             <button class="btn primary block" type="button" data-close id="exercise-match-done">Listo</button>
+             <button class="btn ghost block" type="button" data-back-search id="exercise-match-other">Buscar otro</button>
+             <button class="btn ghost block" type="button" data-clear-ref id="exercise-match-clear">Quitar match</button>
+           </div>`
+        : `<div class="stack">
+             <button class="btn primary block" type="button" data-confirm-match id="exercise-match-save">Confirmar y guardar</button>
+             <button class="btn ghost block" type="button" data-back-search id="exercise-match-other">Buscar otro</button>
+           </div>`}
+    </div>`
+}
+
+export function searchLoadingHtml(local) {
+  return searchPanelHtml({
+    local,
+    q: defaultSearchQuery(local),
+    rows: [],
+    message: 'Buscando…',
+  }).replace(
+    '<div class="result-list" id="exercise-search-results">',
+    `<div class="result-list" id="exercise-search-results"><div class="skel" aria-busy="true" aria-label="Cargando"><div class="bone"></div><div class="bone" style="width:70%"></div><div class="bone block"></div></div>`,
+  )
+}
+
+export function wireVideoFallback(root) {
+  const wrap = root?.querySelector?.('.demo-video')
+  const video = wrap?.querySelector('video')
+  const fallback = wrap?.querySelector('.vid-fallback')
+  if (!video || !fallback) return
+  const showFallback = () => {
+    video.hidden = true
+    fallback.hidden = false
+  }
+  video.addEventListener('error', showFallback)
+  const play = video.play?.()
+  if (play && typeof play.catch === 'function') play.catch(() => {})
+}

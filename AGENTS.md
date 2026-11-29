@@ -13,6 +13,11 @@ Perfiles locales (`getfit.meta.v1` + claves `getfit.u.<id>.*.v1`). La cuenta Sup
 
 Viewports: movil-primero
 
+## Git
+
+- Todo feature o fix de un plan debe tener su propia rama. Usa `feature/<nombre>` para funcionalidades y `fix/<nombre>` para correcciones.
+- Si un plan incluye varios features o fixes, usa una rama por cada uno. Antes de cada commit del plan, verifica que estás en la rama correspondiente. Los commits directos a `main` quedan prohibidos para estos cambios.
+
 ## Supabase MCP
 
 Único repo autorizado a usar el MCP Supabase de getFit. Config versionada (sin secretos): `.cursor/mcp.json`. Permisos y reglas para cualquier IA: skill `.cursor/skills/supabase-mcp/SKILL.md` (leelo antes de tocar schema, SQL, functions o branches). Auth OAuth local del cliente; nunca secretos en el repo.
@@ -88,3 +93,12 @@ Cambios de fase en sesión: pitido + texto + color + wake lock / bloqueo táctil
 ## Instalación
 
 En iOS/Android sin instalar, la pantalla `instalar` ofrece la guía. «Entrar de todos modos» guarda `sessionStorage['getfit.install.skip.v1']='1'` solo para esa pestaña. Ajustes › «Instalar en pantalla de inicio» limpia el skip y reabre la guía. Con `standalone` o sesión restaurada no se ofrece.
+
+## Exercise API (asistencia fuerza)
+
+- Proxy Edge Function `exercise-api` → `https://api.exerciseapi.dev/v1`. Secret `EXERCISEAPI_KEY` solo en Supabase (nunca en el cliente). Cliente: `src/exerciseApi.js` + cache 24h `src/exerciseCache.js`. Match: `getfit.exerciseRef.v1` (`src/exerciseMatch.js`).
+- Auth redirect: código usa `GETFIT_PROD_URL` (`https://terexeret.github.io/getfit/`). En Dashboard: Site URL y Redirect URLs = esa URL (+ localhost solo en dev).
+
+## Cupos biblioteca (desarrollo)
+
+`src/exerciseQuota.js`: invitado 0, prueba 1, registrado 3. Un signup nuevo es **registered** salvo marca de prueba (`#gate-trial` → `pendingKind` solo en `signUp` / `signupMetadataForKind`, o `user.user_metadata.getfit_account_kind=trial`). Login sin marca Auth/persistida = registered. Usos en `getfit.exerciseQuota.v1` por uid. `consume()` solo si `quotaCounts` (red); cache hit 24h no suma. Al agotar: aviso «Estamos en desarrollo», no paywall.

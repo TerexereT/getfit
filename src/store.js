@@ -139,7 +139,10 @@ function sanitizeScheduleTime(value) {
  * CRUD de rutinas y ajustes sobre un almacenamiento tipo localStorage.
  * `list()` siembra si la clave está vacía, ausente o el JSON no es un array.
  */
-export function createStore(storage, keys = STORAGE_KEYS) {
+export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
+  const canCreateCustom = typeof options.canCreateCustom === 'function'
+    ? options.canCreateCustom
+    : () => true
   function domainFingerprint() {
     return SYNC_FIELDS.map((field) => (keys[field] ? storage.getItem(keys[field]) : '') ?? '').join('\n')
   }
@@ -179,6 +182,9 @@ export function createStore(storage, keys = STORAGE_KEYS) {
   }
 
   function create(data) {
+    if (!canCreateCustom()) {
+      return { ok: false, error: 'Cuenta requerida', code: 'auth-required' }
+    }
     const result = validateRoutine(data)
     if (!result.ok) return { ok: false, errors: result.errors }
     const before = domainFingerprint()

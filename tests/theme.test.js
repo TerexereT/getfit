@@ -145,7 +145,7 @@ test('script temprano aplica el acento antes del CSS; meta y manifiesto usan el 
 })
 
 test('CACHE_NAME coincide con el literal CACHE de sw.js', () => {
-  assert.equal(CACHE_NAME, 'getfit-v33')
+  assert.equal(CACHE_NAME, 'getfit-v36')
   const match = sw.match(/const CACHE = ['"]([^'"]+)['"]/)
   assert.ok(match, 'const CACHE')
   assert.equal(match[1], CACHE_NAME)

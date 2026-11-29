@@ -39,6 +39,7 @@ import {
   updateProfile,
   upsertLocalProfile,
 } from './users.js'
+import { signupMetadataForKind } from './exerciseQuota.js'
 
 const SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm'
 
@@ -83,10 +84,45 @@ export function generateSuggestedPassword(byteLength = 12) {
   return Array.from(bytes, (n) => n.toString(16).padStart(2, '0')).join('')
 }
 
-export function appAuthRedirectUrl({ recovery = false } = {}) {
-  if (typeof location === 'undefined' || !location?.origin) return undefined
+/**
+ * getFit en GitHub Pages. Signup/recovery mandan el mail acá.
+ * Dashboard (orquestador, no este módulo): Site URL = GETFIT_PROD_URL;
+ * Redirect URLs allowlist = GETFIT_PROD_URL (+ localhost solo en dev).
+ */
+export const GETFIT_PROD_URL = 'https://terexeret.github.io/getfit/'
+
+function currentLocation() {
+  return typeof location === 'undefined' ? undefined : location
+}
+
+function isGetFitPagesLocation(loc) {
+  if (!loc?.origin) return false
   try {
-    const url = new URL(location.pathname || '/', location.origin)
+    const url = new URL(loc.pathname || '/', loc.origin)
+    if (url.hostname !== 'terexeret.github.io') return false
+    const path = url.pathname.replace(/\/+$/, '') || '/'
+    return path === '/getfit' || path.startsWith('/getfit/')
+  } catch {
+    return false
+  }
+}
+
+function authRedirectBase(loc = currentLocation()) {
+  if (isGetFitPagesLocation(loc)) {
+    try {
+      return new URL(loc.pathname || '/getfit/', loc.origin).toString()
+    } catch {
+      return GETFIT_PROD_URL
+    }
+  }
+  // localhost, tests sin location, u origin que no sea Pages getFit:
+  // el enlace de Auth debe abrir la PWA en Pages, no 127.0.0.1 ni un path viejo.
+  return GETFIT_PROD_URL
+}
+
+export function appAuthRedirectUrl({ recovery = false } = {}) {
+  try {
+    const url = new URL(authRedirectBase())
     if (recovery) url.searchParams.set('recovery', '1')
     return url.toString()
   } catch {
@@ -777,7 +813,10 @@ export async function signUp(email, password, ctx, clientOverride) {
     const { data, error } = await client.auth.signUp({
       email: String(email || '').trim(),
       password: String(password || ''),
-      options: redirectTo ? { emailRedirectTo: redirectTo } : undefined,
+      options: {
+        ...(redirectTo ? { emailRedirectTo: redirectTo } : {}),
+        data: signupMetadataForKind(ctx?.accountKind),
+      },
     })
     if (error) {
       setAccountStatus(formatSyncError(error), { error: true })

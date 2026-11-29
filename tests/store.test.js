@@ -64,6 +64,33 @@ test('E9 create, update, duplicate y remove persisten en el storage', () => {
   assert.equal(again.list().some((routine) => routine.id === copy.routine.id), false)
 })
 
+test('create queda bloqueado sin cuenta; con cuenta persiste; seed se puede editar', () => {
+  const guest = createStore(memory(), STORAGE_KEYS, { canCreateCustom: () => false })
+  const before = guest.list().map((routine) => routine.id)
+  const blocked = guest.create(valid())
+  assert.equal(blocked.ok, false)
+  assert.equal(blocked.code, 'auth-required')
+  assert.equal(blocked.error, 'Cuenta requerida')
+  assert.equal(blocked.routine, undefined)
+  assert.deepEqual(guest.list().map((routine) => routine.id), before)
+
+  const seedId = before[0]
+  const edited = guest.update(seedId, valid({ name: 'Seed editada' }))
+  assert.equal(edited.ok, true)
+  assert.equal(guest.get(seedId).name, 'Seed editada')
+
+  const copy = guest.duplicate(seedId)
+  assert.equal(copy.ok, false)
+  assert.equal(copy.code, 'auth-required')
+  assert.deepEqual(guest.list().map((routine) => routine.id), before)
+
+  const account = createStore(memory(), STORAGE_KEYS, { canCreateCustom: () => true })
+  const created = account.create(valid({ name: 'Mia' }))
+  assert.equal(created.ok, true)
+  assert.equal(created.routine.name, 'Mia')
+  assert.equal(account.list().some((routine) => routine.id === created.routine.id), true)
+})
+
 test('duplicate recorta «(copia)» a 40 caracteres', () => {
   const store = createStore(memory())
   const name = 'N'.repeat(40)

@@ -4,6 +4,7 @@ import {
   STORAGE_KEYS,
   keysFor,
   readSpaceId,
+  isGuestSpace,
   normalizeTheme,
   applyDocumentTheme,
 } from './config.js'
@@ -95,12 +96,50 @@ import {
   setAccountStatus,
   spaceKeysAfterAuth,
 } from './supabaseClient.js'
+import {
+  getExerciseQuota,
+  renderQuotaBar,
+} from './exerciseQuota.js'
+import { getExerciseApi, normalizeSearchParams } from './exerciseApi.js'
+import { buildExerciseRef, resolveLookup } from './exerciseMatch.js'
+import { cacheKeySearch } from './exerciseCache.js'
+import {
+  HELP_TIP,
+  SEARCH_DEBOUNCE_MS,
+  defaultSearchQuery,
+  editorLinkHtml,
+  hasExerciseLink,
+  isPickLinked,
+  isExerciseCacheCold,
+  listKeyForExercise,
+  matchConfirmHtml,
+  searchHits,
+  searchPanelHtml,
+  searchQuotaHtml,
+  searchRateHtml,
+  sheetEmptyHtml,
+  sheetLoadingHtml,
+  sheetNotFoundHtml,
+  sheetQuotaHtml,
+  sheetRateHtml,
+  sheetRichHtml,
+  wireVideoFallback,
+} from './exerciseHelp.js'
 
 let store
 let activeKeys = STORAGE_KEYS
 let activeUserId = null
 let profileGate = false
 let pendingProfileId = null
+let helpCtx = null
+let searchCtx = null
+let searchFilters = { q: '', category: 'all', level: 'all', muscle: 'all', equipment: 'all' }
+let searchTimer = 0
+let searchKeepFocus = false
+let searchGen = 0
+let helpGen = 0
+const helpInflight = new Map()
+const prefetchedHelp = new Set()
 const TABS = new Set(['hoy', 'historial', 'rutina', 'perfil'])
 const TABBAR_ALSO = new Set(['rutinas', 'editor'])
 const GAP_AFTER = ['commute', 'cardio', 'strength']
@@ -492,11 +531,13 @@ function bindUser(userId) {
   if (historyFocus && historyFocus.profileId !== userId) historyFocus = null
   activeUserId = userId
   activeKeys = userId ? spaceKeys(userId) : keysFor('_', readSpaceId(localStorage))
-  store = createStore(localStorage, activeKeys)
+  store = createStore(localStorage, activeKeys, { canCreateCustom: isSignedInAccount })
   histAnchorMs = Date.now()
   const user = listUsers(localStorage).find((row) => row.id === userId)
   applyDocumentTheme(document, user?.theme)
   paintThemeControls()
+  refreshQuotaSession()
+  paintQuotaBar()
 }
 
 function dropInMemorySession() {
@@ -541,6 +582,60 @@ function cuentaCtx() {
   return { storage: localStorage, keys: activeKeys, userId: activeUserId }
 }
 
+function isSignedInAccount() {
+  return Boolean(getSignedInUser()) && !isGuestSpace(readSpaceId(localStorage))
+}
+
+function refreshQuotaSession() {
+  return getExerciseQuota({ storage: localStorage }).setSession({
+    signedIn: isSignedInAccount(),
+    spaceId: readSpaceId(localStorage),
+    user: getSignedInUser(),
+  })
+}
+
+function exerciseQuotaStatus() {
+  refreshQuotaSession()
+  return getExerciseQuota().getStatus()
+}
+
+function consumeExerciseQuota(result) {
+  refreshQuotaSession()
+  return getExerciseQuota().consume(result)
+}
+
+function paintQuotaBar(host = el('exercise-quota-bar')) {
+  const status = exerciseQuotaStatus()
+  if (!host) return status
+  return renderQuotaBar(host, status)
+}
+
+function openAccountGate() {
+  if (location.hash !== '#rutinas') setHash('#rutinas', true)
+  showView('rutinas')
+  renderRoutines()
+  openDialog('dlg-account-gate')
+}
+
+function openEditorOrGate(id) {
+  if (id === 'nueva' && !isSignedInAccount()) {
+    openAccountGate()
+    return
+  }
+  showView('editor')
+  renderEditor(id)
+}
+
+function goToAccountForm(form) {
+  closeModal(el('dlg-account-gate'))
+  if (location.hash !== '#perfil') location.hash = '#perfil'
+  else {
+    showView('perfil')
+    renderProfile()
+  }
+  openAccountForm(form)
+}
+
 function route() {
   if (profileGate && !sessionState) {
     showProfileGate()
@@ -572,8 +667,7 @@ function route() {
         showView('instalar')
         renderInstall()
       } else if (view === 'editor') {
-        showView('editor')
-        renderEditor(id)
+        openEditorOrGate(id)
       } else {
         showView(view)
         if (view === 'hoy') renderHome()
@@ -597,8 +691,7 @@ function route() {
     return
   }
   if (view === 'editor') {
-    showView('editor')
-    renderEditor(id)
+    openEditorOrGate(id)
     return
   }
   if (SESSION_VIEWS.has(view)) {
@@ -1722,6 +1815,10 @@ function renderRoutines() {
     const actions = document.createElement('div')
     actions.className = 'r-actions'
     const copy = actionButton('Duplicar', 'i-copy', 'btn', () => {
+      if (!isSignedInAccount()) {
+        openAccountGate()
+        return
+      }
       store.duplicate(routine.id)
       renderRoutines()
     })
@@ -1868,6 +1965,8 @@ function onEditorSubmit(event) {
       showEditorErrors(result.errors)
       updateEditorPreview()
       el('editor-form').querySelector('[aria-invalid="true"]')?.focus()
+    } else if (result.code === 'auth-required') {
+      openAccountGate()
     } else if (location.hash !== '#rutinas') location.hash = '#rutinas'
     else route()
     return
@@ -2188,6 +2287,281 @@ function persistStrengthList(listKey, nextList, { rerender = true } = {}) {
   return true
 }
 
+function fillSheetModal(dialogId, html) {
+  const modal = el(dialogId)
+  if (!modal) return null
+  const sheet = modal.querySelector('.sheet')
+  if (sheet) sheet.innerHTML = html
+  return modal
+}
+
+function openSheetModal(dialogId, html) {
+  const modal = fillSheetModal(dialogId, html)
+  if (!modal) return
+  if (modal.hidden) openDialog(dialogId)
+}
+
+function searchParamsFromFilters() {
+  const params = { q: searchFilters.q, limit: 20 }
+  for (const key of ['category', 'level', 'muscle', 'equipment']) {
+    const value = searchFilters[key]
+    if (value && value !== 'all') params[key] = value
+  }
+  return params
+}
+
+function peekSearchCache(params) {
+  const key = cacheKeySearch(normalizeSearchParams(params))
+  const hit = getExerciseApi().cache.get(key)
+  return hit?.fresh ? hit.value : null
+}
+
+function lookupKeyFor(local) {
+  const lookup = resolveLookup(local)
+  return lookup.query || local?.id || ''
+}
+
+function fetchExerciseCounted(local) {
+  const key = lookupKeyFor(local)
+  if (key && helpInflight.has(key)) return helpInflight.get(key)
+  const pending = getExerciseApi().getByLocal(local).then((result) => {
+    consumeExerciseQuota(result)
+    paintQuotaBar(el('exercise-search-quota'))
+    return result
+  }).finally(() => {
+    if (key) helpInflight.delete(key)
+  })
+  if (key) helpInflight.set(key, pending)
+  return pending
+}
+
+function prefetchFocusHelp(exercise) {
+  if (!exercise || !hasExerciseLink(exercise.exerciseRef)) return
+  if (prefetchedHelp.has(exercise.id)) return
+  if (!isExerciseCacheCold(getExerciseApi().cache, exercise)) return
+  if (!exerciseQuotaStatus().canConsume) return
+  prefetchedHelp.add(exercise.id)
+  fetchExerciseCounted(exercise).catch(() => {
+    prefetchedHelp.delete(exercise.id)
+  })
+}
+
+function paintHelpResult(local, result) {
+  if (result?.ok && result.data) {
+    fillSheetModal('dlg-exercise-help', sheetRichHtml({ local, detail: result.data }))
+    wireVideoFallback(el('dlg-exercise-help'))
+    return
+  }
+  const code = result?.error?.code
+  const status = result?.error?.status
+  if (code === 'RATE_LIMIT_EXCEEDED' || status === 429) {
+    fillSheetModal('dlg-exercise-help', sheetRateHtml(result.error))
+    return
+  }
+  if (code === 'NOT_FOUND' || status === 404) {
+    fillSheetModal('dlg-exercise-help', sheetNotFoundHtml(local))
+    return
+  }
+  fillSheetModal('dlg-exercise-help', sheetEmptyHtml(local))
+}
+
+async function openExerciseHelp(exercise) {
+  if (!exercise) return
+  const listKey = listKeyForExercise(exercise, live.strength?.legsWeek)
+  helpCtx = { source: 'session', local: exercise, listKey }
+  const gen = ++helpGen
+  openSheetModal('dlg-exercise-help', sheetLoadingHtml(exercise))
+  const lookup = resolveLookup(exercise)
+  if (!exercise.exerciseRef && lookup.method !== 'provider') {
+    if (gen !== helpGen) return
+    fillSheetModal('dlg-exercise-help', sheetEmptyHtml(exercise))
+    return
+  }
+  const status = exerciseQuotaStatus()
+  const cold = isExerciseCacheCold(getExerciseApi().cache, exercise)
+  if (cold && !status.canConsume) {
+    if (gen !== helpGen) return
+    fillSheetModal('dlg-exercise-help', sheetQuotaHtml(status))
+    return
+  }
+  const result = await fetchExerciseCounted(exercise)
+  if (gen !== helpGen) return
+  paintHelpResult(exercise, result)
+}
+
+function restoreSearchCaret() {
+  const input = el('exercise-search-q')
+  if (!input) return
+  input.focus()
+  const len = input.value.length
+  try { input.setSelectionRange(len, len) } catch { /* ok */ }
+}
+
+function paintSearchResults(rows, message, { keepQueryFocus = false } = {}) {
+  const local = searchCtx?.local
+  if (!local) return
+  searchCtx.rows = rows
+  fillSheetModal('dlg-exercise-search', searchPanelHtml({
+    local,
+    q: searchFilters.q,
+    filters: searchFilters,
+    rows,
+    status: exerciseQuotaStatus(),
+    message,
+  }))
+  if (keepQueryFocus) restoreSearchCaret()
+}
+
+async function runExerciseSearch() {
+  if (!searchCtx?.local || searchCtx.view !== 'search') return
+  const gen = ++searchGen
+  const local = searchCtx.local
+  const params = searchParamsFromFilters()
+  const cached = peekSearchCache(params)
+  if (cached) {
+    if (gen !== searchGen) return
+    const rows = searchHits(cached)
+    paintSearchResults(rows, '', { keepQueryFocus: searchKeepFocus })
+    searchKeepFocus = false
+    return
+  }
+  const status = exerciseQuotaStatus()
+  if (!status.canConsume) {
+    if (gen !== searchGen) return
+    fillSheetModal('dlg-exercise-search', searchQuotaHtml(status))
+    return
+  }
+  paintSearchResults([], 'Buscando…', { keepQueryFocus: searchKeepFocus })
+  const result = await getExerciseApi().search(params)
+  if (gen !== searchGen) return
+  consumeExerciseQuota(result)
+  const keep = searchKeepFocus
+  searchKeepFocus = false
+  if (!result.ok) {
+    if (result.error?.code === 'RATE_LIMIT_EXCEEDED' || result.error?.status === 429) {
+      fillSheetModal('dlg-exercise-search', searchRateHtml(result.error))
+      return
+    }
+    paintSearchResults([], result.error?.message || 'No se pudo buscar', { keepQueryFocus: keep })
+    return
+  }
+  paintSearchResults(searchHits(result.data), '', { keepQueryFocus: keep })
+}
+
+function scheduleExerciseSearch() {
+  window.clearTimeout(searchTimer)
+  searchKeepFocus = true
+  searchTimer = window.setTimeout(() => { void runExerciseSearch() }, SEARCH_DEBOUNCE_MS)
+}
+
+function openExerciseSearch(ctx, { q } = {}) {
+  const local = ctx?.local
+  if (!local) return
+  searchCtx = { source: ctx.source || 'editor', local, listKey: ctx.listKey, pick: null, view: 'search' }
+  helpCtx = helpCtx || { source: searchCtx.source, local, listKey: ctx.listKey }
+  searchFilters = {
+    q: q != null ? q : defaultSearchQuery(local),
+    category: 'all',
+    level: 'all',
+    muscle: 'all',
+    equipment: 'all',
+  }
+  const status = exerciseQuotaStatus()
+  const params = searchParamsFromFilters()
+  if (!status.canConsume && !peekSearchCache(params)) {
+    openSheetModal('dlg-exercise-search', searchQuotaHtml(status))
+    return
+  }
+  openSheetModal('dlg-exercise-search', searchPanelHtml({
+    local,
+    q: searchFilters.q,
+    filters: searchFilters,
+    rows: [],
+    status,
+    message: 'Buscando…',
+  }))
+  void runExerciseSearch()
+}
+
+function applyExerciseRefToSession(exerciseId, nextRef) {
+  if (!live.strength) return
+  live.strength = structuredClone(live.strength)
+  const row = live.strength.exercises.find((item) => item.id === exerciseId)
+  if (!row) return
+  if (nextRef) row.exerciseRef = structuredClone(nextRef)
+  else delete row.exerciseRef
+  writeLive()
+}
+
+function persistExerciseRef(exerciseId, listKey, nextRef) {
+  const list = strengthListOf(store.getPlan(), listKey)
+  const at = list.findIndex((row) => row.id === exerciseId)
+  if (at < 0) return false
+  list[at] = { ...list[at], exerciseRef: nextRef }
+  const ok = persistStrengthList(listKey, list, { rerender: searchCtx?.source !== 'session' })
+  if (!ok) return false
+  applyExerciseRefToSession(exerciseId, nextRef)
+  if (searchCtx?.local?.id === exerciseId) {
+    searchCtx.local = { ...searchCtx.local, exerciseRef: nextRef || undefined }
+  }
+  if (helpCtx?.local?.id === exerciseId) {
+    helpCtx.local = { ...helpCtx.local, exerciseRef: nextRef || undefined }
+  }
+  return true
+}
+
+function showMatchConfirm() {
+  if (!searchCtx?.local || !searchCtx.pick) return
+  searchCtx.view = 'match'
+  fillSheetModal('dlg-exercise-search', matchConfirmHtml({
+    local: searchCtx.local,
+    pick: searchCtx.pick,
+    linked: isPickLinked(searchCtx.local.exerciseRef, searchCtx.pick),
+  }))
+}
+
+function confirmExerciseMatch() {
+  const ctx = searchCtx
+  if (!ctx?.local || !ctx.pick) return
+  const ref = buildExerciseRef({
+    local: { id: ctx.local.id, name: ctx.local.name },
+    pick: {
+      id: ctx.pick.id,
+      name: ctx.pick.name,
+      canonicalName: ctx.pick.canonicalName || ctx.pick.name,
+    },
+    matchMethod: 'search',
+  })
+  const ok = persistExerciseRef(ctx.local.id, ctx.listKey, ref)
+  if (!ok) return
+  ctx.local = { ...ctx.local, exerciseRef: ref }
+  showMatchConfirm()
+  if (ctx.source === 'session') renderStrength()
+}
+
+function clearExerciseMatch() {
+  const ctx = searchCtx
+  if (!ctx?.local) return
+  persistExerciseRef(ctx.local.id, ctx.listKey, null)
+  ctx.pick = null
+  ctx.view = 'search'
+  if (ctx.source === 'session') renderStrength()
+  openExerciseSearch(ctx)
+}
+
+function handleQuotaCta(kind) {
+  if (kind === 'upgrade') {
+    getExerciseQuota({ storage: localStorage }).upgradeToRegistered()
+    const local = searchCtx?.local || helpCtx?.local
+    const listKey = searchCtx?.listKey || helpCtx?.listKey
+    if (searchCtx) openExerciseSearch({ source: searchCtx.source, local, listKey }, { q: searchFilters.q })
+    else if (helpCtx?.local) void openExerciseHelp(helpCtx.local)
+    return
+  }
+  closeDialogs()
+  openAccountGate()
+}
+
 function draftExerciseFromCard(card, fallback) {
   const name = card.querySelector('[data-ex-name]')?.value ?? fallback.name
   const sets = Math.trunc(Number(card.querySelector('[data-ex-sets]')?.value))
@@ -2237,7 +2611,8 @@ function renderStrengthExerciseCard(plan, listKey, item, index, total) {
         <label>Reps máx</label>
         <input class="input num" data-ex-reps-max inputmode="numeric">
       </div>
-    </div>`
+    </div>
+    ${editorLinkHtml(item.exerciseRef)}`
   card.querySelector('[data-ex-name]').value = item.name || ''
   card.querySelector('[data-ex-sets]').value = String(item.sets ?? '')
   card.querySelector('[data-ex-rest]').value = String(item.restSec ?? '')
@@ -2279,6 +2654,14 @@ function renderStrengthExerciseCard(plan, listKey, item, index, total) {
   card.querySelector('[data-ex-remove]')?.addEventListener('click', () => {
     const list = strengthListOf(store.getPlan(), listKey).filter((row) => row.id !== item.id)
     persistStrengthList(listKey, list)
+  })
+  const openLinkSearch = () => {
+    openExerciseSearch({ source: 'editor', local: item, listKey })
+  }
+  card.querySelector('[data-ex-search]')?.addEventListener('click', openLinkSearch)
+  card.querySelector('[data-ex-change]')?.addEventListener('click', openLinkSearch)
+  card.querySelector('[data-ex-unlink]')?.addEventListener('click', () => {
+    persistExerciseRef(item.id, listKey, null)
   })
   return card
 }
@@ -3565,6 +3948,7 @@ function renderStrength() {
     : `Tren inferior · semana ${live.strength.legsWeek}`
   host.append(label)
   host.append(strengthCard(exercise, { focus: true }))
+  prefetchFocusHelp(exercise)
   if (spoterOn()) {
     paintSpoterBoard()
     ensureSpoterTick()
@@ -3585,9 +3969,20 @@ function strengthCard(exercise, options = {}) {
   article.className = exercise.omitted ? 'ex card omitted' : 'ex card'
   if (options.focus) article.classList.add('focus')
   article.dataset.ex = exercise.id
+  const title = document.createElement('div')
+  title.className = 'ex-title'
   const h2 = document.createElement('h2')
   h2.textContent = exercise.name
-  article.append(h2)
+  const help = document.createElement('button')
+  help.type = 'button'
+  help.className = 'help-q'
+  help.dataset.exHelp = exercise.id
+  help.dataset.tip = HELP_TIP
+  help.setAttribute('aria-label', HELP_TIP)
+  help.title = HELP_TIP
+  help.textContent = '?'
+  title.append(h2, help)
+  article.append(title)
   if (exercise.variants.length > 1) {
     const seg = document.createElement('div')
     seg.className = 'seg'
@@ -4644,6 +5039,9 @@ function renderProfile() {
 }
 
 function openAccountForm(name) {
+  if (name === 'login') {
+    getExerciseQuota({ storage: localStorage }).clearPendingKind()
+  }
   const forms = {
     login: el('account-login'),
     signup: el('account-signup'),
@@ -5219,6 +5617,23 @@ function boot() {
   document.querySelectorAll('[data-account-form]').forEach((button) => {
     button.addEventListener('click', () => openAccountForm(button.dataset.accountForm))
   })
+  el('new-routine')?.addEventListener('click', (event) => {
+    if (isSignedInAccount()) return
+    event.preventDefault()
+    openAccountGate()
+  })
+  el('gate-signup')?.addEventListener('click', () => {
+    getExerciseQuota({ storage: localStorage }).markPendingKind('registered')
+    goToAccountForm('signup')
+  })
+  el('gate-trial')?.addEventListener('click', () => {
+    getExerciseQuota({ storage: localStorage }).markPendingKind('trial')
+    goToAccountForm('signup')
+  })
+  el('gate-login')?.addEventListener('click', () => {
+    getExerciseQuota({ storage: localStorage }).clearPendingKind()
+    goToAccountForm('login')
+  })
   el('generate-password')?.addEventListener('click', () => {
     const field = el('signup-password')
     if (!field) return
@@ -5229,13 +5644,17 @@ function boot() {
   el('account-login')?.addEventListener('submit', async (event) => {
     event.preventDefault()
     const form = event.currentTarget
+    getExerciseQuota({ storage: localStorage }).clearPendingKind()
     const result = await cuentaSignIn(form.elements.email?.value, form.elements.password?.value, cuentaCtx())
     applyAuthResult(result, form)
   })
   el('account-signup')?.addEventListener('submit', async (event) => {
     event.preventDefault()
     const form = event.currentTarget
-    const result = await cuentaSignUp(form.elements.email?.value, form.elements.password?.value, cuentaCtx())
+    const result = await cuentaSignUp(form.elements.email?.value, form.elements.password?.value, {
+      ...cuentaCtx(),
+      accountKind: getExerciseQuota({ storage: localStorage }).getPendingKind() || 'registered',
+    })
     applyAuthResult(result, form)
   })
   el('account-recover')?.addEventListener('submit', async (event) => {
@@ -5258,10 +5677,87 @@ function boot() {
     restoreOrRoute()
     renderCuenta()
   })
-  document.querySelectorAll('[data-close]').forEach((button) => {
-    button.addEventListener('click', () => {
-      closeModal(button.closest('.modal'))
-    })
+  document.addEventListener('click', (event) => {
+    if (event.target.id === 'dlg-exercise-help' || event.target.id === 'dlg-exercise-search') {
+      closeModal(event.target)
+      return
+    }
+    const closer = event.target.closest('[data-close]')
+    if (closer) {
+      const modal = closer.closest('.modal')
+      if (modal) closeModal(modal)
+      return
+    }
+    const helpBtn = event.target.closest('[data-ex-help]')
+    if (helpBtn) {
+      const exercise = live.strength?.exercises?.find((item) => item.id === helpBtn.dataset.exHelp)
+      if (exercise) void openExerciseHelp(exercise)
+      return
+    }
+    const helpRoot = event.target.closest('#dlg-exercise-help')
+    if (helpRoot) {
+      if (event.target.closest('[data-open-search]')) {
+        const local = helpCtx?.local
+        if (local) openExerciseSearch({ source: 'session', local, listKey: helpCtx.listKey })
+        return
+      }
+      if (event.target.closest('[data-quota-upgrade]')) {
+        handleQuotaCta('upgrade')
+        return
+      }
+      if (event.target.closest('[data-quota-account]')) {
+        handleQuotaCta('account')
+        return
+      }
+      const varBtn = event.target.closest('[data-search-q]')
+      if (varBtn) {
+        const local = helpCtx?.local
+        if (local) openExerciseSearch({ source: helpCtx.source || 'session', local, listKey: helpCtx.listKey }, { q: varBtn.dataset.searchQ })
+      }
+      return
+    }
+    const searchRoot = event.target.closest('#dlg-exercise-search')
+    if (!searchRoot || !searchCtx) return
+    const filter = event.target.closest('[data-filter]')
+    if (filter) {
+      searchFilters[filter.dataset.filter] = filter.dataset.value
+      searchCtx.view = 'search'
+      void runExerciseSearch()
+      return
+    }
+    const pick = event.target.closest('[data-pick-id]')
+    if (pick) {
+      const rows = searchCtx.rows || searchHits(peekSearchCache(searchParamsFromFilters()))
+      searchCtx.pick = rows.find((row) => row.id === pick.dataset.pickId) || { id: pick.dataset.pickId, name: pick.querySelector('b')?.textContent }
+      showMatchConfirm()
+      return
+    }
+    if (event.target.closest('[data-confirm-match]')) {
+      confirmExerciseMatch()
+      return
+    }
+    if (event.target.closest('[data-back-search]')) {
+      searchCtx.view = 'search'
+      void runExerciseSearch()
+      return
+    }
+    if (event.target.closest('[data-clear-ref]')) {
+      clearExerciseMatch()
+      return
+    }
+    if (event.target.closest('[data-quota-upgrade]')) {
+      handleQuotaCta('upgrade')
+      return
+    }
+    if (event.target.closest('[data-quota-account]')) {
+      handleQuotaCta('account')
+    }
+  })
+  el('dlg-exercise-search')?.addEventListener('input', (event) => {
+    if (event.target?.id !== 'exercise-search-q' || !searchCtx) return
+    searchFilters.q = event.target.value
+    searchCtx.view = 'search'
+    scheduleExerciseSearch()
   })
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return

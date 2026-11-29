@@ -1,0 +1,192 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { EXERCISE_REF_SCHEMA, EXERCISEAPI_PROVIDER, buildExerciseRef } from '../src/exerciseMatch.js'
+import { createExerciseCache } from '../src/exerciseCache.js'
+import {
+  HELP_TIP,
+  SEARCH_DEBOUNCE_MS,
+  defaultSearchQuery,
+  editorLinkHtml,
+  firstVideo,
+  hasExerciseLink,
+  isPickLinked,
+  isExerciseCacheCold,
+  linkedProviderName,
+  listKeyForExercise,
+  matchConfirmHtml,
+  searchHits,
+  searchPanelHtml,
+  sheetEmptyHtml,
+  sheetLoadingHtml,
+  sheetNotFoundHtml,
+  sheetRateHtml,
+  sheetRichHtml,
+} from '../src/exerciseHelp.js'
+
+test('tooltip y debounce del buscador son los del plan', () => {
+  assert.equal(HELP_TIP, 'Cómo se hace')
+  assert.equal(SEARCH_DEBOUNCE_MS, 250)
+})
+
+test('firstVideo usa videos[0].url y placeholder si falta', () => {
+  assert.equal(firstVideo({ videos: [] }), null)
+  assert.equal(firstVideo({}), null)
+  const clip = firstVideo({
+    videos: [{ url: 'https://cdn.exerciseapi.dev/v1/demo.mp4', aspectRatio: '9:16' }],
+  })
+  assert.equal(clip.url, 'https://cdn.exerciseapi.dev/v1/demo.mp4')
+  assert.equal(clip.aspectRatio, '9:16')
+  assert.equal(firstVideo({ videos: ['https://cdn.example/a.mp4'] }).url, 'https://cdn.example/a.mp4')
+})
+
+test('searchHits lee envelope data', () => {
+  const rows = searchHits({ data: [{ id: 'Pull_Up', name: 'Pull-up' }], limit: 20 })
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].id, 'Pull_Up')
+  assert.equal(searchHits(null).length, 0)
+})
+
+test('chip de vínculo muestra nombre y nunca el JSON del ref', () => {
+  const ref = buildExerciseRef({
+    local: { id: 'assisted-pullup', name: 'Dominada asistida' },
+    pick: { id: 'Assisted_Pull_Up', name: 'Assisted Pull-up', canonicalName: 'assisted pull-up' },
+    matchMethod: 'search',
+  })
+  assert.equal(hasExerciseLink(ref), true)
+  assert.equal(linkedProviderName(ref), 'Assisted Pull-up')
+  const html = editorLinkHtml(ref)
+  assert.match(html, /Vinculado · Assisted Pull-up/)
+  assert.doesNotMatch(html, /getfit\.exerciseRef\.v1/)
+  assert.doesNotMatch(html, /"providers"/)
+  assert.doesNotMatch(editorLinkHtml(undefined), /Vinculado/)
+  assert.match(editorLinkHtml(undefined), /Sin match/)
+})
+
+test('sheet rico pone video primero y campos de la API, sin JSON', () => {
+  const local = {
+    id: 'assisted-pullup',
+    name: 'Dominada asistida',
+    exerciseRef: {
+      schema: EXERCISE_REF_SCHEMA,
+      localId: 'assisted-pullup',
+      localName: 'Dominada asistida',
+      canonicalName: 'assisted pull-up',
+      providers: {
+        [EXERCISEAPI_PROVIDER]: {
+          id: 'Assisted_Pull_Up',
+          name: 'Assisted Pull-up',
+          matchedAt: '2026-11-29T15:30:00.000Z',
+          matchMethod: 'search',
+        },
+      },
+    },
+  }
+  const html = sheetRichHtml({
+    local,
+    detail: {
+      id: 'Assisted_Pull_Up',
+      name: 'Assisted Pull-up',
+      category: 'calisthenics',
+      level: 'beginner',
+      overview: 'Builds pulling strength.',
+      instructions: ['Hang', 'Pull'],
+      exerciseTips: ['Lead with elbows'],
+      commonMistakes: ['Kipping'],
+      safetyInfo: 'Secure the band.',
+      variations: ['Chin-Up'],
+      videos: [{ url: 'https://cdn.exerciseapi.dev/v1/x.mp4', aspectRatio: '9:16' }],
+    },
+  })
+  const videoAt = html.indexOf('demo-video')
+  const overviewAt = html.indexOf('Builds pulling strength.')
+  assert.ok(videoAt >= 0 && overviewAt > videoAt, 'video antes que overview')
+  assert.match(html, /Instrucciones/)
+  assert.match(html, /Lead with elbows/)
+  assert.match(html, /Kipping/)
+  assert.match(html, /Secure the band/)
+  assert.match(html, /Chin-Up/)
+  assert.doesNotMatch(html, /"providers"/)
+  assert.match(sheetLoadingHtml(local), /exercise-help-skel/)
+  assert.match(sheetEmptyHtml(local), /exercise-help-open-search/)
+  assert.match(sheetNotFoundHtml(local), /exercise-help-404/)
+  assert.match(sheetRateHtml({ code: 'RATE_LIMIT_EXCEEDED', upgradeUrl: 'https://exerciseapi.dev/dashboard/billing' }), /exercise-help-upgrade/)
+})
+
+test('buscador pinta chips y no el JSON; confirmar match tampoco', () => {
+  const local = { id: 'pushup', name: 'Flexiones' }
+  const panel = searchPanelHtml({
+    local,
+    q: 'push',
+    filters: { category: 'calisthenics', level: 'all', muscle: 'all', equipment: 'all' },
+    rows: [{ id: 'Push_Up', name: 'Push Up', category: 'calisthenics', level: 'beginner' }],
+  })
+  assert.match(panel, /id="exercise-search-q"/)
+  assert.match(panel, /data-filter="category"/)
+  assert.match(panel, /Sin match/)
+  assert.doesNotMatch(panel, /getfit\.exerciseRef/)
+  const confirm = matchConfirmHtml({
+    local,
+    pick: { id: 'Push_Up', name: 'Push Up', category: 'calisthenics' },
+  })
+  assert.match(confirm, /exercise-match-save/)
+  assert.doesNotMatch(confirm, /"schema"/)
+})
+
+test('Cambiar match: linked solo si el pick es el mismo provider id', () => {
+  const ref = buildExerciseRef({
+    local: { id: 'assisted-pullup', name: 'Dominada asistida' },
+    pick: { id: 'Assisted_Pull_Up', name: 'Assisted Pull-up', canonicalName: 'assisted pull-up' },
+    matchMethod: 'search',
+  })
+  const local = { id: 'assisted-pullup', name: 'Dominada asistida', exerciseRef: ref }
+  assert.equal(isPickLinked(ref, { id: 'Assisted_Pull_Up' }), true)
+  assert.equal(isPickLinked(ref, { id: 'Pull_Up' }), false)
+  assert.equal(isPickLinked(undefined, { id: 'Pull_Up' }), false)
+  const other = matchConfirmHtml({ local, pick: { id: 'Pull_Up', name: 'Pull-up' } })
+  assert.match(other, /exercise-match-save/)
+  assert.doesNotMatch(other, /exercise-match-done/)
+  const same = matchConfirmHtml({ local, pick: { id: 'Assisted_Pull_Up', name: 'Assisted Pull-up' } })
+  assert.match(same, /exercise-match-done/)
+  assert.match(same, /Vinculado · Assisted Pull-up/)
+})
+
+test('prefetch cold: sin cache fresco; listKey según grupo', () => {
+  const cache = createExerciseCache({ storage: { getItem() { return null }, setItem() {} } })
+  const local = {
+    id: 'assisted-pullup',
+    name: 'Dominada asistida',
+    exerciseRef: {
+      schema: EXERCISE_REF_SCHEMA,
+      localId: 'assisted-pullup',
+      localName: 'Dominada asistida',
+      canonicalName: 'assisted pull-up',
+      providers: {
+        [EXERCISEAPI_PROVIDER]: {
+          id: 'Assisted_Pull_Up',
+          name: 'Assisted Pull-up',
+          matchedAt: '2026-11-29T15:30:00.000Z',
+          matchMethod: 'search',
+        },
+      },
+    },
+  }
+  assert.equal(isExerciseCacheCold(cache, local), true)
+  assert.equal(listKeyForExercise({ group: 'upper' }, 1), 'upper')
+  assert.equal(listKeyForExercise({ group: 'lower' }, 2), 'semana2')
+  assert.equal(defaultSearchQuery({ id: 'assisted-pullup', name: 'Dominada asistida' }), 'assisted pull-up')
+})
+
+test('app.js cablea ? circular, cupo solo con quotaCounts y prefetch', () => {
+  const appSrc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src/app.js'), 'utf8')
+  assert.match(appSrc, /className = 'help-q'/)
+  assert.match(appSrc, /dataset\.tip = HELP_TIP/)
+  assert.match(appSrc, /consumeExerciseQuota\(result\)/)
+  assert.match(appSrc, /prefetchFocusHelp\(exercise\)/)
+  assert.match(appSrc, /SEARCH_DEBOUNCE_MS/)
+  assert.match(appSrc, /persistExerciseRef\(/)
+  assert.match(appSrc, /editorLinkHtml\(item\.exerciseRef\)/)
+  assert.match(appSrc, /isPickLinked\(searchCtx\.local\.exerciseRef, searchCtx\.pick\)/)
+})

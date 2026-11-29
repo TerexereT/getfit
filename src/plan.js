@@ -1,5 +1,7 @@
 /** Plan versionado de trote suave y dosis de fuerza prescrita (catálogo, no ejecución). */
 
+import { cloneExerciseRef } from './exerciseMatch.js'
+
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     if (Array.isArray(value)) {
@@ -295,6 +297,11 @@ function normalizeStrengthExercise(raw, catalog, listKey) {
   if (variants.length) exercise.variants = variants
   const cue = prev?.cue ?? source.cue
   if (cue != null) exercise.cue = cue
+  const incomingRef = Object.prototype.hasOwnProperty.call(source, 'exerciseRef')
+    ? source.exerciseRef
+    : prev?.exerciseRef
+  const exerciseRef = cloneExerciseRef(incomingRef)
+  if (exerciseRef) exercise.exerciseRef = exerciseRef
   return exercise
 }
 
@@ -302,7 +309,7 @@ function emptyStrength() {
   return { upper: [], lower: { semana1: [], semana2: [] } }
 }
 
-/** Pisa una lista del catálogo. Conserva lateralidad/variantes/cue del ID existente. */
+/** Pisa una lista del catálogo. Conserva lateralidad/variantes/cue/exerciseRef del ID existente. */
 export function replaceStrengthList(plan, listKey, nextList) {
   const current = structuredClone(plan && typeof plan === 'object' ? plan : SEED_PLAN)
   if (!current.strength || typeof current.strength !== 'object') current.strength = emptyStrength()
