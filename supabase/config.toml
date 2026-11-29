@@ -2,3 +2,34 @@ project_id = "ajiqkxxuosweluezsums"
 
 [functions.exercise-api]
 verify_jwt = true
+
+[auth]
+# Prod Pages getFit; localhost solo para smokes locales.
+site_url = "https://terexeret.github.io/getfit/"
+additional_redirect_urls = [
+  "https://terexeret.github.io/getfit/",
+  "https://terexeret.github.io/getfit",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+]
+
+[auth.email]
+enable_confirmations = true
+max_frequency = "1m0s"
+otp_length = 8
+
+[auth.sms]
+enable_confirmations = true
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[db.pooler]
+default_pool_size = 15
+max_client_conn = 200
+
+[storage.vector]
+enabled = false
