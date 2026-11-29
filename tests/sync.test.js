@@ -29,6 +29,7 @@ import {
   recoverPassword,
   updatePassword,
   generateSuggestedPassword,
+  GETFIT_PROD_URL,
   appAuthRedirectUrl,
   getAccountStatus,
   getSyncConflicts,
@@ -200,23 +201,66 @@ test('genera contraseña sugerida distinta y suficientemente larga', () => {
 })
 
 test('registro sin sesión pide confirmar el correo', async () => {
+  const prev = globalThis.location
+  globalThis.location = { origin: 'http://localhost:4173', pathname: '/' }
+  const calls = []
   const fake = {
     auth: {
-      signUp: async () => ({
-        data: { session: null, user: { id: 'u1' } },
-        error: null,
-      }),
+      signUp: async (payload) => {
+        calls.push(payload)
+        return {
+          data: { session: null, user: { id: 'u1' } },
+          error: null,
+        }
+      },
     },
   }
-  const result = await signUp('a@b.c', 'clave-larga', { storage: memory(), keys: keysFor('armando') }, fake)
-  assert.equal(result.ok, true)
-  assert.equal(result.confirmEmail, true)
-  assert.match(getAccountStatus(), /correo/)
+  try {
+    const result = await signUp('a@b.c', 'clave-larga', { storage: memory(), keys: keysFor('armando') }, fake)
+    assert.equal(result.ok, true)
+    assert.equal(result.confirmEmail, true)
+    assert.match(getAccountStatus(), /correo/)
+    assert.equal(calls[0].options.emailRedirectTo, GETFIT_PROD_URL)
+    assert.equal(calls[0].options.data.getfit_account_kind, 'registered')
+    assert.equal(appAuthRedirectUrl(), GETFIT_PROD_URL)
+  } finally {
+    globalThis.location = prev
+  }
+})
+
+test('registro trial manda getfit_account_kind trial', async () => {
+  const prev = globalThis.location
+  globalThis.location = { origin: 'http://localhost:4173', pathname: '/' }
+  const calls = []
+  const fake = {
+    auth: {
+      signUp: async (payload) => {
+        calls.push(payload)
+        return {
+          data: { session: null, user: { id: 'u1' } },
+          error: null,
+        }
+      },
+    },
+  }
+  try {
+    const result = await signUp(
+      'a@b.c',
+      'clave-larga',
+      { storage: memory(), keys: keysFor('armando'), accountKind: 'trial' },
+      fake,
+    )
+    assert.equal(result.ok, true)
+    assert.equal(calls[0].options.data.getfit_account_kind, 'trial')
+    assert.equal(calls[0].options.emailRedirectTo, GETFIT_PROD_URL)
+  } finally {
+    globalThis.location = prev
+  }
 })
 
 test('recuperar clave envía redirectTo a getFit', async () => {
   const prev = globalThis.location
-  globalThis.location = { origin: 'https://example.github.io', pathname: '/trote-pwa/' }
+  const recoveryUrl = `${GETFIT_PROD_URL}?recovery=1`
   const calls = []
   const fake = {
     auth: {
@@ -227,11 +271,20 @@ test('recuperar clave envía redirectTo a getFit', async () => {
     },
   }
   try {
+    globalThis.location = { origin: 'http://localhost:4173', pathname: '/' }
     const result = await recoverPassword('a@b.c', fake)
     assert.equal(result.ok, true)
     assert.equal(calls[0].email, 'a@b.c')
-    assert.equal(calls[0].opts.redirectTo, 'https://example.github.io/trote-pwa/?recovery=1')
-    assert.equal(appAuthRedirectUrl({ recovery: true }), 'https://example.github.io/trote-pwa/?recovery=1')
+    assert.equal(calls[0].opts.redirectTo, recoveryUrl)
+    assert.equal(appAuthRedirectUrl({ recovery: true }), recoveryUrl)
+
+    globalThis.location = { origin: 'https://terexeret.github.io', pathname: '/getfit/' }
+    assert.equal(appAuthRedirectUrl(), 'https://terexeret.github.io/getfit/')
+    assert.equal(appAuthRedirectUrl({ recovery: true }), 'https://terexeret.github.io/getfit/?recovery=1')
+
+    globalThis.location = { origin: 'https://example.github.io', pathname: '/trote-pwa/' }
+    assert.equal(appAuthRedirectUrl(), GETFIT_PROD_URL)
+    assert.equal(appAuthRedirectUrl({ recovery: true }), recoveryUrl)
   } finally {
     globalThis.location = prev
   }

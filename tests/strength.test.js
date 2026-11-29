@@ -38,6 +38,23 @@ test('stepper inicial usa reps prescritas del catálogo, no ceros', () => {
   assert.equal(lunge.currentRepsR, 5)
 })
 
+test('createStrengthState copia exerciseRef del catálogo a la sesión', () => {
+  const catalog = structuredClone(SEED_PLAN.strength)
+  const ref = {
+    schema: 'getfit.exerciseRef.v1',
+    localId: 'assisted-pullup',
+    localName: 'Dominada asistida',
+    canonicalName: 'assisted pull-up',
+    providers: {},
+  }
+  catalog.upper = catalog.upper.map((item) => (
+    item.id === 'assisted-pullup' ? { ...item, exerciseRef: ref } : item
+  ))
+  const state = createStrengthState({ catalog, legsWeek: 1 })
+  assert.deepEqual(exercise(state, 'assisted-pullup').exerciseRef, ref)
+  assert.equal(exercise(state, 'pushup').exerciseRef, undefined)
+})
+
 test('ids del estado coinciden con SEED_PLAN.strength (sin duplicar catálogo)', () => {
   const state = createStrengthState({ catalog: SEED_PLAN.strength, legsWeek: 1 })
   assert.deepEqual(

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SEED_PLAN, snapshotPlan, plannedJogSec } from '../src/plan.js'
+import { SEED_PLAN, snapshotPlan, plannedJogSec, replaceStrengthList, blankStrengthExercise } from '../src/plan.js'
+import { EXERCISE_REF_SCHEMA, EXERCISEAPI_PROVIDER, buildExerciseRef } from '../src/exerciseMatch.js'
 
 test('nivel 1 suma 120 s de trote planeado', () => {
   const level1 = SEED_PLAN.levels.find((level) => level.id === 1)
@@ -61,4 +62,72 @@ test('snapshotPlan es inmutable y no muta el origen', () => {
   assert.equal(snap.levels[0].jogSec, 30)
   assert.equal(snap.extra.nested.n, 1)
   assert.equal(SEED_PLAN.levels[0].jogSec, 30)
+})
+
+test('exerciseRef v1 sobrevive replaceStrengthList', () => {
+  const plan = snapshotPlan(SEED_PLAN)
+  const local = plan.strength.upper.find((item) => item.id === 'assisted-pullup')
+  const ref = buildExerciseRef({
+    local,
+    pick: { id: 'Assisted_Pull_Up', name: 'Assisted Pull-up', canonicalName: 'assisted pull-up' },
+    matchMethod: 'alias',
+    now: '2026-11-29T15:30:00.000Z',
+  })
+  const upper = plan.strength.upper.map((item) => (
+    item.id === 'assisted-pullup' ? { ...item, exerciseRef: ref } : item
+  ))
+  const saved = replaceStrengthList(plan, 'upper', upper)
+  assert.equal(saved.ok, true)
+  const pull = saved.plan.strength.upper.find((item) => item.id === 'assisted-pullup')
+  assert.equal(pull.exerciseRef.schema, EXERCISE_REF_SCHEMA)
+  assert.deepEqual(pull.exerciseRef, ref)
+
+  const renamed = replaceStrengthList(saved.plan, 'upper', saved.plan.strength.upper.map((item) => (
+    item.id === 'assisted-pullup' ? { ...item, name: 'Dominada casa' } : item
+  )))
+  const again = renamed.plan.strength.upper.find((item) => item.id === 'assisted-pullup')
+  assert.equal(renamed.ok, true)
+  assert.equal(again.name, 'Dominada casa')
+  assert.deepEqual(again.exerciseRef, ref)
+  assert.equal(again.exerciseRef.providers[EXERCISEAPI_PROVIDER].id, 'Assisted_Pull_Up')
+})
+
+test('exerciseRef inválido o sin match no inventa provider id', () => {
+  const plan = snapshotPlan(SEED_PLAN)
+  const invalidUpper = plan.strength.upper.map((item) => (
+    item.id === 'pushup'
+      ? { ...item, exerciseRef: { schema: 'otro', providers: { [EXERCISEAPI_PROVIDER]: { id: 'Push_Up' } } } }
+      : item
+  ))
+  const dropped = replaceStrengthList(plan, 'upper', invalidUpper)
+  assert.equal(dropped.ok, true)
+  const push = dropped.plan.strength.upper.find((item) => item.id === 'pushup')
+  assert.equal(push.exerciseRef, undefined)
+
+  const extra = blankStrengthExercise(plan.strength)
+  extra.name = 'Combo de living'
+  const withCustom = replaceStrengthList(plan, 'upper', [...plan.strength.upper, extra])
+  assert.equal(withCustom.ok, true)
+  const added = withCustom.plan.strength.upper.at(-1)
+  assert.equal(added.exerciseRef, undefined)
+  assert.equal(added.name, 'Combo de living')
+
+  const unmatched = buildExerciseRef({
+    local: { id: extra.id, name: extra.name },
+    matchMethod: 'name',
+    now: '2026-11-29T15:30:00.000Z',
+  })
+  assert.deepEqual(unmatched.providers, {})
+  const withCanonicalOnly = replaceStrengthList(plan, 'upper', plan.strength.upper.map((item) => (
+    item.id === 'pushup' ? { ...item, exerciseRef: {
+      schema: EXERCISE_REF_SCHEMA,
+      localId: 'pushup',
+      localName: 'Flexiones',
+      canonicalName: 'push-up',
+      providers: {},
+    } } : item
+  )))
+  const linked = withCanonicalOnly.plan.strength.upper.find((item) => item.id === 'pushup')
+  assert.deepEqual(linked.exerciseRef.providers, {})
+  assert.equal(linked.exerciseRef.canonicalName, 'push-up')
 })

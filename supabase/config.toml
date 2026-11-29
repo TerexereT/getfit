@@ -1,0 +1,4 @@
+project_id = "ajiqkxxuosweluezsums"
+
+[functions.exercise-api]
+verify_jwt = true

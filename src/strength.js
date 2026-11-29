@@ -52,6 +52,9 @@ function toExercise(item, group) {
     sets: [],
     omitted: false,
   }
+  if (item.exerciseRef) {
+    exercise.exerciseRef = structuredClone(item.exerciseRef)
+  }
   if (item.side === 'LR') {
     exercise.currentRepsL = repsMin
     exercise.currentRepsR = repsMin
