@@ -30,6 +30,7 @@ export function start(routineId, now, extras) {
     arrivedAt: null,
     actualJogMs: 0,
     jogEstimated: false,
+    plannedFor: typeof extra.plannedFor === 'string' ? extra.plannedFor : null,
   }
 }
 
@@ -116,6 +117,7 @@ export function restore(str) {
     arrivedAt: isFiniteNumber(data.arrivedAt) ? data.arrivedAt : null,
     actualJogMs: isFiniteNumber(data.actualJogMs) ? data.actualJogMs : 0,
     jogEstimated: data.jogEstimated === true,
+    plannedFor: typeof data.plannedFor === 'string' ? data.plannedFor : null,
   }
 }
 

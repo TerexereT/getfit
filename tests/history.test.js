@@ -533,3 +533,63 @@ test('filtro de historial conserva el id y se limpia si falta la sesión o cambi
   assert.equal(switched.reason, 'profile')
   assert.equal(buildHistoryFocus({ profileId: '', sessionId: older.id }), null)
 })
+
+test('S4 saveSession guarda startedAt y plannedFor; sessionDateMs es el inicio', () => {
+  const storage = memory()
+  const startedAt = Date.parse('2026-12-01T10:45:00.000Z')
+  const plannedFor = '2026-11-30T19:30:00.000Z'
+  const saved = saveSession(storage, {
+    startedAt,
+    plannedFor,
+    planSnapshot: snapshotPlan(SEED_PLAN),
+    levelId: 1,
+    cardio: { actualJogMs: 1000 },
+    strength: [],
+    feel: 'comfortable',
+    discomfort: false,
+    status: 'complete',
+  })
+  assert.equal(saved.startedAt, startedAt)
+  assert.equal(saved.plannedFor, plannedFor)
+  assert.equal(sessionDateMs(saved), startedAt)
+  const listed = getSession(storage, saved.id)
+  assert.equal(listed.startedAt, startedAt)
+  assert.equal(listed.plannedFor, plannedFor)
+  assert.equal(sessionDateMs(listed), startedAt)
+})
+
+test('E3 saveSession no guarda plannedFor si no es string', () => {
+  const storage = memory()
+  const saved = saveSession(storage, {
+    plannedFor: {},
+    planSnapshot: snapshotPlan(SEED_PLAN),
+    levelId: 1,
+    cardio: {},
+    strength: [],
+    feel: 'comfortable',
+    discomfort: false,
+    status: 'complete',
+  })
+  assert.equal('plannedFor' in saved, false)
+  assert.equal('plannedFor' in getSession(storage, saved.id), false)
+})
+
+test('B7 editSession de la portada conserva plannedFor', () => {
+  const storage = memory()
+  const plannedFor = '2026-11-30T19:30:00.000Z'
+  const saved = saveSession(storage, {
+    startedAt: 1000,
+    plannedFor,
+    planSnapshot: snapshotPlan(SEED_PLAN),
+    levelId: 1,
+    cardio: {},
+    strength: [],
+    feel: 'comfortable',
+    discomfort: false,
+    status: 'complete',
+  })
+  const edited = editSession(storage, saved.id, { cover: { style: 'lima' } })
+  assert.equal(edited.cover.style, 'lima')
+  assert.equal(edited.plannedFor, plannedFor)
+  assert.equal(getSession(storage, saved.id).plannedFor, plannedFor)
+})
