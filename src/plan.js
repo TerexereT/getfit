@@ -1,6 +1,7 @@
 /** Plan versionado de trote suave y dosis de fuerza prescrita (catálogo, no ejecución). */
 
 import { cloneExerciseRef } from './exerciseMatch.js'
+import { cloneHelpSummary } from './exerciseHelp.js'
 
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -143,13 +144,18 @@ const LOWER_WEEK2 = [
   },
 ]
 
-export const SEED_PLAN = deepFreeze({
-  version: 1,
-  levels: [
+function jogLevels() {
+  return [
     { id: 1, jogSec: 30, walkSec: 90, blocks: 4, warmupSec: 300, maxJogSec: 120 },
     { id: 2, jogSec: 45, walkSec: 90, blocks: 4, warmupSec: 300, maxJogSec: 180 },
     { id: 3, jogSec: 60, walkSec: 90, blocks: 4, warmupSec: 300, maxJogSec: 240 },
-  ],
+  ]
+}
+
+/** Catálogo titular (migración/import). No es la plantilla de un perfil nuevo. */
+export const ARMANDO_PLAN = deepFreeze({
+  version: 1,
+  levels: jogLevels(),
   strength: {
     upper: UPPER,
     lower: {
@@ -158,6 +164,66 @@ export const SEED_PLAN = deepFreeze({
     },
   },
 })
+
+/** Alias legado: tests y código que aún nombran SEED_PLAN. Fallback público = GENERIC_PLAN. */
+export const SEED_PLAN = ARMANDO_PLAN
+
+const GENERIC_UPPER = [
+  {
+    id: 'demo-flexion-suelo',
+    name: 'Flexiones',
+    sets: 2,
+    repsMin: 6,
+    repsMax: 6,
+    restSec: 90,
+    cue: '2×6; cuerpo alineado',
+  },
+]
+
+const GENERIC_LOWER = [
+  {
+    id: 'demo-sentadilla-libre',
+    name: 'Sentadilla',
+    sets: 2,
+    repsMin: 8,
+    repsMax: 8,
+    restSec: 75,
+    side: null,
+    cue: '2×8; rango cómodo',
+  },
+  {
+    id: 'demo-plancha-antebrazos',
+    name: 'Plancha',
+    sets: 2,
+    repsMin: 20,
+    repsMax: 20,
+    restSec: 75,
+    side: null,
+    cue: '2×20 s; tronco alineado',
+  },
+]
+
+/** Plantilla mínima de perfiles nuevos. IDs distintos al catálogo Armando. */
+export const GENERIC_PLAN = deepFreeze({
+  version: 1,
+  levels: jogLevels(),
+  strength: {
+    upper: GENERIC_UPPER,
+    lower: {
+      semana1: GENERIC_LOWER,
+      semana2: GENERIC_LOWER.map((item) => ({ ...item })),
+    },
+  },
+})
+
+export function isGenericPlan(plan) {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return false
+  try {
+    return JSON.stringify(plan) === JSON.stringify(GENERIC_PLAN)
+  } catch {
+    return false
+  }
+}
 
 const MSG_EX_NAME = 'Nombre requerido'
 const MSG_EX_SETS = 'Series enteras mayores a 0'
@@ -175,7 +241,7 @@ export function plannedJogSec(level) {
  * (y el snapshot queda frozen).
  */
 export function snapshotPlan(plan) {
-  const clone = structuredClone(plan ?? SEED_PLAN)
+  const clone = structuredClone(plan ?? GENERIC_PLAN)
   return deepFreeze(clone)
 }
 
@@ -302,6 +368,11 @@ function normalizeStrengthExercise(raw, catalog, listKey) {
     : prev?.exerciseRef
   const exerciseRef = cloneExerciseRef(incomingRef)
   if (exerciseRef) exercise.exerciseRef = exerciseRef
+  const incomingSummary = Object.prototype.hasOwnProperty.call(source, 'helpSummary')
+    ? source.helpSummary
+    : prev?.helpSummary
+  const helpSummary = cloneHelpSummary(incomingSummary)
+  if (helpSummary) exercise.helpSummary = helpSummary
   return exercise
 }
 
@@ -309,9 +380,9 @@ function emptyStrength() {
   return { upper: [], lower: { semana1: [], semana2: [] } }
 }
 
-/** Pisa una lista del catálogo. Conserva lateralidad/variantes/cue/exerciseRef del ID existente. */
+/** Pisa una lista del catálogo. Conserva lateralidad/variantes/cue/exerciseRef/helpSummary del ID existente. */
 export function replaceStrengthList(plan, listKey, nextList) {
-  const current = structuredClone(plan && typeof plan === 'object' ? plan : SEED_PLAN)
+  const current = structuredClone(plan && typeof plan === 'object' ? plan : GENERIC_PLAN)
   if (!current.strength || typeof current.strength !== 'object') current.strength = emptyStrength()
   if (!current.strength.lower || typeof current.strength.lower !== 'object') {
     current.strength.lower = { semana1: [], semana2: [] }

@@ -105,6 +105,76 @@
     </div>
   </section>
 
+  <section class="screen onboarding" data-screen="onboarding" aria-label="Tutorial inicial" hidden>
+    <div class="onboarding-top">
+      <span id="onboarding-progress" class="num muted">1 de 4</span>
+      <button type="button" id="onboarding-skip" class="btn ghost">Saltar</button>
+      <a class="btn screen-action" href="#ajustes" id="onboarding-settings" aria-label="Configuración">
+        <svg aria-hidden="true"><use href="#i-gear"/></svg>
+      </a>
+    </div>
+    <div id="onboarding-slides">
+      <article class="onboarding-slide" data-onb-slide>
+        <h1>Hoy toca</h1>
+        <p class="muted">Encontrá en Hoy el cardio y los ejercicios de fuerza de tu próxima sesión.</p>
+        <div class="onb-preview glass">
+          <div class="onb-cardio-caption">
+            <div><h2>Cardio</h2><p class="muted num">4 rondas</p></div>
+            <strong class="onb-duration num">8 <small>min</small></strong>
+          </div>
+          <div class="onb-intervals" aria-hidden="true">
+            <span class="onb-interval"><i></i><i></i></span>
+            <span class="onb-interval"><i></i><i></i></span>
+            <span class="onb-interval"><i></i><i></i></span>
+            <span class="onb-interval"><i></i><i></i></span>
+          </div>
+          <div class="onb-interval-key num"><span><b>30 s</b> trote</span><span><b>90 s</b> caminata</span></div>
+        </div>
+      </article>
+      <article class="onboarding-slide" data-onb-slide hidden>
+        <h1>Tu rutina</h1>
+        <p class="muted">Seguí el orden de la sesión. En los ejercicios de fuerza vas a ver cuántas repeticiones hacer o cuánto tiempo mantener la posición.</p>
+        <div class="onb-preview glass">
+          <h2>Orden de la sesión</h2>
+          <div class="onb-preview-row"><b class="onb-mark">1</b> Cardio <small>Por intervalos</small></div>
+          <div class="onb-preview-row"><b class="onb-mark">2</b> Fuerza <small>Por series</small></div>
+        </div>
+      </article>
+      <article class="onboarding-slide" data-onb-slide hidden>
+        <h1>Fuerza con guía</h1>
+        <p class="muted">Tocá un ejercicio para ver los pasos. Elegí «Ver más detalle» si querés consultar la técnica o una variante más fácil.</p>
+        <div class="onb-preview glass">
+          <h2>Flexiones</h2>
+          <div class="onb-preview-row"><b class="onb-mark">1</b> Apoyá las manos en el suelo</div>
+          <div class="onb-preview-row"><b class="onb-mark">2</b> Bajá el pecho</div>
+          <div class="onb-preview-row"><b class="onb-mark">3</b> Empujá para volver arriba</div>
+        </div>
+      </article>
+      <article class="onboarding-slide" data-onb-slide hidden>
+        <h1>Perfiles y cuenta</h1>
+        <p class="muted">En getFit, cada perfil tiene su propia rutina e historial. La cuenta sirve para sincronizar tus datos.</p>
+        <div class="onb-preview glass">
+          <h2>Tu perfil de prueba</h2>
+          <div class="onb-preview-row"><b class="onb-mark" aria-hidden="true">A</b> Ana <small>Rutina inicial</small></div>
+          <p class="muted">Podés probar la sesión de Ana sin iniciar sesión.</p>
+        </div>
+      </article>
+    </div>
+    <p id="onboarding-announce" class="sr-only" role="status"></p>
+    <div class="onboarding-footer">
+      <div class="onboarding-pager" id="onboarding-pager" role="group" aria-label="Pasos del tutorial">
+        <button type="button" aria-label="Paso 1, Hoy toca" aria-current="step"></button>
+        <button type="button" aria-label="Paso 2, Tu rutina"></button>
+        <button type="button" aria-label="Paso 3, Fuerza con guía"></button>
+        <button type="button" aria-label="Paso 4, Perfiles y cuenta"></button>
+      </div>
+      <div class="onboarding-actions">
+        <button type="button" id="onboarding-prev" class="btn" hidden>Anterior</button>
+        <button type="button" id="onboarding-next" class="btn primary">Siguiente</button>
+      </div>
+    </div>
+  </section>
+
   <section class="screen scroll has-tabs" data-screen="hoy" aria-label="Hoy" hidden>
     <div class="brand">
       <svg aria-hidden="true"><use href="#i-runner"/></svg>

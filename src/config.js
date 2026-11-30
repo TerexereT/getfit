@@ -2,9 +2,12 @@
 export const APP_NAME = 'getFit'
 
 /** Mismo literal que `CACHE` en sw.js (el service worker no importa módulos). */
-export const CACHE_NAME = 'getfit-v36'
+export const CACHE_NAME = 'getfit-v38'
 
 export const META_KEY = 'getfit.meta.v1'
+
+/** Flag de tutorial del espacio invitado. `{ seen: false }` = pendiente. Cuentas: `onboardingKeyFor`. */
+export const ONBOARDING_KEY = 'getfit.onboarding.v1'
 
 /** Espacio activo: invitado o cuenta autenticada. */
 export const SPACE_KEY = 'getfit.space.v1'
@@ -99,6 +102,12 @@ export function accountSpaceId(uid) {
 export function metaKeyFor(spaceId) {
   if (isGuestSpace(spaceId)) return META_KEY
   return `getfit.meta.${spaceId}.v1`
+}
+
+/** Flag de tutorial por espacio: invitado usa `ONBOARDING_KEY`; cuenta, clave namespaced. */
+export function onboardingKeyFor(spaceId) {
+  if (isGuestSpace(spaceId)) return ONBOARDING_KEY
+  return `getfit.onboarding.${spaceId}.v1`
 }
 
 export function importMapKey(uid) {

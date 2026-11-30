@@ -1,6 +1,6 @@
 import { STORAGE_KEYS } from './config.js'
 import { seedCalendar, addSoftDay } from './calendar.js'
-import { SEED_PLAN, snapshotPlan } from './plan.js'
+import { GENERIC_PLAN, snapshotPlan } from './plan.js'
 import { SEED_ROUTINES } from './routine.js'
 import { bumpUpdatedAt, SYNC_FIELDS } from './sync.js'
 
@@ -304,7 +304,7 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
   function getPlan() {
     const found = readPlan()
     if (!found) {
-      const seed = snapshotPlan(SEED_PLAN)
+      const seed = snapshotPlan(GENERIC_PLAN)
       writePlan(seed)
       return snapshotPlan(seed)
     }
@@ -313,7 +313,7 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
 
   function savePlan(plan) {
     const before = domainFingerprint()
-    const snap = snapshotPlan(plan && typeof plan === 'object' ? plan : SEED_PLAN)
+    const snap = snapshotPlan(plan && typeof plan === 'object' ? plan : GENERIC_PLAN)
     writePlan(snap)
     bumpIfChanged(before)
     return snapshotPlan(snap)

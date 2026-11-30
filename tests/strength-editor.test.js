@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { keysFor } from '../src/config.js'
-import { SEED_PLAN, snapshotPlan, validateStrengthExercise, validateStrengthCatalog, replaceStrengthList, exerciseNameFromSnapshot, blankStrengthExercise } from '../src/plan.js'
+import { GENERIC_PLAN, SEED_PLAN, snapshotPlan, validateStrengthExercise, validateStrengthCatalog, replaceStrengthList, exerciseNameFromSnapshot, blankStrengthExercise } from '../src/plan.js'
 import { createStore } from '../src/store.js'
 import { start, serialize, restore } from '../src/session.js'
 import { createUser } from '../src/users.js'
@@ -80,13 +80,14 @@ test('catálogo inválido no pisa el plan previo vía savePlan', () => {
   const rejected = replaceStrengthList(before, 'upper', bad.strength.upper)
   assert.equal(rejected.ok, false)
   assert.equal(store.getPlan().strength.upper[0].name, originName)
-  assert.equal(SEED_PLAN.strength.upper[0].name, originName)
+  assert.equal(GENERIC_PLAN.strength.upper[0].name, originName)
 })
 
 test('editar conserva ID, lateralidad y variantes; savePlan no toca la semilla ni otro perfil', () => {
   const storage = memory()
   const a = createStore(storage, keysFor('ana'))
   const b = createStore(storage, keysFor('beto'))
+  a.savePlan(snapshotPlan(SEED_PLAN))
   const planA = a.getPlan()
   b.getPlan()
   const upper = planA.strength.upper.map((item) => (
@@ -109,7 +110,7 @@ test('editar conserva ID, lateralidad y variantes; savePlan no toca la semilla n
   assert.equal(lunge.id, 'reverse-lunge')
   a.savePlan(legsResult.plan)
   assert.equal(a.getPlan().strength.upper[0].name, 'Dominada casa')
-  assert.equal(b.getPlan().strength.upper[0].name, SEED_PLAN.strength.upper[0].name)
+  assert.equal(b.getPlan().strength.upper[0].name, GENERIC_PLAN.strength.upper[0].name)
   assert.equal(SEED_PLAN.strength.upper[0].name, 'Dominada asistida')
   assert.equal(SEED_PLAN.strength.lower.semana1.find((item) => item.id === 'reverse-lunge').name, 'Zancada hacia atrás con apoyo')
 })
@@ -141,8 +142,9 @@ test('perfiles nuevos Armando/Michelle arrancan con plantilla genérica y catál
   const store = createStore(storage, keysFor('armando'))
   assert.deepEqual(
     store.getPlan().strength.upper.map((item) => item.id),
-    SEED_PLAN.strength.upper.map((item) => item.id),
+    GENERIC_PLAN.strength.upper.map((item) => item.id),
   )
+  assert.equal(store.getPlan().strength.upper.some((item) => item.name === 'Dominada asistida'), false)
   const michelle = createUser(storage, 'Michelle')
   assert.deepEqual(JSON.parse(storage.getItem(keysFor(michelle.user.id).routineConfig)), seedFor())
 })

@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SEED_PLAN, snapshotPlan, plannedJogSec, replaceStrengthList, blankStrengthExercise } from '../src/plan.js'
+import { ARMANDO_PLAN, GENERIC_PLAN, SEED_PLAN, snapshotPlan, plannedJogSec, replaceStrengthList, blankStrengthExercise, isGenericPlan } from '../src/plan.js'
 import { EXERCISE_REF_SCHEMA, EXERCISEAPI_PROVIDER, buildExerciseRef } from '../src/exerciseMatch.js'
+import { HELP_SUMMARY_SCHEMA, compactHelpSummary } from '../src/exerciseHelp.js'
 
 test('nivel 1 suma 120 s de trote planeado', () => {
   const level1 = SEED_PLAN.levels.find((level) => level.id === 1)
@@ -32,6 +33,7 @@ test('niveles 2 y 3 alineados a 45/90/4 y 60/90/4', () => {
 })
 
 test('SEED_PLAN v1 trae fuerza superior fija e inferior semana1/semana2', () => {
+  assert.equal(SEED_PLAN, ARMANDO_PLAN)
   assert.equal(SEED_PLAN.version, 1)
   assert.ok(Array.isArray(SEED_PLAN.strength.upper))
   assert.ok(SEED_PLAN.strength.upper.length >= 4)
@@ -41,6 +43,33 @@ test('SEED_PLAN v1 trae fuerza superior fija e inferior semana1/semana2', () => 
   const squat2 = SEED_PLAN.strength.lower.semana2.find((item) => item.id === 'box-squat')
   assert.equal(squat1.sets, 1)
   assert.equal(squat2.sets, 2)
+})
+
+test('GENERIC_PLAN es plantilla mínima distinta al catálogo Armando', () => {
+  assert.equal(GENERIC_PLAN.version, 1)
+  assert.equal(GENERIC_PLAN.levels.length, 3)
+  assert.equal(GENERIC_PLAN.levels[0].jogSec, 30)
+  const names = [
+    ...GENERIC_PLAN.strength.upper,
+    ...GENERIC_PLAN.strength.lower.semana1,
+    ...GENERIC_PLAN.strength.lower.semana2,
+  ].map((item) => item.name)
+  const ids = [
+    ...GENERIC_PLAN.strength.upper,
+    ...GENERIC_PLAN.strength.lower.semana1,
+    ...GENERIC_PLAN.strength.lower.semana2,
+  ].map((item) => item.id)
+  assert.ok(names.includes('Flexiones'))
+  assert.ok(names.includes('Sentadilla'))
+  assert.ok(names.includes('Plancha'))
+  assert.equal(names.includes('Dominada asistida'), false)
+  assert.equal(ids.includes('assisted-pullup'), false)
+  assert.equal(ids.includes('pushup'), false)
+  assert.equal(ids.includes('box-squat'), false)
+  assert.ok(ids.every((id) => id.startsWith('demo-')))
+  assert.equal(isGenericPlan(GENERIC_PLAN), true)
+  assert.equal(isGenericPlan(ARMANDO_PLAN), false)
+  assert.equal(isGenericPlan(snapshotPlan(GENERIC_PLAN)), true)
 })
 
 test('snapshotPlan es inmutable y no muta el origen', () => {
@@ -130,4 +159,40 @@ test('exerciseRef inválido o sin match no inventa provider id', () => {
   const linked = withCanonicalOnly.plan.strength.upper.find((item) => item.id === 'pushup')
   assert.deepEqual(linked.exerciseRef.providers, {})
   assert.equal(linked.exerciseRef.canonicalName, 'push-up')
+})
+
+test('helpSummary sobrevive replaceStrengthList y viaja en el plan', () => {
+  const plan = snapshotPlan(GENERIC_PLAN)
+  const summary = compactHelpSummary({
+    id: 'Push_Up',
+    name: 'Push Up',
+    overview: 'Builds pushing strength.',
+    instructions: ['Hands under shoulders', 'Lower'],
+    videos: [{ url: 'https://cdn.example/x.mp4' }],
+  }, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  const upper = plan.strength.upper.map((item) => (
+    item.id === 'demo-flexion-suelo' ? { ...item, helpSummary: summary } : item
+  ))
+  const saved = replaceStrengthList(plan, 'upper', upper)
+  assert.equal(saved.ok, true)
+  const flex = saved.plan.strength.upper.find((item) => item.id === 'demo-flexion-suelo')
+  assert.equal(flex.helpSummary.schema, HELP_SUMMARY_SCHEMA)
+  assert.deepEqual(flex.helpSummary, summary)
+  assert.equal('videos' in flex.helpSummary, false)
+
+  const renamed = replaceStrengthList(saved.plan, 'upper', saved.plan.strength.upper.map((item) => (
+    item.id === 'demo-flexion-suelo' ? { ...item, name: 'Flexiones casa' } : item
+  )))
+  const again = renamed.plan.strength.upper.find((item) => item.id === 'demo-flexion-suelo')
+  assert.equal(renamed.ok, true)
+  assert.equal(again.name, 'Flexiones casa')
+  assert.deepEqual(again.helpSummary, summary)
+
+  const invalid = replaceStrengthList(plan, 'upper', plan.strength.upper.map((item) => (
+    item.id === 'demo-flexion-suelo'
+      ? { ...item, helpSummary: { schema: 'otro', name: 'X', howTo: [], fetchedAt: '2026-11-29T20:00:00.000Z' } }
+      : item
+  )))
+  const dropped = invalid.plan.strength.upper.find((item) => item.id === 'demo-flexion-suelo')
+  assert.equal(dropped.helpSummary, undefined)
 })

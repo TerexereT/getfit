@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { STORAGE_KEYS } from '../src/config.js'
 import { localYmd } from '../src/calendar.js'
-import { SEED_PLAN } from '../src/plan.js'
+import { GENERIC_PLAN } from '../src/plan.js'
 import { SEED_ROUTINES } from '../src/routine.js'
 import { createStore } from '../src/store.js'
 
@@ -388,7 +388,7 @@ test('editar plan no toca history ni la sesión abierta', () => {
   assert.equal(storage.getItem(STORAGE_KEYS.session), session)
   assert.equal(store.getPlan().levels[0].jogSec, 99)
   assert.equal(JSON.parse(storage.getItem(STORAGE_KEYS.history))[0].planSnapshot.jogSec, 30)
-  assert.equal(store.getPlan().version, SEED_PLAN.version)
+  assert.equal(store.getPlan().version, GENERIC_PLAN.version)
 })
 
 test('history vacío se puede guardar y el plan semilla no lo pisa', () => {

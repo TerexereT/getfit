@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { keysFor, STORAGE_KEYS } from '../src/config.js'
-import { SEED_PLAN } from '../src/plan.js'
+import { ARMANDO_PLAN, GENERIC_PLAN, SEED_PLAN } from '../src/plan.js'
 import {
   sanitizeConfig,
   seedFor,
@@ -169,24 +169,29 @@ test('createUser escribe semilla si no hay config y no pisa si ya hay', () => {
   const storage = memory()
   const created = createUser(storage, 'Ana')
   assert.equal(created.ok, true)
-  const key = keysFor(created.user.id).routineConfig
-  assert.deepEqual(JSON.parse(storage.getItem(key)), seedFor())
+  const keys = keysFor(created.user.id)
+  assert.deepEqual(JSON.parse(storage.getItem(keys.routineConfig)), seedFor())
+  assert.deepEqual(JSON.parse(storage.getItem(keys.plan)), JSON.parse(JSON.stringify(GENERIC_PLAN)))
 
   const custom = { ...seedFor('invitado'), timeBudgetMin: 60, commute: 'home_gym' }
+  const customPlan = { version: 1, levels: [{ id: 1, jogSec: 15, walkSec: 90, blocks: 3, warmupSec: 300, maxJogSec: 60 }], strength: { upper: [], lower: { semana1: [], semana2: [] } } }
   const reserved = memory({
     [keysFor('ana').routineConfig]: JSON.stringify(custom),
+    [keysFor('ana').plan]: JSON.stringify(customPlan),
   })
   const again = createUser(reserved, 'Ana')
   assert.equal(again.ok, true)
   assert.equal(again.user.id, 'ana')
   assert.deepEqual(JSON.parse(reserved.getItem(keysFor('ana').routineConfig)), custom)
+  assert.deepEqual(JSON.parse(reserved.getItem(keysFor('ana').plan)), customPlan)
 })
 
 test('migración escribe semillas de armando y novia sin pisar', () => {
   const empty = memory()
   migrateLegacyIfNeeded(empty)
-  assert.deepEqual(JSON.parse(empty.getItem(keysFor('armando').routineConfig)), seedFor('armando'))
+  assert.equal(empty.getItem(keysFor('armando').routineConfig), null)
   assert.equal(empty.getItem(keysFor('novia').routineConfig), null)
+  assert.deepEqual(JSON.parse(empty.getItem('getfit.meta.v1')), { activeUserId: null, users: [] })
 
   const customArmando = { ...seedFor('armando'), timeBudgetMin: 45 }
   const withGlobals = memory({
@@ -196,6 +201,10 @@ test('migración escribe semillas de armando y novia sin pisar', () => {
   migrateLegacyIfNeeded(withGlobals)
   assert.deepEqual(JSON.parse(withGlobals.getItem(keysFor('armando').routineConfig)), customArmando)
   assert.deepEqual(JSON.parse(withGlobals.getItem(keysFor('novia').routineConfig)), seedFor('novia'))
+  assert.deepEqual(
+    JSON.parse(withGlobals.getItem(keysFor('armando').plan)),
+    JSON.parse(JSON.stringify(ARMANDO_PLAN)),
+  )
 })
 
 test('createUser Armando o Michelle recibe plantilla genérica, no la personal', () => {

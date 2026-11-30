@@ -7,10 +7,12 @@ import {
   keysFor,
   metaKeyFor,
   normalizeTheme,
+  onboardingKeyFor,
   readSpaceId,
   tombstoneKey,
   writeSpace,
 } from './config.js'
+import { ARMANDO_PLAN, GENERIC_PLAN, isGenericPlan, snapshotPlan } from './plan.js'
 import { seedFor } from './routineConfig.js'
 import { bumpUpdatedAt, lastRemoteRevisionKey, revisionKey, updatedAtKey } from './sync.js'
 
@@ -84,8 +86,7 @@ export function loadMeta(storage, spaceId) {
       users.push(user)
     }
     if (users.length === 0) {
-      if (!isGuestSpace(space)) return { activeUserId: null, users: [] }
-      return null
+      return { activeUserId: null, users: [] }
     }
     const activeUserId = users.some((user) => user.id === data.activeUserId)
       ? data.activeUserId
@@ -132,6 +133,18 @@ function writeSeedConfigIfMissing(storage, userId, spaceId, seed) {
   const key = keysFor(userId, spaceId).routineConfig
   if (storage.getItem(key) != null) return
   storage.setItem(key, JSON.stringify(seed ?? seedFor()))
+}
+
+function writeSeedPlanIfMissing(storage, userId, spaceId, plan) {
+  const key = keysFor(userId, spaceId).plan
+  if (storage.getItem(key) != null) return
+  storage.setItem(key, JSON.stringify(snapshotPlan(plan ?? GENERIC_PLAN)))
+}
+
+function ensureOnboardingPending(storage, spaceId) {
+  const key = onboardingKeyFor(spaceOf(storage, spaceId))
+  if (storage.getItem(key) != null) return
+  storage.setItem(key, JSON.stringify({ seen: false }))
 }
 
 function optionalField(value) {
@@ -217,6 +230,7 @@ export function createUser(storage, name, extras = {}, spaceId) {
   if (!meta.activeUserId) meta.activeUserId = id
   saveMeta(storage, meta, space)
   writeSeedConfigIfMissing(storage, id, space)
+  writeSeedPlanIfMissing(storage, id, space)
   return { ok: true, user: cloneUser(user) }
 }
 
@@ -344,12 +358,27 @@ export function saveImportMap(storage, uid, map) {
   storage.setItem(importMapKey(uid), JSON.stringify(map || {}))
 }
 
+function parseStoredPlan(raw) {
+  if (raw == null || String(raw).trim() === '') return null
+  try {
+    const data = JSON.parse(raw)
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+    return data
+  } catch {
+    return null
+  }
+}
+
 export function copyProfileDomain(storage, srcKeys, destKeys, { includeSession = false } = {}) {
   const skip = includeSession ? new Set() : new Set(['session', 'live'])
   for (const [field, key] of Object.entries(srcKeys || {})) {
     if (skip.has(field) || !destKeys?.[field]) continue
     const raw = storage.getItem(key)
     if (raw == null) continue
+    if (field === 'plan' && isGenericPlan(parseStoredPlan(raw))) {
+      const destPlan = parseStoredPlan(storage.getItem(destKeys.plan))
+      if (destPlan && !isGenericPlan(destPlan)) continue
+    }
     storage.setItem(destKeys[field], raw)
   }
   const updatedAt = storage.getItem(updatedAtKey(srcKeys))
@@ -382,12 +411,9 @@ export function migrateLegacyIfNeeded(storage) {
 
   const now = Date.now()
   if (!hasGlobalDomain(storage)) {
-    const meta = {
-      activeUserId: 'armando',
-      users: [seedUser('armando', 'Armando', now)],
-    }
+    const meta = { activeUserId: null, users: [] }
     saveMeta(storage, meta, GUEST_SPACE)
-    writeSeedConfigIfMissing(storage, 'armando', GUEST_SPACE, seedFor('armando'))
+    ensureOnboardingPending(storage, GUEST_SPACE)
     return cloneMeta(meta)
   }
 
@@ -402,5 +428,6 @@ export function migrateLegacyIfNeeded(storage) {
   saveMeta(storage, meta, GUEST_SPACE)
   writeSeedConfigIfMissing(storage, 'armando', GUEST_SPACE, seedFor('armando'))
   writeSeedConfigIfMissing(storage, 'novia', GUEST_SPACE, seedFor('novia'))
+  writeSeedPlanIfMissing(storage, 'armando', GUEST_SPACE, ARMANDO_PLAN)
   return cloneMeta(meta)
 }

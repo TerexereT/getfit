@@ -5,6 +5,10 @@ import { cacheKeyDetail, cacheKeyRef } from './exerciseCache.js'
 import { quotaBarHtml, quotaBlockedCopy } from './exerciseQuota.js'
 
 export const HELP_TIP = 'Cómo se hace'
+export const HELP_BRIEF_CTA = 'Ver más detalle'
+export const HELP_SUMMARY_SCHEMA = 'getfit.helpSummary.v1'
+export const HELP_HOW_TO_MAX = 4
+export const HELP_OVERVIEW_MAX = 400
 export const SEARCH_DEBOUNCE_MS = 250
 export const EXERCISE_API_DOCS_URL = 'https://exerciseapi.dev/docs'
 export const EXERCISE_API_UPGRADE_URL = 'https://exerciseapi.dev/dashboard/billing'
@@ -100,19 +104,114 @@ export function searchHits(envelope) {
 }
 
 export function isExerciseCacheCold(cache, local) {
-  if (!cache || typeof cache.get !== 'function') return true
+  return !peekFreshExerciseDetail(cache, local)
+}
+
+function freshCacheHit(cache, key) {
+  if (!key || !cache || typeof cache.get !== 'function') return null
+  const hit = cache.get(key)
+  if (!hit?.fresh || !hit.value || typeof hit.value !== 'object' || Array.isArray(hit.value)) {
+    return null
+  }
+  return hit
+}
+
+/** Detail fresco en caché (ref o provider). No pega a la red ni cuenta cupo. */
+export function peekFreshExerciseDetail(cache, local) {
+  if (!cache || typeof cache.get !== 'function') return null
   const lookup = resolveLookup(local)
-  if (lookup.method === 'none' || !lookup.query) return true
-  const refKey = cacheKeyRef(lookup)
-  if (refKey) {
-    const hit = cache.get(refKey)
-    if (hit?.fresh) return false
-  }
+  if (lookup.method === 'none' || !lookup.query) return null
+  const fromRef = freshCacheHit(cache, cacheKeyRef(lookup))
+  if (fromRef) return { detail: fromRef.value, storedAt: fromRef.storedAt }
   if (lookup.method === 'provider') {
-    const detail = cache.get(cacheKeyDetail(lookup.providerId || lookup.query))
-    if (detail?.fresh) return false
+    const fromDetail = freshCacheHit(cache, cacheKeyDetail(lookup.providerId || lookup.query))
+    if (fromDetail) return { detail: fromDetail.value, storedAt: fromDetail.storedAt }
   }
+  return null
+}
+
+const NAME_MAX_HELP = 80
+
+export function isHelpSummary(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  if (value.schema !== HELP_SUMMARY_SCHEMA) return false
+  if (!nonEmptyString(value.name)) return false
+  if (!nonEmptyString(value.fetchedAt)) return false
+  if (!Array.isArray(value.howTo)) return false
   return true
+}
+
+export function cloneHelpSummary(value) {
+  if (!isHelpSummary(value)) return undefined
+  const howTo = value.howTo
+    .filter((item) => typeof item === 'string' && item.trim())
+    .map((item) => item.trim().slice(0, HELP_OVERVIEW_MAX))
+    .slice(0, HELP_HOW_TO_MAX)
+  const summary = {
+    schema: HELP_SUMMARY_SCHEMA,
+    name: value.name.trim().slice(0, NAME_MAX_HELP),
+    overview: nonEmptyString(value.overview).slice(0, HELP_OVERVIEW_MAX),
+    howTo,
+    fetchedAt: value.fetchedAt.trim(),
+  }
+  const providerId = nonEmptyString(value.providerId)
+  if (providerId) summary.providerId = providerId
+  return summary
+}
+
+function isoFrom(value) {
+  if (typeof value === 'string' && value.trim()) return value.trim()
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const date = new Date(value)
+    if (!Number.isNaN(date.valueOf())) return date.toISOString()
+  }
+  if (value instanceof Date && !Number.isNaN(value.valueOf())) return value.toISOString()
+  return new Date().toISOString()
+}
+
+/** Compacta un detail de API: sin video ni listas largas. */
+export function compactHelpSummary(detail, extras = {}) {
+  if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return undefined
+  const name = nonEmptyString(detail.name) || nonEmptyString(extras.name)
+  if (!name) return undefined
+  const howTo = asStringList(detail.instructions || detail.howTo)
+    .map((item) => item.slice(0, HELP_OVERVIEW_MAX))
+    .slice(0, HELP_HOW_TO_MAX)
+  const summary = {
+    schema: HELP_SUMMARY_SCHEMA,
+    name: name.slice(0, NAME_MAX_HELP),
+    overview: nonEmptyString(detail.overview).slice(0, HELP_OVERVIEW_MAX),
+    howTo,
+    fetchedAt: isoFrom(extras.fetchedAt),
+  }
+  const providerId = nonEmptyString(extras.providerId) || nonEmptyString(detail.id)
+  if (providerId) summary.providerId = providerId
+  return cloneHelpSummary(summary)
+}
+
+/** Resumen persistido, o derivado de caché fresca. No pega a la red. */
+export function helpSummaryFor(local, cache) {
+  const stored = cloneHelpSummary(local?.helpSummary)
+  if (stored) return stored
+  const peek = peekFreshExerciseDetail(cache, local)
+  if (!peek) return null
+  const providerId = nonEmptyString(local?.exerciseRef?.providers?.[EXERCISEAPI_PROVIDER]?.id)
+  return compactHelpSummary(peek.detail, {
+    name: local?.name,
+    providerId,
+    fetchedAt: peek.storedAt,
+  }) || null
+}
+
+function localDoseLine(local) {
+  const sets = Number(local?.prescribedSets ?? local?.sets)
+  const min = Number(local?.repsMin)
+  const max = Number(local?.repsMax)
+  if (!Number.isInteger(sets) || sets <= 0) return ''
+  if (local?.side === 'LR' && Number.isInteger(min) && min > 0) return `${sets} × ${min} por lado`
+  if (Number.isInteger(min) && Number.isInteger(max) && max !== min) return `${sets} × ${min}–${max}`
+  if (Number.isInteger(min) && min > 0) return `${sets} × ${min}`
+  return ''
 }
 
 function joinList(values) {
@@ -260,6 +359,23 @@ export function sheetQuotaHtml(status) {
         <h3>${escapeHelpHtml(copy.title)}</h3>
         <p>${escapeHelpHtml(copy.body)}</p>
         <div class="stack">${upgradeBtn}</div>
+      </div>
+    </div>`
+}
+
+export function sheetBriefHtml({ local, summary } = {}) {
+  const title = nonEmptyString(summary?.name) || nonEmptyString(local?.name) || 'Ejercicio'
+  const overview = nonEmptyString(summary?.overview) || nonEmptyString(local?.cue)
+  const howTo = asStringList(summary?.howTo).slice(0, HELP_HOW_TO_MAX)
+  const dose = localDoseLine(local)
+  const showDose = dose && dose !== overview
+  return `${sheetChrome(title, `<p class="muted" style="margin:4px 0 0;font-size:13px">${escapeHelpHtml(HELP_TIP)}</p>`)}
+    <div class="sheet-body" id="exercise-help-body">
+      ${showDose ? `<p class="muscle" id="exercise-help-dose">${escapeHelpHtml(dose)}</p>` : ''}
+      ${overview ? `<p class="overview" id="exercise-help-overview">${escapeHelpHtml(overview)}</p>` : ''}
+      ${howTo.length ? `<p class="section-title">Cómo hacerlo</p><ol class="ex-help-steps" id="exercise-help-howto">${howTo.map((step) => `<li>${escapeHelpHtml(step)}</li>`).join('')}</ol>` : ''}
+      <div class="stack" style="margin-top:8px">
+        <button class="btn primary block" type="button" data-ex-help-more id="exercise-help-more">${escapeHelpHtml(HELP_BRIEF_CTA)}</button>
       </div>
     </div>`
 }

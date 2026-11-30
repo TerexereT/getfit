@@ -6,19 +6,25 @@ import { fileURLToPath } from 'node:url'
 import { EXERCISE_REF_SCHEMA, EXERCISEAPI_PROVIDER, buildExerciseRef } from '../src/exerciseMatch.js'
 import { createExerciseCache } from '../src/exerciseCache.js'
 import {
+  HELP_BRIEF_CTA,
+  HELP_SUMMARY_SCHEMA,
   HELP_TIP,
   SEARCH_DEBOUNCE_MS,
+  compactHelpSummary,
   defaultSearchQuery,
   editorLinkHtml,
   firstVideo,
   hasExerciseLink,
+  helpSummaryFor,
   isPickLinked,
   isExerciseCacheCold,
   linkedProviderName,
   listKeyForExercise,
   matchConfirmHtml,
+  peekFreshExerciseDetail,
   searchHits,
   searchPanelHtml,
+  sheetBriefHtml,
   sheetEmptyHtml,
   sheetLoadingHtml,
   sheetNotFoundHtml,
@@ -189,4 +195,116 @@ test('app.js cablea ? circular, cupo solo con quotaCounts y prefetch', () => {
   assert.match(appSrc, /persistExerciseRef\(/)
   assert.match(appSrc, /editorLinkHtml\(item\.exerciseRef\)/)
   assert.match(appSrc, /isPickLinked\(searchCtx\.local\.exerciseRef, searchCtx\.pick\)/)
+})
+
+const PUSH_DETAIL = {
+  id: 'Push_Up',
+  name: 'Push Up',
+  overview: 'Builds pushing strength.',
+  instructions: ['Hands under shoulders', 'Lower with control', 'Press up', 'Lock elbows', 'Extra step dropped'],
+  videos: [{ url: 'https://cdn.exerciseapi.dev/v1/x.mp4', aspectRatio: '9:16' }],
+  exerciseTips: ['Keep a straight line'],
+}
+
+function memoryStore() {
+  const data = new Map()
+  return {
+    getItem(key) { return data.has(key) ? data.get(key) : null },
+    setItem(key, value) { data.set(key, String(value)) },
+    removeItem(key) { data.delete(key) },
+  }
+}
+
+test('compactHelpSummary omite video y recorta howTo; sheet breve no pega a la red', () => {
+  const summary = compactHelpSummary(PUSH_DETAIL, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  assert.equal(summary.schema, HELP_SUMMARY_SCHEMA)
+  assert.equal(summary.providerId, 'Push_Up')
+  assert.equal(summary.name, 'Push Up')
+  assert.equal(summary.overview, 'Builds pushing strength.')
+  assert.deepEqual(summary.howTo, ['Hands under shoulders', 'Lower with control', 'Press up', 'Lock elbows'])
+  assert.equal(summary.fetchedAt, '2026-11-29T20:00:00.000Z')
+  assert.equal('videos' in summary, false)
+  assert.equal('exerciseTips' in summary, false)
+  const html = sheetBriefHtml({
+    local: { id: 'demo-flexion-suelo', name: 'Flexiones', cue: '2×6; cuerpo alineado', sets: 2, repsMin: 6, repsMax: 6 },
+    summary,
+  })
+  assert.match(html, /Push Up/)
+  assert.match(html, /Builds pushing strength/)
+  assert.match(html, /Hands under shoulders/)
+  assert.match(html, /data-ex-help-more/)
+  assert.match(html, new RegExp(HELP_BRIEF_CTA))
+  assert.doesNotMatch(html, /cdn\.exerciseapi/)
+  assert.doesNotMatch(html, /demo-video/)
+  const localOnly = sheetBriefHtml({
+    local: { id: 'demo-flexion-suelo', name: 'Flexiones', cue: '2×6; cuerpo alineado', sets: 2, repsMin: 6, repsMax: 6 },
+  })
+  assert.match(localOnly, /Flexiones/)
+  assert.match(localOnly, /2×6; cuerpo alineado/)
+  assert.match(localOnly, /data-ex-help-more/)
+})
+
+test('resumen sin red: helpSummary persistido o caché fresca convertible', () => {
+  const local = {
+    id: 'demo-flexion-suelo',
+    name: 'Flexiones',
+    exerciseRef: {
+      schema: EXERCISE_REF_SCHEMA,
+      localId: 'demo-flexion-suelo',
+      localName: 'Flexiones',
+      canonicalName: 'push-up',
+      providers: {
+        [EXERCISEAPI_PROVIDER]: {
+          id: 'Push_Up',
+          name: 'Push Up',
+          matchedAt: '2026-11-29T15:30:00.000Z',
+          matchMethod: 'search',
+        },
+      },
+    },
+  }
+  const stored = compactHelpSummary(PUSH_DETAIL, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  const fromPlan = helpSummaryFor({ ...local, helpSummary: stored }, createExerciseCache({ storage: memoryStore() }))
+  assert.deepEqual(fromPlan, stored)
+
+  const cache = createExerciseCache({ storage: memoryStore() })
+  cache.set('detail:Push_Up', PUSH_DETAIL)
+  cache.set(`ref:${EXERCISEAPI_PROVIDER}:Push_Up`, PUSH_DETAIL)
+  assert.equal(isExerciseCacheCold(cache, local), false)
+  const peek = peekFreshExerciseDetail(cache, local)
+  assert.equal(peek.detail.name, 'Push Up')
+  const derived = helpSummaryFor(local, cache)
+  assert.equal(derived.name, 'Push Up')
+  assert.equal(derived.overview, 'Builds pushing strength.')
+  assert.equal('videos' in derived, false)
+  assert.equal(helpSummaryFor(local, createExerciseCache({ storage: memoryStore() })), null)
+})
+
+test('app.js: Hoy toca clicable, brief sin cupo, Ver más con caché no vuelve a fetch', () => {
+  const appSrc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src/app.js'), 'utf8')
+  assert.match(appSrc, /exerciseId: exercise\.id/)
+  assert.match(appSrc, /dataset\.exHelp = options\.exerciseId/)
+  assert.match(appSrc, /sheetBriefHtml/)
+  assert.match(appSrc, /openExerciseHelp\(exercise, source\)/)
+  assert.match(appSrc, /findHelpExercise/)
+  assert.match(appSrc, /closest\('#h-steps'\)/)
+  assert.match(appSrc, /data-ex-help-more/)
+  assert.match(appSrc, /persistHelpSummaryFrom/)
+  assert.match(appSrc, /function openExerciseHelpDetail/)
+  assert.match(appSrc, /peekFreshExerciseDetail\(getExerciseApi\(\)\.cache, exercise\)/)
+  const detailFn = appSrc.slice(appSrc.indexOf('async function openExerciseHelpDetail'))
+  const peekAt = detailFn.indexOf('peekFreshExerciseDetail')
+  const fetchAt = detailFn.indexOf('fetchExerciseCounted')
+  assert.ok(peekAt >= 0 && fetchAt > peekAt, 'Ver más mira caché antes de fetch')
+  assert.match(appSrc, /consumeExerciseQuota\(result\)/)
+  assert.doesNotMatch(appSrc, /consumeExerciseQuota\(peek/)
+  // Abrir buscador respeta helpCtx.source (hoy ≠ session → no inventa live.strength)
+  assert.match(appSrc, /openExerciseSearch\(\{ source: helpCtx\.source \|\| 'session'/)
+  assert.match(appSrc, /if \(ctx\.source === 'session'\) renderStrength\(\)/)
+  // Errores: cupo agotado + frío → sheetQuota; 404 → sheetNotFound; plan no se toca ahí
+  assert.match(detailFn, /sheetQuotaHtml\(status\)/)
+  assert.match(detailFn, /cold && !status\.canConsume/)
+  assert.match(appSrc, /function paintHelpResult[\s\S]*sheetNotFoundHtml\(local\)/)
+  assert.match(appSrc, /function paintHelpResult[\s\S]*sheetEmptyHtml\(local\)/)
+  assert.doesNotMatch(detailFn, /persistHelpSummaryFrom/)
 })
