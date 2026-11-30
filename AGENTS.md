@@ -4,7 +4,7 @@ PWA de trote suave y barras (MVP). Stack: HTML + CSS + JavaScript en ES modules,
 
 Pantallas: **Hoy · Historial · Play (diálogo) · Rutina · Ajustes**. Play abre el diálogo de jornada sin cambiar el hash. Rutina concentra calendario, señales, plan, Tu plan, tramos y el editor libre. Ajustes conserva sonido, permisos, instalación, testeo, pitidos, dispositivo, reportar bug, perfiles y cuenta opcional. El flujo principal sigue siendo plan de niveles + fuerza.
 
-Perfiles locales (`getfit.meta.v1` + claves `getfit.u.<id>.*.v1`). La cuenta Supabase es opcional: sin URL/anon key el boot no falla. El nombre de la app sigue siendo getFit.
+Perfiles locales (`getfit.meta.v1` + claves `getfit.u.<id>.*.v1`). La cuenta Supabase es opcional: sin URL/anon key el boot no falla. El nombre de la app sigue siendo getFit. Install limpio: meta vacía + tutorial (`getfit.onboarding.v1` / por espacio); perfiles nuevos usan `GENERIC_PLAN` (no el catálogo `ARMANDO_PLAN`).
 
 ## Comandos
 
