@@ -1315,3 +1315,76 @@ button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16
 .act-item .plan-note { color: var(--warn); }
 .outing-plan { margin: 6px 0 0; font-size: 14px; color: rgba(255,255,255,.82); }
 .jor-row { margin: 0 0 14px; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 9%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); font-size: 14px; color: var(--fg); }
+
+/* D1: espera async. Spinner en ::before (no pisa ::after de la portada ni .skel). */
+button[aria-busy="true"],
+[role="button"][aria-busy="true"] {
+  position: relative;
+  cursor: progress;
+}
+/* Portada: el degradado se queda; el spinner va encima del texto. */
+[role="button"][aria-busy="true"] { opacity: .72; }
+/* Texto e iconos fuera de vista; el texto sigue ocupando su caja (sin display:none). */
+button[aria-busy="true"],
+button[aria-busy="true"]:disabled,
+button.btn[aria-busy="true"],
+button.btn[aria-busy="true"]:disabled,
+button.icon-btn[aria-busy="true"],
+.r-actions button.icon-btn[aria-busy="true"] {
+  color: transparent;
+}
+button[aria-busy="true"] > * { visibility: hidden; }
+button[aria-busy="true"] svg { opacity: 0; }
+/* Sin opacity en el botón: también apagaba el ::before. Se atenúan fondo y borde. */
+button.btn[aria-busy="true"]:not(.primary, .ghost, .danger, .danger-fill),
+button.icon-btn[aria-busy="true"] {
+  background-color: color-mix(in srgb, var(--surface-2) 72%, var(--bg));
+  border-color: color-mix(in srgb, var(--line-2) 72%, transparent);
+}
+button.btn.primary[aria-busy="true"] {
+  background: color-mix(in srgb, var(--accent) 72%, var(--bg));
+  border-color: transparent;
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+button[aria-busy="true"]:disabled { opacity: 1; cursor: progress; }
+button[aria-busy="true"]::before,
+[role="button"][aria-busy="true"]::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  color: var(--muted);
+  border: 2px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-top-color: var(--accent);
+  pointer-events: none;
+  animation: getfit-busy-spin .7s linear infinite;
+}
+button.btn.primary[aria-busy="true"]::before {
+  color: var(--on-accent);
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+  border-top-color: var(--on-accent);
+}
+@keyframes getfit-busy-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy="true"]::before,
+  [role="button"][aria-busy="true"]::before {
+    animation: none;
+    border: 0;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
+    background: var(--accent);
+    box-shadow: -12px 0 0 var(--accent), 12px 0 0 var(--accent);
+  }
+  button.btn.primary[aria-busy="true"]::before {
+    border: 0;
+    background: var(--on-accent);
+    box-shadow: -12px 0 0 var(--on-accent), 12px 0 0 var(--on-accent);
+  }
+}
