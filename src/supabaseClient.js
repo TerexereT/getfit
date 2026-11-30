@@ -844,7 +844,8 @@ export async function signUp(email, password, ctx, clientOverride) {
 export async function signOut(clientOverride, storageOverride) {
   try {
     const client = clientOverride || await getClient()
-    if (client) await client.auth.signOut()
+    // scope: 'local' para no revocar las sesiones de otros dispositivos.
+    if (client) await client.auth.signOut({ scope: 'local' })
     signedInUser = null
     const storage = storageOverride || lastStorage
     if (storage) setGuestContext(storage)
