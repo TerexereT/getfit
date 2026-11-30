@@ -1,7 +1,7 @@
 const COMMUTE = ['none', 'home_work', 'home_gym', 'home_park', 'work_gym']
 const COMMUTE_MODE = ['walk', 'jog']
 const CARDIO = ['none', 'outdoor_intervals', 'outdoor_steady', 'machine']
-const STRENGTH = ['none', 'bars', 'gym', 'bodyweight']
+const STRENGTH = ['bars', 'gym', 'bodyweight']
 const ORDER = [
   'cardio_then_strength',
   'strength_then_cardio',
@@ -9,7 +9,7 @@ const ORDER = [
   'strength_only',
   'cardio_only',
 ]
-const INTENSITY = ['easy', 'firm']
+const INTENSITY = ['easy', 'firm', 'hard']
 const SOURCE = ['config', 'manual']
 const TIME_BUDGETS = [20, 30, 45, 60]
 
@@ -30,18 +30,20 @@ const COMMUTE_MAP = {
 }
 
 const STRENGTH_LABEL = {
-  bars: 'Fuerza · barras',
-  gym: 'Fuerza · gym',
-  bodyweight: 'Fuerza · peso corporal',
+  bars: 'barras',
+  gym: 'gym',
+  bodyweight: 'peso corporal',
 }
+const COMMUTE_LABEL = { walk: 'caminata', jog: 'trote suave' }
 
 const FALLBACK_LEVEL = { warmupSec: 300, jogSec: 30, walkSec: 90 }
 
 const NEUTRAL = {
+  name: '',
   commute: 'none',
-  commuteMode: 'walk',
+  commuteModes: ['walk'],
   cardio: 'outdoor_intervals',
-  strength: 'bars',
+  strengthVenues: ['bars'],
   order: 'cardio_then_strength',
   timeBudgetMin: 30,
   intensity: 'easy',
@@ -52,9 +54,9 @@ const NEUTRAL = {
 const SEEDS = {
   armando: {
     commute: 'home_park',
-    commuteMode: 'walk',
+    commuteModes: ['walk'],
     cardio: 'outdoor_intervals',
-    strength: 'bars',
+    strengthVenues: ['bars'],
     order: 'cardio_then_strength',
     timeBudgetMin: 30,
     intensity: 'easy',
@@ -63,9 +65,9 @@ const SEEDS = {
   },
   novia: {
     commute: 'home_work',
-    commuteMode: 'walk',
+    commuteModes: ['walk'],
     cardio: 'none',
-    strength: 'none',
+    strengthVenues: [],
     order: 'cardio_then_strength',
     timeBudgetMin: 20,
     intensity: 'easy',
@@ -131,18 +133,26 @@ function dayPatternFor(nDays) {
 /** `armando`/`novia` solo para esos ids (migración/import titular). Cualquier otro perfil: NEUTRAL. */
 export function seedFor(userId) {
   const seed = SEEDS[userId] || NEUTRAL
-  return { ...seed }
+  return sanitizeConfig(seed)
+}
+
+function pickMany(values, legacy, allowed, fallback) {
+  if (!Array.isArray(values)) values = legacy === undefined ? fallback : [legacy]
+  return [...new Set(values.filter((value) => allowed.includes(value)))]
 }
 
 export function sanitizeConfig(raw) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
   const days = Math.trunc(Number(source.daysPerWeek))
   const time = Number(source.timeBudgetMin)
+  const commuteModes = pickMany(source.commuteModes, source.commuteMode, COMMUTE_MODE, NEUTRAL.commuteModes)
+  const legacyVenue = pick(source.strength, [...STRENGTH, 'none'], undefined)
   return {
+    name: typeof source.name === 'string' ? source.name.trim().slice(0, 40).trimEnd() : NEUTRAL.name,
     commute: pick(source.commute, COMMUTE, NEUTRAL.commute),
-    commuteMode: pick(source.commuteMode, COMMUTE_MODE, NEUTRAL.commuteMode),
+    commuteModes: commuteModes.length ? commuteModes : [...NEUTRAL.commuteModes],
     cardio: pick(source.cardio, CARDIO, NEUTRAL.cardio),
-    strength: pick(source.strength, STRENGTH, NEUTRAL.strength),
+    strengthVenues: pickMany(source.strengthVenues, legacyVenue, STRENGTH, NEUTRAL.strengthVenues),
     order: pick(source.order, ORDER, NEUTRAL.order),
     timeBudgetMin: TIME_BUDGETS.includes(time) ? time : NEUTRAL.timeBudgetMin,
     intensity: pick(source.intensity, INTENSITY, NEUTRAL.intensity),
@@ -157,11 +167,7 @@ export function sanitizeConfig(raw) {
  */
 export function resolveRoutine(config, levels) {
   const cfg = sanitizeConfig(config)
-  let levelId = 1
-  if (cfg.intensity === 'firm') levelId = 2
-  if (cfg.cardio === 'outdoor_intervals' && cfg.intensity === 'firm' && cfg.timeBudgetMin >= 45) {
-    levelId = 3
-  }
+  const levelId = INTENSITY.indexOf(cfg.intensity) + 1
   const cat = catalogFor(levels, levelId)
   const blocks = blocksFor(cfg.timeBudgetMin)
 
@@ -174,8 +180,9 @@ export function resolveRoutine(config, levels) {
       kind: 'commute',
       from: map.from,
       to: map.to,
-      mode: cfg.commuteMode,
-      label: `${PLACE[map.from]} → ${PLACE[map.to]} · ${cfg.commuteMode === 'jog' ? 'trote' : 'caminata'}`,
+      mode: cfg.commuteModes[0],
+      modes: cfg.commuteModes,
+      label: `${PLACE[map.from]} ↔ ${PLACE[map.to]} · ${cfg.commuteModes.map((mode) => COMMUTE_LABEL[mode]).join(' + ')}`,
     })
   }
   const pushCardio = () => {
@@ -185,7 +192,7 @@ export function resolveRoutine(config, levels) {
         kind: 'cardio',
         style: 'intervals',
         place: 'park',
-        label: `Intervalos afuera · niv. ${levelId}`,
+        label: 'Intervalos al aire libre',
         warmupSec: cat.warmupSec,
         jogSec: cat.jogSec,
         walkSec: cat.walkSec,
@@ -198,8 +205,8 @@ export function resolveRoutine(config, levels) {
         kind: 'cardio',
         style: 'steady',
         place: 'park',
-        label: 'Cardio continuo afuera',
-        minutes: Math.max(10, cfg.timeBudgetMin - (cfg.strength !== 'none' ? 15 : 0)),
+        label: 'Continuo al aire libre',
+        minutes: Math.max(10, cfg.timeBudgetMin - (cfg.strengthVenues.length ? 15 : 0)),
       })
       return
     }
@@ -214,11 +221,12 @@ export function resolveRoutine(config, levels) {
     }
   }
   const pushStrength = () => {
-    if (cfg.strength === 'none') return
+    if (!cfg.strengthVenues.length) return
     raw.push({
       kind: 'strength',
-      venue: cfg.strength,
-      label: STRENGTH_LABEL[cfg.strength] || 'Fuerza',
+      venue: cfg.strengthVenues[0],
+      venues: cfg.strengthVenues,
+      label: `Fuerza · ${cfg.strengthVenues.map((venue) => STRENGTH_LABEL[venue]).join(' + ')}`,
     })
   }
 

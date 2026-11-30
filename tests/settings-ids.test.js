@@ -62,23 +62,31 @@ test('Configuración conserva ids de Sonido, Testeo, Reportar bug e instalación
   assert.match(ajustes, /href="#perfil"/)
 })
 
-test('Calendario, Señales, Spoter, Plan activo y Editor libre viven en Rutina', () => {
+test('Calendario, Señales, Partner, Plan activo y Editor libre viven en Rutina', () => {
   const rutina = section('rutina')
   assert.match(rutina, />Calendario</)
   assert.match(rutina, />Señales</)
-  assert.match(rutina, />Spoter</)
+  assert.match(rutina, />Partner</)
+  assert.match(rutina, />Asociar usuario</)
   assert.match(rutina, />Plan activo</)
   assert.match(rutina, />Fuerza</)
   assert.ok(rutina.includes('id="strength-editor"'))
-  assert.match(rutina, /Referencia del carrusel/)
+  assert.match(rutina, /Otros tipos de cardio \(no se agendan\)/)
+  assert.doesNotMatch(rutina, /Referencia del carrusel|>Spoter<|>Tu plan</)
   assert.match(rutina, />Editor libre</)
-  assert.match(rutina, />Tu plan</)
   assert.match(rutina, />Entre etapas</)
   for (const id of ['sched-day', 'hora-h', 'hora-m', 'reminders-enabled', 'plan-active', 'prefs-reset-manual', 'spoter-on', 'spoter-bro', 'spoter-save']) {
     assert.ok(rutina.includes(`id="${id}"`) || rutina.includes(`name="${id}"`), id)
   }
   assert.ok(rutina.includes('href="#rutinas"'))
-  assert.match(rutina, /Volver al plan del modelo/)
+  assert.match(rutina, /Volver a las preferencias/)
+  assert.match(rutina, /id="pref-routine-name"/)
+  assert.match(rutina, /type="checkbox" name="pref-cmode"/)
+  assert.match(rutina, /type="checkbox" name="pref-strength"/)
+  assert.deepEqual([...rutina.matchAll(/name="pref-intensity" value="(\w+)".*?<\/svg>(\w+)<\/label>/g)].map((match) => match.slice(1)), [
+    ['easy', 'Base'], ['firm', 'Media'], ['hard', 'Alta'],
+  ])
+  assert.match(rutina, /href="#editor\/nueva"/)
 })
 
 test('Historial tiene grano y jornada no es tab', () => {

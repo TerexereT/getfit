@@ -1895,19 +1895,47 @@ function renderHome() {
   }
 }
 
-function actionButton(label, icon, className, onClick) {
+function routineAction(label, icon, onClick) {
   const button = document.createElement('button')
   button.type = 'button'
-  button.className = className
-  button.append(svgIcon(icon), document.createTextNode(label))
+  button.className = 'icon-btn'
+  button.setAttribute('aria-label', label)
+  button.title = label
+  button.append(svgIcon(icon))
   button.addEventListener('click', onClick)
   return button
 }
 
 function renderRoutines() {
   const host = el('routine-list')
+  const filters = el('routine-filters')
+  const routines = store.list().map((routine) => ({
+    routine,
+    preset: SEED_ROUTINES.some((seed) => seed.id === routine.id),
+    minutes: Math.round(routineTotals(routine).fixedSec / 60),
+  }))
+  const minutes = [...new Set(routines.map((row) => row.minutes))].sort((a, b) => a - b)
+  const durationLabels = [...filters.querySelectorAll('[data-duration]')]
+  if (durationLabels.map((label) => Number(label.dataset.duration)).join() !== minutes.join()) {
+    const selected = filters.querySelector('input:checked')?.value
+    for (const label of durationLabels) label.remove()
+    for (const duration of minutes) {
+      const label = document.createElement('label')
+      label.dataset.duration = String(duration)
+      const input = document.createElement('input')
+      input.type = 'radio'
+      input.name = 'routine-filter'
+      input.value = `min-${duration}`
+      input.checked = input.value === selected
+      label.append(input, `~${duration} min`)
+      filters.append(label)
+    }
+    if (!filters.querySelector('input:checked')) filters.querySelector('input').checked = true
+  }
+  const filter = filters.querySelector('input:checked').value
   host.replaceChildren()
-  for (const routine of store.list()) {
+  for (const { routine, preset, minutes: duration } of routines) {
+    if (filter !== 'all' && filter !== (preset ? 'preset' : 'custom') && filter !== `min-${duration}`) continue
     const article = document.createElement('article')
     article.className = 'r-item card'
     const link = document.createElement('a')
@@ -1918,7 +1946,7 @@ function renderRoutines() {
     const name = document.createElement('span')
     name.className = 'r-name'
     name.append(document.createTextNode(routine.name))
-    if (routine.id === 's1' || routine.id === 's2') {
+    if (preset) {
       const badge = document.createElement('span')
       badge.className = 'r-badge'
       badge.textContent = 'predefinida'
@@ -1937,7 +1965,7 @@ function renderRoutines() {
     link.append(head, sum, bar)
     const actions = document.createElement('div')
     actions.className = 'r-actions'
-    const copy = actionButton('Duplicar', 'i-copy', 'btn', () => {
+    const copy = routineAction(`Duplicar ${routine.name}`, 'i-copy', () => {
       if (!isSignedInAccount()) {
         openAccountGate()
         return
@@ -1945,12 +1973,16 @@ function renderRoutines() {
       store.duplicate(routine.id)
       renderRoutines()
     })
-    copy.setAttribute('aria-label', `Duplicar ${routine.name}`)
-    const remove = actionButton('Eliminar', 'i-trash', 'btn danger', () => askDelete(routine.id))
-    remove.setAttribute('aria-label', `Eliminar ${routine.name}`)
+    const remove = routineAction(`Eliminar ${routine.name}`, 'i-trash', () => askDelete(routine.id))
     actions.append(copy, remove)
     article.append(link, actions)
     host.append(article)
+  }
+  if (!host.childElementCount) {
+    const empty = document.createElement('p')
+    empty.className = 'muted'
+    empty.textContent = 'No hay rutinas para este filtro.'
+    host.append(empty)
   }
 }
 
@@ -2194,8 +2226,9 @@ function renderSpoterSettings() {
   }
   if (help) {
     help.textContent = others.length === 0
-      ? 'Creá otro perfil para elegir bro.'
+      ? 'Creá otro perfil para asociarlo como partner.'
       : ''
+    help.hidden = others.length > 0
   }
 }
 
@@ -2213,14 +2246,20 @@ function setRadio(name, value) {
   if (node) node.checked = true
 }
 
+function selectedPrefs(name, previous) {
+  const checked = new Set(Array.from(document.querySelectorAll(`input[name="${name}"]:checked`), (input) => input.value))
+  return [...previous.filter((value) => checked.delete(value)), ...checked]
+}
+
 function readPrefsFromUi() {
   const current = readRoutineConfig()
   const daysRaw = Math.trunc(Number(el('pref-days')?.value))
   return sanitizeConfig({
+    name: el('pref-routine-name').value,
     commute: document.querySelector('input[name="pref-commute"]:checked')?.value || current.commute,
-    commuteMode: document.querySelector('input[name="pref-cmode"]:checked')?.value || current.commuteMode,
+    commuteModes: selectedPrefs('pref-cmode', current.commuteModes),
     cardio: document.querySelector('input[name="pref-cardio"]:checked')?.value || current.cardio,
-    strength: document.querySelector('input[name="pref-strength"]:checked')?.value || current.strength,
+    strengthVenues: selectedPrefs('pref-strength', current.strengthVenues),
     order: document.querySelector('input[name="pref-order"]:checked')?.value || current.order,
     timeBudgetMin: Number(document.querySelector('input[name="pref-time"]:checked')?.value || current.timeBudgetMin),
     intensity: document.querySelector('input[name="pref-intensity"]:checked')?.value || current.intensity,
@@ -2757,12 +2796,16 @@ function handleQuotaCta(kind) {
   openAccountGate()
 }
 
+function restSeconds(value, unit) {
+  return Math.round(Number(value.trim().replace(',', '.')) * (unit === 'min' ? 60 : 1))
+}
+
 function draftExerciseFromCard(card, fallback) {
   const name = card.querySelector('[data-ex-name]')?.value ?? fallback.name
   const sets = Math.trunc(Number(card.querySelector('[data-ex-sets]')?.value))
   const repsMin = Math.trunc(Number(card.querySelector('[data-ex-reps-min]')?.value))
   const repsMax = Math.trunc(Number(card.querySelector('[data-ex-reps-max]')?.value))
-  const restSec = Math.trunc(Number(card.querySelector('[data-ex-rest]')?.value))
+  const restSec = restSeconds(card.querySelector('[data-ex-rest]').value, card.querySelector('[data-ex-rest-unit]').value)
   return {
     ...fallback,
     id: fallback.id,
@@ -2780,8 +2823,9 @@ function renderStrengthExerciseCard(plan, listKey, item, index, total) {
   card.dataset.exId = item.id
   card.innerHTML = `<div class="ex-edit-head">
       <div class="field" style="margin:0;flex:1">
-        <label>Nombre</label>
-        <input class="input" data-ex-name maxlength="40" autocomplete="off">
+        <label>Nombre del ejercicio
+          <input class="input" data-ex-name maxlength="40" autocomplete="off">
+        </label>
       </div>
       <div class="ex-edit-tools">
         <button class="icon-btn" type="button" data-ex-up aria-label="Subir">↑</button>
@@ -2790,27 +2834,41 @@ function renderStrengthExerciseCard(plan, listKey, item, index, total) {
       </div>
     </div>
     <div class="grid2">
-      <div class="field" style="margin:0">
-        <label>Series</label>
+      <label class="field" style="margin:0">Series
         <input class="input num" data-ex-sets inputmode="numeric">
-      </div>
+      </label>
       <div class="field" style="margin:0">
-        <label>Descanso (s)</label>
-        <input class="input num" data-ex-rest inputmode="numeric">
+        <span>Descanso</span>
+        <div class="ex-rest-controls">
+          <input class="input num" data-ex-rest inputmode="numeric" aria-label="Duración del descanso">
+          <select class="input" data-ex-rest-unit aria-label="Unidad del descanso">
+            <option value="s">s</option>
+            <option value="min">min</option>
+          </select>
+        </div>
       </div>
-      <div class="field" style="margin:0">
-        <label>Reps mín</label>
+      <label class="field" style="margin:0">Repeticiones mínimas
         <input class="input num" data-ex-reps-min inputmode="numeric">
-      </div>
-      <div class="field" style="margin:0">
-        <label>Reps máx</label>
+      </label>
+      <label class="field" style="margin:0">Repeticiones máximas
         <input class="input num" data-ex-reps-max inputmode="numeric">
-      </div>
+      </label>
     </div>
     ${editorLinkHtml(item.exerciseRef)}`
   card.querySelector('[data-ex-name]').value = item.name || ''
   card.querySelector('[data-ex-sets]').value = String(item.sets ?? '')
-  card.querySelector('[data-ex-rest]').value = String(item.restSec ?? '')
+  const rest = card.querySelector('[data-ex-rest]')
+  const restUnit = card.querySelector('[data-ex-rest-unit]')
+  rest.value = String(item.restSec ?? '')
+  let previousUnit = restUnit.value
+  restUnit.addEventListener('change', () => {
+    const seconds = restSeconds(rest.value, previousUnit)
+    if (rest.value.trim() && Number.isFinite(seconds)) {
+      rest.value = restUnit.value === 'min' ? String(Number((seconds / 60).toFixed(4))) : String(seconds)
+    }
+    previousUnit = restUnit.value
+    rest.inputMode = previousUnit === 'min' ? 'decimal' : 'numeric'
+  })
   card.querySelector('[data-ex-reps-min]').value = String(item.repsMin ?? '')
   card.querySelector('[data-ex-reps-max]').value = String(item.repsMax ?? '')
   const up = card.querySelector('[data-ex-up]')
@@ -2851,7 +2909,8 @@ function renderStrengthExerciseCard(plan, listKey, item, index, total) {
     persistStrengthList(listKey, list)
   })
   const openLinkSearch = () => {
-    openExerciseSearch({ source: 'editor', local: item, listKey })
+    const local = strengthListOf(store.getPlan(), listKey).find((row) => row.id === item.id)
+    if (local) openExerciseSearch({ source: 'editor', local, listKey })
   }
   card.querySelector('[data-ex-search]')?.addEventListener('click', openLinkSearch)
   card.querySelector('[data-ex-change]')?.addEventListener('click', openLinkSearch)
@@ -2882,10 +2941,9 @@ function renderStrengthEditor() {
     block.append(stack)
     const add = document.createElement('button')
     add.type = 'button'
-    add.className = 'btn ghost block'
-    add.style.minHeight = '56px'
+    add.className = 'btn block'
     add.style.marginTop = '10px'
-    add.textContent = 'Agregar ejercicio'
+    add.append(svgIcon('i-plus'), 'Agregar ejercicio')
     add.addEventListener('click', () => {
       const current = store.getPlan()
       const next = strengthListOf(current, spec.key)
@@ -2897,34 +2955,45 @@ function renderStrengthEditor() {
   }
 }
 
+function routineStagesSummary(config, levels) {
+  return resolveRoutine(config, levels).stages
+    .filter((stage) => stage.kind !== 'transfer')
+    .map((stage) => stage.label)
+    .join(' → ')
+}
+
+function activeManualRoutine(config, settings) {
+  return config.source === 'manual' ? store.get(settings.selectedRoutineId) : null
+}
+
 function renderRutina() {
   const settings = store.getSettings()
   const config = readRoutineConfig()
+  el('pref-routine-name').value = config.name
   setRadio('pref-commute', config.commute)
-  setRadio('pref-cmode', config.commuteMode)
+  for (const input of document.querySelectorAll('input[name="pref-cmode"]')) {
+    input.checked = config.commuteModes.includes(input.value)
+  }
   setRadio('pref-cardio', config.cardio)
-  setRadio('pref-strength', config.strength)
+  for (const input of document.querySelectorAll('input[name="pref-strength"]')) {
+    input.checked = config.strengthVenues.includes(input.value)
+  }
   setRadio('pref-order', config.order)
   setRadio('pref-time', String(config.timeBudgetMin))
   setRadio('pref-intensity', config.intensity)
   if (el('pref-days')) el('pref-days').value = String(config.daysPerWeek)
   const pill = el('prefs-source-pill')
   if (pill) {
-    pill.textContent = config.source === 'manual' ? 'Override manual' : 'Desde el modelo'
+    pill.textContent = config.source === 'manual' ? 'Editor libre' : 'Desde las preferencias'
     pill.classList.toggle('manual', config.source === 'manual')
   }
   const reset = el('prefs-reset-manual')
   if (reset) reset.hidden = config.source !== 'manual'
+  el('prefs-manual').hidden = config.source !== 'manual'
   const commuteWrap = el('pref-commute-mode-wrap')
   if (commuteWrap) commuteWrap.hidden = config.commute === 'none'
   const orderWrap = el('pref-order-wrap')
-  if (orderWrap) orderWrap.hidden = config.cardio === 'none' && config.strength === 'none'
-  const status = el('outing-status')
-  if (status) {
-    status.textContent = config.source === 'manual'
-      ? 'Override manual activo. La composición la controla el editor; no se lista acá.'
-      : 'La salida la compone el sistema a partir de estos parámetros. Los valores resueltos no se muestran acá.'
-  }
+  if (orderWrap) orderWrap.hidden = config.cardio === 'none' && config.strengthVenues.length === 0
   const days = new Set(settings.scheduleDays)
   for (const input of document.querySelectorAll('input[name="sched-day"]')) {
     input.checked = days.has(Number(input.value))
@@ -2940,20 +3009,16 @@ function renderRutina() {
     else remStatus.textContent = `${reminder.scheduled.length} aviso(s) de horario programados (best-effort con la app abierta).`
   }
   const plan = store.getPlan()
-  const level = activeLevelOf(plan, settings)
   const planBox = el('plan-active')
   if (planBox) {
-    planBox.replaceChildren()
-    const eyebrow = document.createElement('span')
-    eyebrow.className = 'eyebrow'
-    eyebrow.textContent = 'En uso'
+    const manual = activeManualRoutine(config, settings)
     const title = document.createElement('div')
     title.className = 'set-title'
-    title.style.marginTop = '4px'
-    title.textContent = `Nivel ${level.id} · suave conversacional`
+    title.textContent = manual?.name || config.name || 'Mi rutina'
     const p = document.createElement('p')
-    p.innerHTML = `<span class="num">${formatClock(level.warmupSec)}</span> caminata + ${level.blocks} × (<span class="num">${formatClock(level.jogSec)}</span> trote + <span class="num">${formatClock(level.walkSec)}</span> caminata). Trote máximo <span class="num">${formatClock(level.maxJogSec)}</span>. Piernas semana ${settings.legsWeek}. No hay botón para 400 m, tempo ni 45–75 min.`
-    planBox.append(eyebrow, title, p)
+    const summary = manual ? routineSummary(manual) : routineStagesSummary(config, plan.levels) || 'Sin etapas seleccionadas'
+    p.textContent = `${summary} · Piernas semana ${settings.legsWeek}`
+    planBox.replaceChildren(title, p)
   }
   const host = el('gaps-list')
   if (host) {
@@ -2992,6 +3057,11 @@ function openJornadaDialog() {
   const levelId = snap.levelId || settings.activeLevelId
   const level = (snap.levels || []).find((row) => row.id === levelId) || activeLevelOf(snap, settings)
   const outing = nextOuting()
+  const routineLabel = el('dlg-j-routine')
+  const manual = activeManualRoutine(config, settings)
+  const routineSummaryText = manual?.name || routineStagesSummary(config, snap.levels)
+  routineLabel.textContent = routineSummaryText
+  routineLabel.hidden = !routineSummaryText
   const walk = el('dlg-walk')
   if (walk) walk.hidden = strengthOnly
   const startBtn = el('dlg-start')
@@ -4539,12 +4609,15 @@ function renderSummary() {
     if (show && sumBody) {
       const [ownerId, broId] = spoterPairIds()
       const sumKind = (who, kind) => marks.filter((mark) => mark.who === who && mark.kind === kind).reduce((a, m) => a + m.sec, 0)
-      sumBody.innerHTML = `<div class="sess-head"><span class="sess-name">Spoter</span></div>
+      sumBody.innerHTML = `<div class="sess-head"><span class="sess-name">Partner</span></div>
         <div class="rows">
-          <div class="row"><span>${profileName(ownerId)} serie</span><b class="num">${formatClock(sumKind(ownerId, 'set'))}</b></div>
-          <div class="row"><span>${profileName(broId)} serie</span><b class="num">${formatClock(sumKind(broId, 'set'))}</b></div>
+          <div class="row"><span></span><b class="num">${formatClock(sumKind(ownerId, 'set'))}</b></div>
+          <div class="row"><span></span><b class="num">${formatClock(sumKind(broId, 'set'))}</b></div>
           <div class="row"><span>Tiempo muerto</span><b class="num">${formatClock(sumKind('dead', 'dead'))}</b></div>
         </div>`
+      const [ownerLabel, partnerLabel] = sumBody.querySelectorAll('.row span')
+      ownerLabel.textContent = `${profileName(ownerId)} · series`
+      partnerLabel.textContent = `${profileName(broId)} · series`
     }
   }
   if (broSave) broSave.hidden = !cfg.broCanSave
@@ -5198,14 +5271,15 @@ function profileLinkItem({ title, subtitle, href, onClick, current }) {
 
 function renderProfileTraining() {
   const settings = store.getSettings()
-  const selected = store.get(settings.selectedRoutineId) || store.list()[0]
+  const config = readRoutineConfig()
+  const manual = activeManualRoutine(config, settings)
   const activeHost = el('profile-active-routine')
   if (activeHost) {
-    fillActHost(activeHost, selected ? [profileLinkItem({
-      title: selected.name || 'Tu plan',
+    fillActHost(activeHost, [profileLinkItem({
+      title: manual?.name || config.name || 'Mi rutina',
       subtitle: 'Editar en Rutina',
       href: '#rutina',
-    })] : [])
+    })])
   }
   const savedHost = el('profile-saved-routines')
   if (savedHost) {
@@ -5663,6 +5737,7 @@ function boot() {
     }
   }
   el('pref-days')?.addEventListener('change', savePrefsFromUi)
+  el('pref-routine-name')?.addEventListener('change', savePrefsFromUi)
   el('prefs-reset-manual')?.addEventListener('click', resetToModelPlan)
   el('gap-add')?.addEventListener('click', addGapFromForm)
   for (const input of document.querySelectorAll('input[name="gap-new-mode"]')) {
@@ -5839,11 +5914,7 @@ function boot() {
   document.querySelectorAll('[data-account-form]').forEach((button) => {
     button.addEventListener('click', () => openAccountForm(button.dataset.accountForm))
   })
-  el('new-routine')?.addEventListener('click', (event) => {
-    if (isSignedInAccount()) return
-    event.preventDefault()
-    openAccountGate()
-  })
+  el('routine-filters')?.addEventListener('change', renderRoutines)
   el('gate-signup')?.addEventListener('click', () => {
     getExerciseQuota({ storage: localStorage }).markPendingKind('registered')
     goToAccountForm('signup')

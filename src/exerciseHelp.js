@@ -227,13 +227,13 @@ export function editorLinkHtml(ref) {
   const linked = hasExerciseLink(ref)
   const name = linkedProviderName(ref)
   const chip = linked
-    ? `<span class="ex-chip ok" id="ex-link-chip">Vinculado · ${escapeHelpHtml(name)}</span>`
-    : '<span class="ex-chip warn" id="ex-link-chip">Sin match</span>'
+    ? `<span class="ex-chip ok">Vinculado · ${escapeHelpHtml(name)}</span>`
+    : '<span class="set-help">Buscá el ejercicio en la biblioteca para asociar una guía.</span>'
   const actions = linked
-    ? `<button class="btn ghost" type="button" data-ex-change id="ex-link-change" style="min-height:40px;padding:0 12px">Cambiar</button>
-       <button class="btn ghost" type="button" data-ex-unlink id="ex-link-remove" style="min-height:40px;padding:0 12px">Quitar</button>`
-    : `<button class="btn ghost" type="button" data-ex-search id="ex-link-search" style="min-height:40px;padding:0 12px">Buscar</button>`
-  return `<div class="ex-link-row" id="ex-link-row">${chip}<div class="ex-link-actions">${actions}</div></div>`
+    ? `<button class="btn" type="button" data-ex-change>Cambiar guía</button>
+       <button class="btn ghost" type="button" data-ex-unlink>Quitar guía</button>`
+    : `<button class="btn" type="button" data-ex-search>Buscar guía</button>`
+  return `<div class="ex-link-row">${chip}<div class="ex-link-actions">${actions}</div></div>`
 }
 
 function videoBlockHtml(detail) {
