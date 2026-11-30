@@ -71,6 +71,10 @@ El banner «Nueva versión» y el reload automático solo corren si el `CACHE` d
 
 `apple-mobile-web-app-status-bar-style` lo fija iOS **al instalar** el ícono. Cambiar el meta en el HTML no alcanza: hay que borrar el ícono y volver a Añadir a pantalla de inicio. Preferir `default` (no `black-translucent`: abre un hueco negro bajo el tabbar). En standalone, anclar altura al máximo de probes `vh`/`lvh`/`screen` y no bajarla cuando `visualViewport` se encoja. Con `default`, `--tabbar-shift` solo si `envTopPx > 0` alinea al gap (si no, el hueco screen−inner es la barra superior y no hay que empujar el menú). Volver a Hoy/tabs **no pausa** la sesión; Pausar es solo el control de la ronda. Con sesión abierta, Hoy muestra solo la card de progreso (sin Empezar/Solo caminata ni FAB «Volver»); el Play central va a la sesión; el FAB «Volver a la sesión» aparece en el resto de tabs.
 
+## Viewport Android
+
+El script temprano de `index.html` pone `data-android="1"` si el UA es Android. El tabbar usa ítems/iconos más grandes y `--sab-tab: max(safe-area, 16px)` porque `env(safe-area-inset-bottom)` suele ser 0 con gesture/nav del sistema.
+
 ## Audio en iOS
 
 Dos motores en Ajustes › Sonido:
