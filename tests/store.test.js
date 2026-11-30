@@ -209,6 +209,7 @@ test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
     legsWeek: 1,
     levelPinned: false,
     historyGrain: 'week',
+    skippedSlots: [],
   })
 
   const transient = store.saveSettings({ audioMode: 'transient', volume: -0.2 })
@@ -389,6 +390,28 @@ test('editar plan no toca history ni la sesión abierta', () => {
   assert.equal(store.getPlan().levels[0].jogSec, 99)
   assert.equal(JSON.parse(storage.getItem(STORAGE_KEYS.history))[0].planSnapshot.jogSec, 30)
   assert.equal(store.getPlan().version, GENERIC_PLAN.version)
+})
+
+test('E2 skippedSlots se sanea a ids únicos y el default es []', () => {
+  const fresh = createStore(memory())
+  assert.deepEqual(fresh.getSettings().skippedSlots, [])
+  const store = createStore(memory())
+  const dirty = store.saveSettings({
+    skippedSlots: ['slot-2026-11-30', 3, 'x', 'slot-2026-11-30'],
+  })
+  assert.deepEqual(dirty.skippedSlots, ['slot-2026-11-30'])
+  const partial = store.saveSettings({ volume: 0.4 })
+  assert.deepEqual(partial.skippedSlots, ['slot-2026-11-30'])
+  assert.equal(partial.volume, 0.4)
+  const many = []
+  for (let day = 1; day <= 31; day += 1) {
+    many.push(`slot-2026-01-${String(day).padStart(2, '0')}`)
+  }
+  const capped = store.saveSettings({ skippedSlots: many })
+  assert.equal(capped.skippedSlots.length, 30)
+  assert.equal(capped.skippedSlots[0], 'slot-2026-01-02')
+  assert.equal(capped.skippedSlots[29], 'slot-2026-01-31')
+  assert.deepEqual(store.saveSettings({ skippedSlots: 'no' }).skippedSlots, [])
 })
 
 test('history vacío se puede guardar y el plan semilla no lo pisa', () => {

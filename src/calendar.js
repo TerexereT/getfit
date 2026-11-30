@@ -261,3 +261,134 @@ export function plannedSlots({ scheduleDays, scheduleTime, fromMs, toMs, timeZon
   slots.sort((a, b) => a.atIso.localeCompare(b.atIso))
   return slots
 }
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000
+
+/**
+ * Misma regla que `sessionDateMs` de history.js (`startedAt`, si no `savedAt`).
+ * No se importa history.js: ese módulo ya importa calendar.js.
+ */
+function sessionStartMs(row) {
+  if (Number.isFinite(row?.startedAt)) return row.startedAt
+  if (Number.isFinite(row?.savedAt)) return row.savedAt
+  return null
+}
+
+function zoneOf(timeZone) {
+  return typeof timeZone === 'string' && timeZone ? timeZone : TIME_ZONE
+}
+
+function isoMs(iso) {
+  if (typeof iso !== 'string') return null
+  const ms = Date.parse(iso)
+  return Number.isFinite(ms) ? ms : null
+}
+
+function localDayOfMs(ms, timeZone) {
+  return localYmd(new Date(ms).toISOString(), timeZone)
+}
+
+function skipSet(skipped) {
+  const ids = new Set()
+  if (!Array.isArray(skipped)) return ids
+  for (const id of skipped) {
+    if (typeof id === 'string') ids.add(id)
+  }
+  return ids
+}
+
+function latestSessionMs(sessions) {
+  if (!Array.isArray(sessions)) return null
+  let max = null
+  for (const row of sessions) {
+    const ms = sessionStartMs(row)
+    if (!Number.isFinite(ms)) continue
+    if (max == null || ms > max) max = ms
+  }
+  return max
+}
+
+function sessionCoversDay(session, ymd, timeZone) {
+  if (!session || typeof session !== 'object') return false
+  if (typeof session.plannedFor === 'string') {
+    const ms = isoMs(session.plannedFor)
+    if (ms == null) return false
+    return localDayOfMs(ms, timeZone) === ymd
+  }
+  const ms = sessionStartMs(session)
+  if (!Number.isFinite(ms)) return false
+  return localDayOfMs(ms, timeZone) === ymd
+}
+
+function dayCovered(sessions, ymd, timeZone) {
+  if (!Array.isArray(sessions)) return false
+  return sessions.some((row) => sessionCoversDay(row, ymd, timeZone))
+}
+
+/**
+ * La salida pasada más reciente de la ventana, sin cubrir, no omitida
+ * y posterior al inicio de la última sesión. Una sola, o null.
+ * No usa Date.now ni muta los argumentos.
+ */
+export function pendingSlot({ slots, sessions, now, skipped = [], lookbackDays = 7, timeZone = TIME_ZONE } = {}) {
+  if (!Number.isFinite(now)) return null
+  const zone = zoneOf(timeZone)
+  const list = Array.isArray(slots) ? slots : []
+  const skippedIds = skipSet(skipped)
+  const days = Number.isFinite(lookbackDays) ? lookbackDays : 7
+  const windowStart = now - days * MS_PER_DAY
+  const latest = latestSessionMs(sessions)
+  let best = null
+  let bestMs = -Infinity
+  for (const slot of list) {
+    if (!slot || typeof slot.id !== 'string' || typeof slot.atIso !== 'string') continue
+    const atMs = isoMs(slot.atIso)
+    if (atMs == null || atMs > now || atMs < windowStart) continue
+    if (skippedIds.has(slot.id)) continue
+    if (latest != null && atMs <= latest) continue
+    let ymd
+    try {
+      ymd = localYmd(slot.atIso, zone)
+    } catch {
+      continue
+    }
+    if (dayCovered(sessions, ymd, zone)) continue
+    if (atMs > bestMs) {
+      best = slot
+      bestMs = atMs
+    }
+  }
+  return best
+}
+
+/**
+ * Al empezar: el ISO de la salida de hoy si está libre (también antes de su hora);
+ * si no, el de la pendiente; si no, null.
+ */
+export function plannedForStart({ slots, sessions, now, skipped = [], timeZone = TIME_ZONE } = {}) {
+  if (!Number.isFinite(now)) return null
+  const zone = zoneOf(timeZone)
+  const list = Array.isArray(slots) ? slots : []
+  const skippedIds = skipSet(skipped)
+  let today
+  try {
+    today = localDayOfMs(now, zone)
+  } catch {
+    return null
+  }
+  for (const slot of list) {
+    if (!slot || typeof slot.atIso !== 'string') continue
+    if (typeof slot.id === 'string' && skippedIds.has(slot.id)) continue
+    if (isoMs(slot.atIso) == null) continue
+    let ymd
+    try {
+      ymd = localYmd(slot.atIso, zone)
+    } catch {
+      continue
+    }
+    if (ymd !== today) continue
+    if (dayCovered(sessions, ymd, zone)) continue
+    return slot.atIso
+  }
+  return pendingSlot({ slots: list, sessions, now, skipped, timeZone: zone })?.atIso ?? null
+}

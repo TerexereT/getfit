@@ -1302,3 +1302,7 @@ button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16
 .hit b { display: block; font-size: 14px; }
 .hit span { display: block; font-size: 12px; color: var(--muted); }
 .hit .ex-chip { color: var(--on-accent); }
+.plan-note { display: block; margin-top: 2px; font-size: 12px; color: var(--faint); }
+.act-item .plan-note { color: var(--warn); }
+.outing-plan { margin: 6px 0 0; font-size: 14px; color: rgba(255,255,255,.82); }
+.jor-row { margin: 0 0 14px; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 9%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); font-size: 14px; color: var(--fg); }

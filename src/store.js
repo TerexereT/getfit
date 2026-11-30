@@ -104,6 +104,7 @@ function sanitizeSettings(raw, routines) {
     || source.historyGrain === 'year'
     ? source.historyGrain
     : 'week'
+  const skippedSlots = sanitizeSkippedSlots(source.skippedSlots)
   return {
     audioMode,
     volume,
@@ -116,7 +117,22 @@ function sanitizeSettings(raw, routines) {
     legsWeek,
     levelPinned,
     historyGrain,
+    skippedSlots,
   }
+}
+
+const SLOT_ID = /^slot-\d{4}-\d{2}-\d{2}$/
+
+function sanitizeSkippedSlots(value) {
+  if (!Array.isArray(value)) return []
+  const seen = new Set()
+  const slots = []
+  for (const item of value) {
+    if (typeof item !== 'string' || !SLOT_ID.test(item) || seen.has(item)) continue
+    seen.add(item)
+    slots.push(item)
+  }
+  return slots.slice(-30)
 }
 
 function sanitizeScheduleDays(value) {

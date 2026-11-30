@@ -196,6 +196,15 @@
       <svg aria-hidden="true"><use href="#i-info"/></svg>
       <span id="other-session-copy">Otro perfil tiene una salida en curso.</span>
     </div>
+    <div class="next card glow" id="pending-card" hidden>
+      <span class="eyebrow">Salida pendiente</span>
+      <h3 id="pending-title"></h3>
+      <p id="pending-copy">No se hizo. Podés hacerla ahora; queda registrada con la hora en que empezás.</p>
+      <div class="cta-stack">
+        <button class="btn primary block" type="button" id="pending-start">Retomar ahora</button>
+        <button class="btn ghost block" type="button" id="pending-skip">Omitir</button>
+      </div>
+    </div>
     <div class="hero card glow" id="next-card">
       <span class="eyebrow">Próxima salida</span>
       <h2 id="h-title"></h2>
@@ -379,6 +388,7 @@
         </div>
         <span class="eyebrow" id="outing-eyebrow" style="color:var(--accent)">Jornada</span>
         <h1 id="outing-title">…</h1>
+        <p class="outing-plan" id="outing-plan" hidden></p>
         <p class="hint-tap">Tocá el fondo para cambiar la portada</p>
       </div>
     </div>
@@ -990,6 +1000,7 @@
   <div class="modal-card glass glow">
     <span class="eyebrow">Jornada de hoy</span>
     <h2 id="dlg-j-t">Empezar salida</h2>
+    <p class="jor-row" id="dlg-j-resume" hidden></p>
     <p id="dlg-j-copy">Confirmá para arrancar la salida del perfil activo.</p>
     <p class="set-help" id="dlg-j-routine" hidden></p>
     <div class="dlg-stats">

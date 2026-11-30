@@ -28,7 +28,7 @@ import {
   blankStrengthExercise,
   exerciseNameFromSnapshot,
 } from './plan.js'
-import { TIME_ZONE, localYmd, zonedIso, plannedSlots } from './calendar.js'
+import { TIME_ZONE, localYmd, zonedIso, plannedSlots, pendingSlot, plannedForStart } from './calendar.js'
 import { suggestNext } from './progression.js'
 import {
   createStrengthState,
@@ -1857,6 +1857,22 @@ function formatOuting(iso) {
   }
 }
 
+function paintPendingCard() {
+  const card = el('pending-card')
+  if (!card) return
+  const now = Date.now()
+  const slot = !sessionState && hasActiveProfile()
+    ? pendingSlot({
+      slots: plannedCalendar(now),
+      sessions: store.listHistory(),
+      now,
+      skipped: store.getSettings().skippedSlots,
+    })
+    : null
+  card.hidden = !slot
+  if (slot) setText(el('pending-title'), formatOuting(slot.atIso))
+}
+
 function renderHome() {
   const settings = store.getSettings()
   const plan = store.getPlan()
@@ -1867,6 +1883,7 @@ function renderHome() {
   if (banner) banner.hidden = reminder.mode !== 'manual'
   paintResumeCard()
   paintOtherSessionBanner()
+  paintPendingCard()
   syncPlayFab()
   setText(el('h-title'), outing ? formatOuting(outing.atIso) : 'Sin salida planificada')
   setText(el('h-desc'), `${TIME_ZONE} · 1,5 km de ida al parque (dato informativo, sin GPS).`)
@@ -3099,6 +3116,20 @@ function openJornadaDialog() {
     setText(el('dlg-j-jog'), formatClock(plannedJogSec(level)))
     setText(el('dlg-j-blocks'), String(level.blocks))
   }
+  const resume = el('dlg-j-resume')
+  if (resume) {
+    const now = Date.now()
+    const plannedFor = plannedForStart({
+      slots: plannedCalendar(now),
+      sessions: store.listHistory(),
+      now,
+      skipped: settings.skippedSlots,
+    })
+    const today = localYmd(new Date(now).toISOString())
+    const show = typeof plannedFor === 'string' && localYmd(plannedFor) !== today
+    resume.hidden = !show
+    resume.textContent = show ? `Retomás la salida del ${formatOuting(plannedFor)}` : ''
+  }
   openDialog('dlg-jornada')
 }
 
@@ -3622,7 +3653,14 @@ function beginRun(mode) {
   const settings = store.getSettings()
   const snap = snapshotForRun()
   const levelId = snap.levelId || settings.activeLevelId
-  sessionState = session.start(`level-${levelId}`, Date.now(), { mode, planSnapshot: snap })
+  const now = Date.now()
+  const plannedFor = plannedForStart({
+    slots: plannedCalendar(now),
+    sessions: store.listHistory(),
+    now,
+    skipped: settings.skippedSlots,
+  })
+  sessionState = session.start(`level-${levelId}`, now, { mode, planSnapshot: snap, plannedFor })
   live.strength = createStrengthState({ planSnapshot: snap, legsWeek: settings.legsWeek })
   live.gapsRun = []
   live.rest = null
@@ -4665,12 +4703,25 @@ function saveCurrentSession() {
     status: sessionState.mode === 'strength-only'
       ? 'complete'
       : sessionState.arrivedAt ? 'adapted' : sessionState.mode === 'walk-only' ? 'walk-only' : 'complete',
+    ...(typeof sessionState.plannedFor === 'string' ? { plannedFor: sessionState.plannedFor } : {}),
   }, activeKeys)
   abortSession()
 }
 
 function outingMs(row) {
   return sessionDateMs(row)
+}
+
+function plannedForNote(row) {
+  const plannedFor = row?.plannedFor
+  if (typeof plannedFor !== 'string' || !Number.isFinite(Date.parse(plannedFor))) return null
+  const startMs = outingMs(row)
+  if (!Number.isFinite(startMs)) return null
+  const startIso = new Date(startMs).toISOString()
+  const shifted = Math.abs(Date.parse(plannedFor) - startMs) >= 60 * 60 * 1000
+  const otherDay = localYmd(plannedFor) !== localYmd(startIso)
+  if (!shifted && !otherDay) return null
+  return { plannedFor, startIso }
 }
 
 function addYmdKey(key, delta) {
@@ -4923,6 +4974,13 @@ function renderHistory() {
     const when = ts != null ? formatOuting(new Date(ts).toISOString()) : 'Sesión'
     const dur = formatClock(outingDurationSec(row))
     btn.innerHTML = `<div><b>${outingTitle(row)}</b><small class="num">${when}</small></div><span class="dur num">${dur}</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>`
+    const note = plannedForNote(row)
+    if (note) {
+      const small = document.createElement('small')
+      small.className = 'plan-note'
+      small.textContent = `Retomada · planificada ${formatOuting(note.plannedFor)}`
+      btn.querySelector('div')?.append(small)
+    }
     btn.addEventListener('click', () => openOuting(row.id))
     list.append(btn)
   }
@@ -5041,6 +5099,17 @@ function renderJornada(sessionId) {
   const ts = outingMs(row)
   setText(el('outing-eyebrow'), ts != null ? formatOuting(new Date(ts).toISOString()) : 'Jornada')
   setText(el('outing-title'), outingTitle(row))
+  const planLine = el('outing-plan')
+  if (planLine) {
+    const note = plannedForNote(row)
+    if (note) {
+      planLine.hidden = false
+      planLine.textContent = `Planificada: ${formatOuting(note.plannedFor)} · Empezó: ${formatOuting(note.startIso)}`
+    } else {
+      planLine.hidden = true
+      planLine.textContent = ''
+    }
+  }
   const host = el('outing-body')
   if (!host) return
   host.replaceChildren()
@@ -5614,6 +5683,21 @@ function boot() {
   })
   el('start').addEventListener('click', openJornadaDialog)
   el('walk-only')?.addEventListener('click', openJornadaDialog)
+  el('pending-start')?.addEventListener('click', openJornadaDialog)
+  el('pending-skip')?.addEventListener('click', () => {
+    const now = Date.now()
+    const settings = store.getSettings()
+    const slot = pendingSlot({
+      slots: plannedCalendar(now),
+      sessions: store.listHistory(),
+      now,
+      skipped: settings.skippedSlots,
+    })
+    if (!slot) return
+    const skipped = Array.isArray(settings.skippedSlots) ? settings.skippedSlots : []
+    store.saveSettings({ skippedSlots: [...skipped, slot.id] })
+    renderHome()
+  })
   el('tab-play')?.addEventListener('click', () => {
     if (sessionState) {
       openSessionView(sessionTarget(), { replace: true })

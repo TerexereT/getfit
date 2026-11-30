@@ -8,6 +8,8 @@ import {
   localTime,
   zonedIso,
   plannedSlots,
+  pendingSlot,
+  plannedForStart,
 } from '../src/calendar.js'
 
 function partsOf(iso, timeZone = TIME_ZONE) {
@@ -226,4 +228,88 @@ test('B2 todos los días en 61 jornadas locales no repite slots', () => {
   for (let i = 1; i < slots.length; i += 1) {
     assert.ok(slots[i - 1].atIso < slots[i].atIso)
   }
+})
+
+function softSlot(year, month, day, hour = 16, minute = 30) {
+  const ymd = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  return { id: `slot-${ymd}`, atIso: zonedIso(year, month, day, hour, minute), kind: 'soft' }
+}
+
+test('S3 pendiente retomable: lun 30/11 16:30 sin sesión, now mar 1/12 08:00', () => {
+  const slot = softSlot(2026, 11, 30)
+  const now = Date.parse(zonedIso(2026, 12, 1, 8, 0))
+  const slots = [slot]
+  const sessions = []
+  const pending = pendingSlot({ slots, sessions, now })
+  assert.equal(pending.id, 'slot-2026-11-30')
+  assert.equal(pending.atIso, slot.atIso)
+  assert.equal(plannedForStart({ slots, sessions, now }), slot.atIso)
+  assert.equal(slots.length, 1)
+  assert.equal(sessions.length, 0)
+})
+
+test('sin sesiones la pendiente es el slot pasado más reciente', () => {
+  const older = softSlot(2026, 11, 26)
+  const newer = softSlot(2026, 11, 30)
+  const now = Date.parse(zonedIso(2026, 12, 1, 8, 0))
+  const pending = pendingSlot({ slots: [older, newer], now })
+  assert.equal(pending.id, 'slot-2026-11-30')
+  assert.equal(pending.atIso, newer.atIso)
+  assert.equal(plannedForStart({ slots: [older, newer], now }), newer.atIso)
+})
+
+test('B1 a las 23:30 del 30/11 el slot de ese día es hoy, no el del 1/12', () => {
+  const today = softSlot(2026, 11, 30)
+  const utcDay = softSlot(2026, 12, 1)
+  const now = Date.parse('2026-12-01T02:30:00.000Z')
+  assert.equal(localYmd(new Date(now).toISOString()), '2026-11-30')
+  assert.equal(plannedForStart({ slots: [utcDay, today], sessions: [], now }), today.atIso)
+  assert.notEqual(plannedForStart({ slots: [utcDay, today], sessions: [], now }), utcDay.atIso)
+})
+
+test('B3 una sesión legado del 30/11 cubre el slot de ese día', () => {
+  const slot = softSlot(2026, 11, 30)
+  const now = Date.parse(zonedIso(2026, 12, 1, 8, 0))
+  const pending = pendingSlot({
+    slots: [slot],
+    sessions: [{ startedAt: Date.parse(zonedIso(2026, 11, 30, 7, 0)) }],
+    now,
+  })
+  assert.equal(pending, null)
+})
+
+test('B4 una sesión del jueves deja sin pendiente el lunes perdido', () => {
+  const monday = softSlot(2026, 11, 30)
+  const thursday = softSlot(2026, 12, 3)
+  const now = Date.parse(zonedIso(2026, 12, 4, 8, 0))
+  const pending = pendingSlot({
+    slots: [monday, thursday],
+    sessions: [{ startedAt: Date.parse(zonedIso(2026, 12, 3, 16, 45)) }],
+    now,
+  })
+  assert.equal(pending, null)
+})
+
+test('B5 un slot de hace 8 días no queda pendiente', () => {
+  const slot = softSlot(2026, 11, 30)
+  const now = Date.parse(slot.atIso) + 8 * DAY_MS
+  assert.equal(pendingSlot({ slots: [slot], sessions: [], now }), null)
+  assert.equal(plannedForStart({ slots: [slot], sessions: [], now }), null)
+})
+
+test('B6 un slot omitido no queda pendiente', () => {
+  const slot = softSlot(2026, 11, 30)
+  const now = Date.parse(zonedIso(2026, 12, 1, 8, 0))
+  const skipped = [slot.id]
+  assert.equal(pendingSlot({ slots: [slot], sessions: [], now, skipped }), null)
+  assert.equal(plannedForStart({ slots: [slot], sessions: [], now, skipped }), null)
+})
+
+test('B8 hoy sin cubrir gana a la pendiente de ayer, también antes de la hora', () => {
+  const yesterday = softSlot(2026, 11, 30)
+  const today = softSlot(2026, 12, 1)
+  const now = Date.parse(zonedIso(2026, 12, 1, 8, 0))
+  assert.ok(Date.parse(today.atIso) > now)
+  assert.equal(plannedForStart({ slots: [yesterday, today], sessions: [], now }), today.atIso)
+  assert.equal(pendingSlot({ slots: [yesterday, today], sessions: [], now }).id, yesterday.id)
 })

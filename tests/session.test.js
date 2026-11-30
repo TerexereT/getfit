@@ -93,3 +93,18 @@ test('B1 skip a 12 s de un jog de 30 → actualJogMs += 12000 y positionAt pasa 
   assert.equal(jogSkip.actualMs, 12000)
   assert.notEqual(state, skipped)
 })
+
+test('S5 start copia plannedFor y restore lo conserva', () => {
+  const plannedFor = '2026-11-30T19:30:00.000Z'
+  const started = start('level-1', 1000, { plannedFor, mode: 'intervals' })
+  assert.equal(started.plannedFor, plannedFor)
+  const restored = restore(serialize(started))
+  assert.equal(restored.plannedFor, plannedFor)
+  assert.deepEqual(restored, started)
+})
+
+test('E3 plannedFor que no es string queda en null', () => {
+  const started = start('level-1', 1000, { plannedFor: 5 })
+  assert.equal(started.plannedFor, null)
+  assert.equal(restore(serialize(started)).plannedFor, null)
+})
