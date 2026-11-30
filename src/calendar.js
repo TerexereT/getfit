@@ -210,3 +210,54 @@ export function addSoftDay(dates, candidate, clock = {}) {
   const next = [...current, added].sort((a, b) => a.atIso.localeCompare(b.atIso))
   return { ok: true, dates: next, added }
 }
+
+function ymdFromMs(ms, timeZone) {
+  const parts = partsInZone(new Date(ms), timeZone)
+  return ymdKey(Number(parts.year), Number(parts.month), Number(parts.day))
+}
+
+/** Días 0–6 enteros. Si la lista no es válida, el default del producto: lun y jue. */
+function scheduleDaySet(scheduleDays) {
+  const fallback = new Set([1, 4])
+  if (!Array.isArray(scheduleDays) || scheduleDays.length === 0) return fallback
+  const days = new Set()
+  for (const day of scheduleDays) {
+    if (!Number.isInteger(day) || day < 0 || day > 6) return fallback
+    days.add(day)
+  }
+  return days.size > 0 ? days : fallback
+}
+
+/**
+ * Salidas derivadas de los días de la semana y la hora, en `timeZone`.
+ * Un slot por día local cuyo instante a esa hora cae en [fromMs, toMs].
+ * No muta los argumentos.
+ * @returns {{id:string, atIso:string, kind:'soft'}[]}
+ */
+export function plannedSlots({ scheduleDays, scheduleTime, fromMs, toMs, timeZone = TIME_ZONE } = {}) {
+  const zone = typeof timeZone === 'string' && timeZone ? timeZone : TIME_ZONE
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs < fromMs) return []
+  const wanted = scheduleDaySet(scheduleDays)
+  const { hour, minute } = parseTime(scheduleTime)
+  const startYmd = ymdFromMs(fromMs, zone)
+  const endYmd = ymdFromMs(toMs, zone)
+  const span = dayNumber(endYmd) - dayNumber(startYmd)
+  if (!Number.isFinite(span) || span < 0) return []
+  const slots = []
+  const seen = new Set()
+  for (let offset = 0; offset <= span; offset += 1) {
+    const ymd = addDays(startYmd, offset)
+    if (seen.has(ymd)) continue
+    const { year, month, day } = splitYmd(ymd)
+    if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) continue
+    const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay()
+    if (!wanted.has(weekday)) continue
+    const atIso = zonedIso(year, month, day, hour, minute, zone)
+    const atMs = Date.parse(atIso)
+    if (!Number.isFinite(atMs) || atMs < fromMs || atMs > toMs) continue
+    seen.add(ymd)
+    slots.push({ id: `slot-${ymd}`, atIso, kind: 'soft' })
+  }
+  slots.sort((a, b) => a.atIso.localeCompare(b.atIso))
+  return slots
+}

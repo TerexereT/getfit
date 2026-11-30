@@ -28,7 +28,7 @@ import {
   blankStrengthExercise,
   exerciseNameFromSnapshot,
 } from './plan.js'
-import { TIME_ZONE, localYmd, zonedIso } from './calendar.js'
+import { TIME_ZONE, localYmd, zonedIso, plannedSlots } from './calendar.js'
 import { suggestNext } from './progression.js'
 import {
   createStrengthState,
@@ -1683,12 +1683,18 @@ function scheduleReminderTag(tag, fireAtMs) {
 
 function applyReminderSync() {
   const settings = store.getSettings()
-  const dates = store.getCalendar()
+  const now = Date.now()
+  const horizon = now + 7 * 24 * 60 * 60 * 1000
+  // planReminders programa todas las futuras; el setTimeout corta a ~24,8 días.
+  const dates = plannedCalendar(now).filter((day) => {
+    const at = Date.parse(day.atIso)
+    return at >= now && at <= horizon
+  })
   const result = syncReminders({
     dates,
     enabled: settings.remindersEnabled,
     permission: notificationPermission(),
-    now: Date.now(),
+    now,
     scheduledIds: live.scheduledIds,
     schedule: scheduleReminderTag,
     cancel: cancelReminderTag,
@@ -1819,9 +1825,19 @@ function renderSteps(host, timeline) {
   }
 }
 
+function plannedCalendar(now = Date.now()) {
+  const settings = store.getSettings()
+  return plannedSlots({
+    scheduleDays: settings.scheduleDays,
+    scheduleTime: settings.scheduleTime,
+    fromMs: now - 7 * 24 * 60 * 60 * 1000,
+    toMs: now + 60 * 24 * 60 * 60 * 1000,
+  })
+}
+
 function nextOuting() {
   const now = Date.now()
-  return store.getCalendar()
+  return plannedCalendar(now)
     .filter((day) => Date.parse(day.atIso) >= now)
     .sort((a, b) => a.atIso.localeCompare(b.atIso))[0] || null
 }
@@ -5135,14 +5151,8 @@ function saveScheduleFromUi() {
   const days = [...document.querySelectorAll('input[name="sched-day"]:checked')].map((input) => Number(input.value))
   const time = readScheduleTime()
   store.saveSettings({ scheduleDays: days, scheduleTime: time })
-  const [hour, minute] = time.split(':').map(Number)
-  const dates = store.getCalendar().map((day) => {
-    const ymd = localYmd(day.atIso)
-    const [year, month, dayNum] = ymd.split('-').map(Number)
-    return { id: day.id, atIso: zonedIso(year, month, dayNum, hour, minute || 0), kind: 'soft' }
-  })
-  store.saveCalendar(dates)
   applyReminderSync()
+  if (parseHash().view === 'hoy') renderHome()
 }
 
 async function toggleReminders(on) {
