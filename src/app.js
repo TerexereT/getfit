@@ -3869,9 +3869,35 @@ function wireHold(button, onDone) {
   })
 }
 
+function flushLiveSession() {
+  if (!sessionState) return
+  writeLive()
+  writeSession(sessionState)
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'hidden') {
+    flushLiveSession()
+    return
+  }
+  onVisible()
+}
+
 function onVisible() {
   if (document.visibilityState !== 'visible' || !sessionState) return
-  if (sessionState.mode === 'strength-only') return
+  const strengthFocus =
+    sessionState.mode === 'strength-only' ||
+    live.view === 'fuerza' ||
+    (live.rest && live.rest.endedAt == null && Number.isFinite(live.rest.endsAt))
+  if (strengthFocus) {
+    resumeRestIfNeeded()
+    if (spoterOn()) {
+      ensureLiveSpoter()
+      ensureSpoterTick()
+    }
+    if (live.view === 'fuerza') renderStrength()
+    if (sessionState.mode === 'strength-only') return
+  }
   askWake()
   const routine = currentRoutine()
   if (routine && audioReady && sessionState.pausedAt == null) {
@@ -5998,7 +6024,8 @@ function boot() {
     }
     armAudio(store.getSettings().audioMode)
   }, true)
-  document.addEventListener('visibilitychange', onVisible)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('pagehide', flushLiveSession)
   registerServiceWorker()
   window.addEventListener('hashchange', () => {
     route()
