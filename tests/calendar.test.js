@@ -235,27 +235,36 @@ function softSlot(year, month, day, hour = 16, minute = 30) {
   return { id: `slot-${ymd}`, atIso: zonedIso(year, month, day, hour, minute), kind: 'soft' }
 }
 
-test('S3 pendiente retomable: lun 30/11 16:30 sin sesión, now mar 1/12 08:00', () => {
+test('S3 sin sesión no hay pendiente: lun 30/11 16:30, now mar 1/12 08:00', () => {
   const slot = softSlot(2026, 11, 30)
   const now = Date.parse(zonedIso(2026, 12, 1, 8, 0))
   const slots = [slot]
   const sessions = []
   const pending = pendingSlot({ slots, sessions, now })
-  assert.equal(pending.id, 'slot-2026-11-30')
-  assert.equal(pending.atIso, slot.atIso)
-  assert.equal(plannedForStart({ slots, sessions, now }), slot.atIso)
+  assert.equal(pending, null)
+  assert.equal(plannedForStart({ slots, sessions, now }), null)
   assert.equal(slots.length, 1)
   assert.equal(sessions.length, 0)
 })
 
-test('sin sesiones la pendiente es el slot pasado más reciente', () => {
+test('sin sesiones pendingSlot es null y plannedForStart solo usa el slot de hoy', () => {
+  const older = softSlot(2026, 11, 26)
+  const newer = softSlot(2026, 11, 30)
+  const today = softSlot(2026, 12, 1)
+  const now = Date.parse(zonedIso(2026, 12, 1, 8, 0))
+  assert.equal(pendingSlot({ slots: [older, newer], now }), null)
+  assert.equal(plannedForStart({ slots: [older, newer], now }), null)
+  assert.equal(plannedForStart({ slots: [older, newer, today], sessions: [], now }), today.atIso)
+})
+
+test('una sesión anterior a los slots de la ventana deja la pendiente más reciente', () => {
   const older = softSlot(2026, 11, 26)
   const newer = softSlot(2026, 11, 30)
   const now = Date.parse(zonedIso(2026, 12, 1, 8, 0))
-  const pending = pendingSlot({ slots: [older, newer], now })
+  const sessions = [{ startedAt: Date.parse(zonedIso(2026, 11, 20, 8, 0)) }]
+  const pending = pendingSlot({ slots: [older, newer], sessions, now })
   assert.equal(pending.id, 'slot-2026-11-30')
   assert.equal(pending.atIso, newer.atIso)
-  assert.equal(plannedForStart({ slots: [older, newer], now }), newer.atIso)
 })
 
 test('B1 a las 23:30 del 30/11 el slot de ese día es hoy, no el del 1/12', () => {
@@ -311,5 +320,5 @@ test('B8 hoy sin cubrir gana a la pendiente de ayer, también antes de la hora',
   const now = Date.parse(zonedIso(2026, 12, 1, 8, 0))
   assert.ok(Date.parse(today.atIso) > now)
   assert.equal(plannedForStart({ slots: [yesterday, today], sessions: [], now }), today.atIso)
-  assert.equal(pendingSlot({ slots: [yesterday, today], sessions: [], now }).id, yesterday.id)
+  assert.equal(pendingSlot({ slots: [yesterday, today], sessions: [], now }), null)
 })

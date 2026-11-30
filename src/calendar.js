@@ -327,17 +327,19 @@ function dayCovered(sessions, ymd, timeZone) {
 
 /**
  * La salida pasada más reciente de la ventana, sin cubrir, no omitida
- * y posterior al inicio de la última sesión. Una sola, o null.
+ * y posterior al inicio de la última sesión. Sin sesiones con
+ * `startedAt`/`savedAt` válido, null. Una sola, o null.
  * No usa Date.now ni muta los argumentos.
  */
 export function pendingSlot({ slots, sessions, now, skipped = [], lookbackDays = 7, timeZone = TIME_ZONE } = {}) {
   if (!Number.isFinite(now)) return null
+  const latest = latestSessionMs(sessions)
+  if (latest == null) return null
   const zone = zoneOf(timeZone)
   const list = Array.isArray(slots) ? slots : []
   const skippedIds = skipSet(skipped)
   const days = Number.isFinite(lookbackDays) ? lookbackDays : 7
   const windowStart = now - days * MS_PER_DAY
-  const latest = latestSessionMs(sessions)
   let best = null
   let bestMs = -Infinity
   for (const slot of list) {
