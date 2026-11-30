@@ -2,7 +2,7 @@
 export const APP_NAME = 'getFit'
 
 /** Mismo literal que `CACHE` en sw.js (el service worker no importa módulos). */
-export const CACHE_NAME = 'getfit-v41'
+export const CACHE_NAME = 'getfit-v42'
 
 export const META_KEY = 'getfit.meta.v1'
 

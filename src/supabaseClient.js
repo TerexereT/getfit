@@ -49,6 +49,7 @@ let cachedClient = null
 let signedInUser = null
 let lastStorage = null
 let lastStatus = ''
+let lastStatusError = false
 const pendingPushes = new Map()
 let lastConflicts = []
 
@@ -62,6 +63,7 @@ export function getAccountStatus() {
 
 export function setAccountStatus(text, { error = false } = {}) {
   lastStatus = text == null ? '' : String(text)
+  lastStatusError = Boolean(error)
   if (typeof document === 'undefined') return
   const node = document.getElementById('cuenta-status')
   if (!node) return
@@ -72,15 +74,23 @@ export function setAccountStatus(text, { error = false } = {}) {
 
 const SYNC_WAIT_LABEL = 'Sincronizando…'
 let syncWaitDepth = 0
+let syncWaitSaved = null
 
 function beginSyncWait() {
+  if (syncWaitDepth === 0) {
+    syncWaitSaved = { text: getAccountStatus(), error: lastStatusError }
+  }
   syncWaitDepth += 1
   setAccountStatus(SYNC_WAIT_LABEL)
 }
 
 function endSyncWait() {
   syncWaitDepth = Math.max(0, syncWaitDepth - 1)
-  if (syncWaitDepth === 0 && getAccountStatus() === SYNC_WAIT_LABEL) setAccountStatus('')
+  if (syncWaitDepth !== 0 || getAccountStatus() !== SYNC_WAIT_LABEL) return
+  const saved = syncWaitSaved
+  syncWaitSaved = null
+  if (saved) setAccountStatus(saved.text, { error: saved.error })
+  else setAccountStatus('')
 }
 
 export function getSignedInUser() {
