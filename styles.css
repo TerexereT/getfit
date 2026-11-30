@@ -207,6 +207,29 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
   box-shadow: 0 10px 28px color-mix(in srgb, var(--accent) 38%, transparent), 0 0 0 6px color-mix(in srgb, var(--bg) 92%, transparent);
 }
 .fab-play svg { width: 26px; height: 26px; fill: currentColor; stroke: none; margin-left: 2px; }
+
+/* Android: sab suele ser 0 con gesture/nav del sistema; el menú se ve y se toca chico. */
+:root[data-android="1"] {
+  --tab-item: 64px;
+  --sab-tab: max(var(--sab), 16px);
+}
+:root[data-android="1"] .screen.has-tabs { padding-bottom: calc(var(--sab-tab) + 128px); }
+:root[data-android="1"] .app[data-session-fab="1"] .screen.has-tabs { padding-bottom: calc(var(--sab-tab) + 188px); }
+:root[data-android="1"] .tabbar {
+  padding: 10px calc(var(--sar) + 12px) calc(var(--sab-tab) + 10px + var(--tabbar-shift, 0px)) calc(var(--sal) + 12px);
+  gap: 4px;
+}
+:root[data-android="1"] .app[data-tabs="1"] .tabbar { grid-template-columns: 1fr 1fr 80px 1fr 1fr; }
+:root[data-android="1"] .tabbar a {
+  min-height: var(--tab-item); gap: 5px; padding: 10px 0 9px; font-size: 13px; border-radius: 16px;
+}
+:root[data-android="1"] .tabbar a svg { width: 28px; height: 28px; }
+:root[data-android="1"] .fab-play {
+  top: -22px; width: 72px; height: 72px;
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--accent) 38%, transparent), 0 0 0 6px color-mix(in srgb, var(--bg) 92%, transparent);
+}
+:root[data-android="1"] .fab-play svg { width: 30px; height: 30px; }
+:root[data-android="1"] .session-fab { bottom: calc(var(--sab-tab) + 112px); }
 .fab-play:focus-visible { outline: 3px solid var(--cool); outline-offset: 3px; }
 .fab-play.is-session {
   box-shadow: 0 10px 28px color-mix(in srgb, var(--accent) 38%, transparent), 0 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent);

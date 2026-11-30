@@ -137,6 +137,8 @@ test('script temprano aplica el acento antes del CSS; meta y manifiesto usan el 
   assert.match(early, /getfit\.meta/)
   assert.match(early, /\['lima', 'rosa', 'azul', 'rojo'\]/)
   assert.match(early, /dataset\.theme/)
+  assert.match(early, /Android/)
+  assert.match(early, /dataset\.android/)
   assert.match(early, /theme-color/)
   assert.match(html, /<meta name="theme-color" content="#080a09">/)
   assert.equal(manifest.theme_color, THEME_BG)
@@ -144,8 +146,17 @@ test('script temprano aplica el acento antes del CSS; meta y manifiesto usan el 
   assert.doesNotMatch(html, /value="claro"|value="oceano"|Océano|>Claro</)
 })
 
+test('tabbar Android agranda ítems, iconos y safe bottom mínimo', () => {
+  assert.match(css, /:root\[data-android="1"\]/)
+  assert.match(css, /--tab-item:\s*64px/)
+  assert.match(css, /--sab-tab:\s*max\(var\(--sab\),\s*16px\)/)
+  assert.match(css, /data-android="1"\] \.tabbar a[\s\S]*?min-height:\s*var\(--tab-item\)/)
+  assert.match(css, /data-android="1"\] \.tabbar a svg\s*\{\s*width:\s*28px/)
+  assert.match(css, /data-android="1"\] \.fab-play[\s\S]*?width:\s*72px/)
+})
+
 test('CACHE_NAME coincide con el literal CACHE de sw.js', () => {
-  assert.equal(CACHE_NAME, 'getfit-v39')
+  assert.equal(CACHE_NAME, 'getfit-v40')
   const match = sw.match(/const CACHE = ['"]([^'"]+)['"]/)
   assert.ok(match, 'const CACHE')
   assert.equal(match[1], CACHE_NAME)
