@@ -68,7 +68,9 @@ test('chip de vínculo muestra nombre y nunca el JSON del ref', () => {
   assert.doesNotMatch(html, /getfit\.exerciseRef\.v1/)
   assert.doesNotMatch(html, /"providers"/)
   assert.doesNotMatch(editorLinkHtml(undefined), /Vinculado/)
-  assert.match(editorLinkHtml(undefined), /Sin match/)
+  assert.match(editorLinkHtml(undefined), /Buscá el ejercicio en la biblioteca/)
+  assert.match(editorLinkHtml(undefined), />Buscar guía</)
+  assert.doesNotMatch(editorLinkHtml(undefined), /Sin match/)
 })
 
 test('sheet rico pone video primero y campos de la API, sin JSON', () => {

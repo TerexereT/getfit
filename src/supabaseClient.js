@@ -708,9 +708,9 @@ function copyArmandoStrengthToMichelle(storage, spaceId, armandoId, destId) {
   destCfg.order = 'strength_only'
   destCfg.cardio = 'none'
   destCfg.commute = 'none'
-  if (destCfg.strength === 'none') {
+  if (!destCfg.strengthVenues.length) {
     const srcCfg = sanitizeConfig(parseStoredJson(storage, srcKeys.routineConfig) || {})
-    destCfg.strength = srcCfg.strength !== 'none' ? srcCfg.strength : 'bars'
+    destCfg.strengthVenues = srcCfg.strengthVenues.length ? srcCfg.strengthVenues : ['bars']
   }
   storage.setItem(destKeys.routineConfig, JSON.stringify(destCfg))
   bumpUpdatedAt(storage, destKeys)

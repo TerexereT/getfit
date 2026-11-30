@@ -34,10 +34,11 @@ function kindsOf(resolved) {
 
 test('seedFor armando, novia y neutro', () => {
   assert.deepEqual(seedFor('armando'), {
+    name: '',
     commute: 'home_park',
-    commuteMode: 'walk',
+    commuteModes: ['walk'],
     cardio: 'outdoor_intervals',
-    strength: 'bars',
+    strengthVenues: ['bars'],
     order: 'cardio_then_strength',
     timeBudgetMin: 30,
     intensity: 'easy',
@@ -45,10 +46,11 @@ test('seedFor armando, novia y neutro', () => {
     source: 'config',
   })
   assert.deepEqual(seedFor('novia'), {
+    name: '',
     commute: 'home_work',
-    commuteMode: 'walk',
+    commuteModes: ['walk'],
     cardio: 'none',
-    strength: 'none',
+    strengthVenues: [],
     order: 'cardio_then_strength',
     timeBudgetMin: 20,
     intensity: 'easy',
@@ -56,10 +58,11 @@ test('seedFor armando, novia y neutro', () => {
     source: 'config',
   })
   assert.deepEqual(seedFor('invitado'), {
+    name: '',
     commute: 'none',
-    commuteMode: 'walk',
+    commuteModes: ['walk'],
     cardio: 'outdoor_intervals',
-    strength: 'bars',
+    strengthVenues: ['bars'],
     order: 'cardio_then_strength',
     timeBudgetMin: 30,
     intensity: 'easy',
@@ -113,7 +116,7 @@ test('nivel 3 usa walk 90 del plan, no el catálogo del prototipo', () => {
     strength: 'none',
     order: 'cardio_then_strength',
     timeBudgetMin: 45,
-    intensity: 'firm',
+    intensity: 'hard',
     daysPerWeek: 3,
     source: 'config',
   }, levels)
@@ -125,6 +128,52 @@ test('nivel 3 usa walk 90 del plan, no el catálogo del prototipo', () => {
   const cardio = resolved.stages.find((stage) => stage.kind === 'cardio')
   assert.equal(cardio.walkSec, 90)
   assert.notEqual(cardio.walkSec, 75)
+})
+
+test('la dificultad Media permanece en nivel 2 aun con 45 minutos', () => {
+  const resolved = resolveRoutine({ ...seedFor(), intensity: 'firm', timeBudgetMin: 45 }, levels)
+  assert.equal(resolved.meta.levelId, 2)
+})
+
+test('normaliza preferencias legadas y conserva las nuevas al volver del almacenamiento', () => {
+  const legacy = sanitizeConfig({ commuteMode: 'jog', strength: 'bars', intensity: 'easy' })
+  assert.deepEqual(legacy.commuteModes, ['jog'])
+  assert.deepEqual(legacy.strengthVenues, ['bars'])
+  assert.equal(resolveRoutine(legacy, levels).meta.levelId, 1)
+  assert.deepEqual(sanitizeConfig({ strength: 'none' }).strengthVenues, [])
+  const config = sanitizeConfig({
+    name: `  ${'a'.repeat(43)}  `,
+    commuteModes: ['jog', 'walk', 'jog'],
+    strengthVenues: ['gym', 'bars', 'unknown'],
+    intensity: 'hard',
+  })
+  assert.equal(config.name, 'a'.repeat(40))
+  assert.deepEqual(config.commuteModes, ['jog', 'walk'])
+  assert.deepEqual(config.strengthVenues, ['gym', 'bars'])
+  assert.deepEqual(sanitizeConfig(JSON.parse(JSON.stringify(config))), config)
+})
+
+test('varios modos y lugares se resumen en sus etapas y el primer lugar determina el traslado', () => {
+  const result = resolveRoutine({
+    commute: 'home_park', commuteModes: ['walk', 'jog'], strengthVenues: ['bars', 'bodyweight'],
+  }, levels)
+  const commute = result.stages.find((stage) => stage.kind === 'commute')
+  assert.match(commute.label, /caminata \+ trote suave/)
+  const strength = result.stages.filter((stage) => stage.kind === 'strength')
+  assert.equal(strength.length, 1)
+  assert.match(strength[0].label, /barras \+ peso corporal/)
+  assert.equal(strength[0].venue, 'bars')
+  assert.equal(result.gaps[0].id, 'g-park-bars')
+})
+
+test('opciones vacías o desconocidas tienen valores aplicables', () => {
+  const config = sanitizeConfig({ commute: 'home_work', commuteModes: [], strengthVenues: [], intensity: 'brutal' })
+  assert.deepEqual(config.commuteModes, ['walk'])
+  assert.deepEqual(config.strengthVenues, [])
+  assert.equal(config.intensity, 'easy')
+  const resolved = resolveRoutine(config, levels)
+  assert.equal(resolved.meta.levelId, 1)
+  assert.ok(!resolved.stages.some((stage) => stage.kind === 'strength'))
 })
 
 test('sanitizeConfig recorta daysPerWeek y cardio desconocido', () => {
