@@ -33,6 +33,7 @@ import {
   GETFIT_PROD_URL,
   appAuthRedirectUrl,
   getAccountStatus,
+  setAccountStatus,
   getSyncConflicts,
   importLegacyBlob,
   pullMergePush,
@@ -967,6 +968,69 @@ test('signOut pide scope local y no revoca otros dispositivos', async () => {
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0][0], { scope: 'local' })
   assert.equal(result.ok, true)
+})
+
+async function withCuentaStatus(fn) {
+  const node = { textContent: '', hidden: true, dataset: {} }
+  const prev = globalThis.document
+  globalThis.document = {
+    getElementById(id) { return id === 'cuenta-status' ? node : null },
+  }
+  try {
+    await fn(node)
+  } finally {
+    if (prev === undefined) delete globalThis.document
+    else globalThis.document = prev
+  }
+}
+
+function cleanProfilePush() {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  const created = createUser(storage, 'Limpio')
+  const keys = keysFor(created.user.id, spaceId)
+  const fake = accountClient()
+  return { storage, keys, fake }
+}
+
+test('push exitoso conserva el aviso previo y su bandera de error', async () => {
+  await withCuentaStatus(async (node) => {
+    const { storage, keys, fake } = cleanProfilePush()
+    const notice = 'Hay cambios locales y en la nube…'
+    setAccountStatus(notice, { error: true })
+    const pushed = await pushLocalBlob(storage, keys, fake)
+    assert.equal(pushed.ok, true)
+    assert.equal(pushed.skipped, undefined)
+    assert.equal(getAccountStatus(), notice)
+    assert.equal(node.dataset.error, 'true')
+  })
+})
+
+test('push exitoso con estado vacío no deja Sincronizando', async () => {
+  await withCuentaStatus(async (node) => {
+    const { storage, keys, fake } = cleanProfilePush()
+    setAccountStatus('')
+    const pushed = await pushLocalBlob(storage, keys, fake)
+    assert.equal(pushed.ok, true)
+    assert.equal(pushed.skipped, undefined)
+    assert.equal(getAccountStatus(), '')
+    assert.equal(node.dataset.error, 'false')
+    assert.notEqual(getAccountStatus(), 'Sincronizando…')
+  })
+})
+
+test('error de push durante la espera deja el mensaje y no la etiqueta', async () => {
+  await withCuentaStatus(async () => {
+    const { storage, keys } = cleanProfilePush()
+    const fake = accountClient({
+      onUpsert: async () => ({ error: { message: 'fallo de push' } }),
+    })
+    setAccountStatus('Hay cambios locales y en la nube…', { error: true })
+    const pushed = await pushLocalBlob(storage, keys, fake)
+    assert.equal(pushed.ok, false)
+    assert.equal(getAccountStatus(), 'fallo de push')
+    assert.notEqual(getAccountStatus(), 'Sincronizando…')
+  })
 })
 
 test('signOut devuelve ok false si el cliente lanza y no propaga', async () => {

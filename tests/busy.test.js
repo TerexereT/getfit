@@ -123,6 +123,22 @@ test('un form deshabilita el envío y no vacía los campos', async () => {
   assert.equal(form.disabled, false)
 })
 
+test('fn síncrona que lanza restaura y la que devuelve valor lo devuelve', () => {
+  const btn = fakeButton()
+  btn.disabled = true
+  const fn = () => { throw new Error('x') }
+  assert.throws(() => withBusy(btn, fn), /x/)
+  assert.equal(btn.disabled, true)
+  assert.equal(btn.dataset.busy, undefined)
+  assert.equal(btn.getAttribute('aria-busy'), null)
+
+  const value = withBusy(btn, () => 'valor')
+  assert.equal(value, 'valor')
+  assert.equal(btn.disabled, true)
+  assert.equal(btn.dataset.busy, undefined)
+  assert.equal(btn.getAttribute('aria-busy'), null)
+})
+
 test('busyClass se quita y no borra una clase que ya estaba', async () => {
   const btn = fakeButton()
   btn.classList.add('ya')
