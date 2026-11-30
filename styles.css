@@ -300,16 +300,25 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
 .run-head .title { font-size: 46px; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; margin: 8px 0 0; color: var(--phase); }
 .run-head .title.compact { font-size: 38px; }
 .run-head .title.white { color: var(--fg); }
-.run-main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; }
-.ring { position: relative; width: min(316px, 100%); aspect-ratio: 1; }
+.run-main {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 0; min-width: 0; container-type: size;
+}
+.ring {
+  position: relative; flex: none; aspect-ratio: 1; container-type: size;
+  width: min(316px, 100cqmin); height: min(316px, 100cqmin);
+}
 .ring svg { width: 100%; height: 100%; display: block; }
 .ring circle { fill: none; stroke-width: 15; stroke-linecap: round; }
 .ring .track { stroke: color-mix(in srgb, var(--phase) 14%, var(--surface-2)); stroke-dasharray: 75 100; }
 .ring .prog { stroke: var(--phase); stroke-dasharray: 0 100; filter: drop-shadow(0 0 9px color-mix(in srgb, var(--phase) 55%, transparent)); }
 .ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 8px; text-align: center; }
 .ring-label { font-size: 13px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
-.time { font-size: 92px; font-weight: 800; line-height: 1.02; letter-spacing: -.03em; margin: 2px 0 6px; }
-.run.cool .time { font-size: 78px; }
+.time {
+  font-size: 92px; font-size: calc(100cqw * 92 / 316);
+  font-weight: 800; line-height: 1.02; letter-spacing: -.03em; margin: 2px 0 6px;
+}
+.run.cool .time { font-size: 78px; font-size: calc(100cqw * 78 / 316); }
 .ring-next { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; color: var(--fg); font-weight: 500; }
 .ring-next.muted { color: var(--muted); }
 .ring-next .dot { width: 8px; height: 8px; }
