@@ -70,6 +70,19 @@ export function setAccountStatus(text, { error = false } = {}) {
   node.dataset.error = error ? 'true' : 'false'
 }
 
+const SYNC_WAIT_LABEL = 'Sincronizando…'
+let syncWaitDepth = 0
+
+function beginSyncWait() {
+  syncWaitDepth += 1
+  setAccountStatus(SYNC_WAIT_LABEL)
+}
+
+function endSyncWait() {
+  syncWaitDepth = Math.max(0, syncWaitDepth - 1)
+  if (syncWaitDepth === 0 && getAccountStatus() === SYNC_WAIT_LABEL) setAccountStatus('')
+}
+
 export function getSignedInUser() {
   return signedInUser
 }
@@ -399,6 +412,8 @@ export async function pullMergePush(storage, keys, client, session) {
   if (!uid) return { ok: false, error: 'Sin sesión' }
   rememberStorage(storage)
   const spaceId = setAccountContext(storage, uid)
+  beginSyncWait()
+  try {
   const { rows, error } = await listRemoteProfiles(client, uid)
   if (error) {
     setAccountStatus(formatSyncError(error))
@@ -556,6 +571,9 @@ export async function pullMergePush(storage, keys, client, session) {
     ? (appliedRemote || appliedLocal ? 'mixed' : 'conflict')
     : appliedRemote && !appliedLocal ? 'remote' : 'local'
   return { ok: true, applied, conflicts, needsLegacyImport, legacyBlob }
+  } finally {
+    endSyncWait()
+  }
 }
 
 export async function importLegacyBlob(storage, client, session, { targetProfileId } = {}) {
@@ -844,7 +862,8 @@ export async function signUp(email, password, ctx, clientOverride) {
 export async function signOut(clientOverride, storageOverride) {
   try {
     const client = clientOverride || await getClient()
-    if (client) await client.auth.signOut()
+    // scope: 'local' para no revocar las sesiones de otros dispositivos.
+    if (client) await client.auth.signOut({ scope: 'local' })
     signedInUser = null
     const storage = storageOverride || lastStorage
     if (storage) setGuestContext(storage)
@@ -907,6 +926,8 @@ export async function pushLocalBlob(storage, keys, clientOverride) {
   try {
     const parsed = parseKeys(keys)
     if (!parsed.userId || isGuestSpace(parsed.spaceId)) return { ok: true, skipped: true }
+    beginSyncWait()
+    try {
     const client = clientOverride || await getClient()
     if (!client) return { ok: true, skipped: true }
     const { data: { session } } = await client.auth.getSession()
@@ -946,6 +967,9 @@ export async function pushLocalBlob(storage, keys, clientOverride) {
       return { ok: false, error: pushed.error }
     }
     return { ok: true }
+    } finally {
+      endSyncWait()
+    }
   } catch (err) {
     const parsed = parseKeys(keys)
     if (parsed.userId && isNetworkError(err) && signedInUser?.id) {

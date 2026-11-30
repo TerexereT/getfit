@@ -1,4 +1,4 @@
-const CACHE = 'getfit-v40'
+const CACHE = 'getfit-v41'
 
 const APP_SHELL = [
   './',
@@ -7,6 +7,7 @@ const APP_SHELL = [
   './manifest.webmanifest',
   './src/app.js',
   './src/audio.js',
+  './src/busy.js',
   './src/calendar.js',
   './src/config.js',
   './src/cues.js',

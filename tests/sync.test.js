@@ -25,6 +25,7 @@ import {
   getClient,
   bootCuenta,
   signIn,
+  signOut,
   signUp,
   recoverPassword,
   updatePassword,
@@ -949,4 +950,33 @@ test('signIn pisa Armando de cuenta si guest tiene updatedAt más nuevo y trae N
     JSON.parse(storage.getItem(keysFor('armando', spaceId).history)),
     [{ id: 'h-guest-new' }],
   )
+})
+
+test('signOut pide scope local y no revoca otros dispositivos', async () => {
+  const calls = []
+  const fake = {
+    auth: {
+      signOut: async (...args) => {
+        calls.push(args)
+        return { error: null }
+      },
+    },
+  }
+  const fakeStorage = memory()
+  const result = await signOut(fake, fakeStorage)
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0][0], { scope: 'local' })
+  assert.equal(result.ok, true)
+})
+
+test('signOut devuelve ok false si el cliente lanza y no propaga', async () => {
+  const fake = {
+    auth: {
+      signOut: async () => {
+        throw new Error('red')
+      },
+    },
+  }
+  const result = await signOut(fake, memory())
+  assert.equal(result.ok, false)
 })

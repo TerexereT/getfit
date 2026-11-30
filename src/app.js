@@ -9,6 +9,7 @@ import {
   applyDocumentTheme,
 } from './config.js'
 import { parseCacheName, remoteIsNewer, withTimeout } from './update.js'
+import { withBusy } from './busy.js'
 import { createStore } from './store.js'
 import { formatClock, routineSummary, routineTotals } from './format.js'
 import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor } from './routine.js'
@@ -2627,7 +2628,7 @@ function openExerciseHelp(exercise, source = 'session') {
   openSheetModal('dlg-exercise-help', sheetBriefHtml({ local: exercise, summary }))
 }
 
-async function openExerciseHelpDetail(exercise) {
+async function openExerciseHelpDetail(exercise, trigger) {
   if (!exercise) return
   const listKey = helpListKey(exercise)
   helpCtx = { ...(helpCtx || {}), source: helpCtx?.source || 'session', local: exercise, listKey }
@@ -2636,6 +2637,7 @@ async function openExerciseHelpDetail(exercise) {
     paintHelpResult(exercise, { ok: true, data: peek.detail })
     return
   }
+  return withBusy(trigger || null, async () => {
   const gen = ++helpGen
   openSheetModal('dlg-exercise-help', sheetLoadingHtml(exercise))
   const lookup = resolveLookup(exercise)
@@ -2654,6 +2656,7 @@ async function openExerciseHelpDetail(exercise) {
   const result = await fetchExerciseCounted(exercise)
   if (gen !== helpGen) return
   paintHelpResult(exercise, result)
+  })
 }
 
 function restoreSearchCaret() {
@@ -2747,7 +2750,7 @@ function openExerciseSearch(ctx, { q } = {}) {
     status,
     message: 'Buscando…',
   }))
-  void runExerciseSearch()
+  return runExerciseSearch()
 }
 
 function applyExerciseRefToSession(exerciseId, nextRef) {
@@ -5790,17 +5793,19 @@ function boot() {
     event.preventDefault()
     cycleOutingCover()
   })
-  el('outing-cover-file')?.addEventListener('change', async (event) => {
+  el('outing-cover-file')?.addEventListener('change', (event) => {
     const file = event.target.files && event.target.files[0]
     event.target.value = ''
     if (!file || !openOutingId) return
     const error = el('outing-cover-error')
-    try {
-      const dataUrl = await resizeCoverFile(file)
-      persistOutingCover(openOutingId, { style: 'custom', dataUrl })
-    } catch {
-      if (error) error.textContent = 'No se pudo leer la imagen.'
-    }
+    void withBusy(el('outing-banner'), async () => {
+      try {
+        const dataUrl = await resizeCoverFile(file)
+        persistOutingCover(openOutingId, { style: 'custom', dataUrl })
+      } catch {
+        if (error) error.textContent = 'No se pudo leer la imagen.'
+      }
+    })
   })
   el('offer-accept')?.addEventListener('click', () => {
     const settings = store.getSettings()
@@ -5901,19 +5906,21 @@ function boot() {
   el('test-demo')?.addEventListener('click', () => { playTestDemo() })
   el('test-cycle-start')?.addEventListener('click', () => { playTestCycle('start') })
   el('test-cycle-finish')?.addEventListener('click', () => { playTestCycle('finish') })
-  el('test-sound').addEventListener('click', async () => {
-    const settings = store.getSettings()
-    setVolume(settings.volume)
-    const node = el('test-result')
-    try {
-      const status = await testSound({ mode: settings.audioMode, engine: settings.engine })
-      if (node) node.textContent = formatTestResult(status)
-    } catch (err) {
-      if (node) node.textContent = err?.name || 'sin audio'
-    }
+  el('test-sound').addEventListener('click', () => {
+    void withBusy(el('test-sound'), async () => {
+      const settings = store.getSettings()
+      setVolume(settings.volume)
+      const node = el('test-result')
+      try {
+        const status = await testSound({ mode: settings.audioMode, engine: settings.engine })
+        if (node) node.textContent = formatTestResult(status)
+      } catch (err) {
+        if (node) node.textContent = err?.name || 'sin audio'
+      }
+    })
   })
   el('grant')?.addEventListener('click', () => {
-    runGrant()
+    void withBusy(el('grant'), () => runGrant())
   })
   el('install-skip')?.addEventListener('click', skipInstall)
   wireOnboarding()
@@ -5921,7 +5928,8 @@ function boot() {
     promptNativeInstall()
   })
   el('reopen-install')?.addEventListener('click', reopenInstall)
-  el('check-update')?.addEventListener('click', async () => {
+  el('check-update')?.addEventListener('click', () => {
+    void withBusy(el('check-update'), async () => {
     const status = el('diag-copy-status')
     if (status) status.textContent = 'Buscando…'
     let found = false
@@ -5955,6 +5963,7 @@ function boot() {
         status.textContent = 'Sin red para comprobar. Si sabés que hay versión nueva, tocá de nuevo.'
       }
     }
+    })
   })
   el('report-bug')?.addEventListener('click', () => {
     openBugDialog()
@@ -5968,14 +5977,18 @@ function boot() {
   el('gate-list')?.addEventListener('click', onProfileClick)
   el('profiles-list')?.addEventListener('click', onProfileClick)
   el('gate-create')?.addEventListener('click', () => {
-    onCreateProfile(el('gate-name')?.value, { select: true, statusId: 'gate-status', inputId: 'gate-name' })
+    void withBusy(el('gate-create'), () => {
+      onCreateProfile(el('gate-name')?.value, { select: true, statusId: 'gate-status', inputId: 'gate-name' })
+    })
   })
   el('profile-create-form')?.addEventListener('submit', (event) => {
     event.preventDefault()
-    onCreateProfile(el('profile-create-name')?.value, {
-      select: !hasActiveProfile(),
-      statusId: 'profiles-status',
-      inputId: 'profile-create-name',
+    void withBusy(event.currentTarget, () => {
+      onCreateProfile(el('profile-create-name')?.value, {
+        select: !hasActiveProfile(),
+        statusId: 'profiles-status',
+        inputId: 'profile-create-name',
+      })
     })
   })
   el('profile-data')?.addEventListener('submit', (event) => {
@@ -5990,13 +6003,20 @@ function boot() {
       setProfileStatus('profile-data-status', result.error)
       return
     }
-    setProfileStatus('profile-data-status', 'Datos guardados')
     renderProfiles()
     renderPersonalData()
     renderGate()
+    setProfileStatus('profile-data-status', 'Datos guardados')
   })
-  el('profile-rename-save')?.addEventListener('click', confirmRenameProfile)
-  el('profile-delete-confirm')?.addEventListener('click', confirmDeleteProfile)
+  el('profile-data')?.addEventListener('input', () => {
+    setProfileStatus('profile-data-status', '')
+  })
+  el('profile-rename-save')?.addEventListener('click', () => {
+    void withBusy(el('profile-rename-save'), () => { confirmRenameProfile() })
+  })
+  el('profile-delete-confirm')?.addEventListener('click', () => {
+    void withBusy(el('profile-delete-confirm'), () => { confirmDeleteProfile() })
+  })
   el('switch-busy-force')?.addEventListener('click', () => {
     const target = pendingSwitchUserId
     closeModal(el('dlg-switch-busy'))
@@ -6028,41 +6048,54 @@ function boot() {
     field.focus()
     field.select()
   })
-  el('account-login')?.addEventListener('submit', async (event) => {
+  el('account-login')?.addEventListener('submit', (event) => {
     event.preventDefault()
     const form = event.currentTarget
     getExerciseQuota({ storage: localStorage }).clearPendingKind()
-    const result = await cuentaSignIn(form.elements.email?.value, form.elements.password?.value, cuentaCtx())
-    applyAuthResult(result, form)
-  })
-  el('account-signup')?.addEventListener('submit', async (event) => {
-    event.preventDefault()
-    const form = event.currentTarget
-    const result = await cuentaSignUp(form.elements.email?.value, form.elements.password?.value, {
-      ...cuentaCtx(),
-      accountKind: getExerciseQuota({ storage: localStorage }).getPendingKind() || 'registered',
+    void withBusy(form, async () => {
+      setAccountStatus('Entrando…')
+      const result = await cuentaSignIn(form.elements.email?.value, form.elements.password?.value, cuentaCtx())
+      applyAuthResult(result, form)
     })
-    applyAuthResult(result, form)
   })
-  el('account-recover')?.addEventListener('submit', async (event) => {
+  el('account-signup')?.addEventListener('submit', (event) => {
     event.preventDefault()
     const form = event.currentTarget
-    await cuentaRecover(form.elements.email?.value)
+    void withBusy(form, async () => {
+      setAccountStatus('Creando la cuenta…')
+      const result = await cuentaSignUp(form.elements.email?.value, form.elements.password?.value, {
+        ...cuentaCtx(),
+        accountKind: getExerciseQuota({ storage: localStorage }).getPendingKind() || 'registered',
+      })
+      applyAuthResult(result, form)
+    })
   })
-  el('account-password')?.addEventListener('submit', async (event) => {
+  el('account-recover')?.addEventListener('submit', (event) => {
     event.preventDefault()
     const form = event.currentTarget
-    const result = await cuentaUpdatePassword(form.elements.password?.value)
-    if (result.ok) {
-      form.reset()
-      openAccountForm('')
-    }
+    void withBusy(form, async () => {
+      setAccountStatus('Enviando el correo…')
+      await cuentaRecover(form.elements.email?.value)
+    })
   })
-  el('account-signout')?.addEventListener('click', async () => {
-    await cuentaSignOut()
-    rebindFromMeta()
-    restoreOrRoute()
-    renderCuenta()
+  el('account-password')?.addEventListener('submit', (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    void withBusy(form, async () => {
+      const result = await cuentaUpdatePassword(form.elements.password?.value)
+      if (result.ok) {
+        form.reset()
+        openAccountForm('')
+      }
+    })
+  })
+  el('account-signout')?.addEventListener('click', () => {
+    void withBusy(el('account-signout'), async () => {
+      await cuentaSignOut()
+      rebindFromMeta()
+      restoreOrRoute()
+      renderCuenta()
+    })
   })
   document.addEventListener('click', (event) => {
     if (event.target.id === 'dlg-exercise-help' || event.target.id === 'dlg-exercise-search') {
@@ -6084,14 +6117,16 @@ function boot() {
     }
     const helpRoot = event.target.closest('#dlg-exercise-help')
     if (helpRoot) {
-      if (event.target.closest('[data-ex-help-more]')) {
+      const more = event.target.closest('[data-ex-help-more]')
+      if (more) {
         const local = helpCtx?.local
-        if (local) void openExerciseHelpDetail(local)
+        if (local) void openExerciseHelpDetail(local, more)
         return
       }
-      if (event.target.closest('[data-open-search]')) {
+      const opener = event.target.closest('[data-open-search]')
+      if (opener) {
         const local = helpCtx?.local
-        if (local) openExerciseSearch({ source: helpCtx.source || 'session', local, listKey: helpCtx.listKey })
+        if (local) void withBusy(opener, () => openExerciseSearch({ source: helpCtx.source || 'session', local, listKey: helpCtx.listKey }))
         return
       }
       if (event.target.closest('[data-quota-upgrade]')) {
@@ -6105,7 +6140,7 @@ function boot() {
       const varBtn = event.target.closest('[data-search-q]')
       if (varBtn) {
         const local = helpCtx?.local
-        if (local) openExerciseSearch({ source: helpCtx.source || 'session', local, listKey: helpCtx.listKey }, { q: varBtn.dataset.searchQ })
+        if (local) void withBusy(varBtn, () => openExerciseSearch({ source: helpCtx.source || 'session', local, listKey: helpCtx.listKey }, { q: varBtn.dataset.searchQ }))
       }
       return
     }
@@ -6115,7 +6150,7 @@ function boot() {
     if (filter) {
       searchFilters[filter.dataset.filter] = filter.dataset.value
       searchCtx.view = 'search'
-      void runExerciseSearch()
+      void withBusy(filter, () => runExerciseSearch())
       return
     }
     const pick = event.target.closest('[data-pick-id]')
@@ -6129,9 +6164,10 @@ function boot() {
       confirmExerciseMatch()
       return
     }
-    if (event.target.closest('[data-back-search]')) {
+    const backSearch = event.target.closest('[data-back-search]')
+    if (backSearch) {
       searchCtx.view = 'search'
-      void runExerciseSearch()
+      void withBusy(backSearch, () => runExerciseSearch())
       return
     }
     if (event.target.closest('[data-clear-ref]')) {
