@@ -128,6 +128,7 @@ function dayPatternFor(nDays) {
   return dayPattern
 }
 
+/** `armando`/`novia` solo para esos ids (migración/import titular). Cualquier otro perfil: NEUTRAL. */
 export function seedFor(userId) {
   const seed = SEEDS[userId] || NEUTRAL
   return { ...seed }

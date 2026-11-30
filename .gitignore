@@ -2,3 +2,9 @@ node_modules/
 .DS_Store
 .env
 *.env
+
+# Supabase CLI local cache (linked project, version stamp)
+supabase/.temp/
+
+# Local codebase-memory MCP index config
+codebase-memory-projects.json

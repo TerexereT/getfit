@@ -1,4 +1,4 @@
-const CACHE = 'getfit-v36'
+const CACHE = 'getfit-v38'
 
 const APP_SHELL = [
   './',
@@ -35,6 +35,7 @@ const APP_SHELL = [
   './src/sync.js',
   './src/update.js',
   './src/users.js',
+  './src/onboarding.js',
   './src/viewport.js',
   './src/wav.js',
   './icons/icon-192.png',

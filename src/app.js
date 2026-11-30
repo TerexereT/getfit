@@ -73,6 +73,10 @@ import {
 } from './routineConfig.js'
 import { syncReminders } from './reminders.js'
 import {
+  shouldShowOnboarding,
+  markOnboardingSeen,
+} from './onboarding.js'
+import {
   migrateLegacyIfNeeded,
   listUsers,
   createUser,
@@ -101,22 +105,27 @@ import {
   renderQuotaBar,
 } from './exerciseQuota.js'
 import { getExerciseApi, normalizeSearchParams } from './exerciseApi.js'
-import { buildExerciseRef, resolveLookup } from './exerciseMatch.js'
+import { buildExerciseRef, EXERCISEAPI_PROVIDER, resolveLookup } from './exerciseMatch.js'
 import { cacheKeySearch } from './exerciseCache.js'
 import {
   HELP_TIP,
   SEARCH_DEBOUNCE_MS,
+  cloneHelpSummary,
+  compactHelpSummary,
   defaultSearchQuery,
   editorLinkHtml,
   hasExerciseLink,
+  helpSummaryFor,
   isPickLinked,
   isExerciseCacheCold,
   listKeyForExercise,
   matchConfirmHtml,
+  peekFreshExerciseDetail,
   searchHits,
   searchPanelHtml,
   searchQuotaHtml,
   searchRateHtml,
+  sheetBriefHtml,
   sheetEmptyHtml,
   sheetLoadingHtml,
   sheetNotFoundHtml,
@@ -204,6 +213,7 @@ const testTimers = []
 let updateArmed = false
 let installGate = false
 let deferredInstall = null
+let onboardingSlide = 0
 let live = { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
 const reminderTimers = new Map()
 const modalReturn = new WeakMap()
@@ -263,6 +273,7 @@ function parseHash() {
   const id = slash === -1 ? '' : raw.slice(slash + 1)
   if (head === 'editor') return { view: 'editor', id: id || 'nueva' }
   if (head === 'instalar') return { view: 'instalar', id: '' }
+  if (head === 'onboarding') return { view: 'onboarding', id: '' }
   if (head === 'jornada') return { view: 'jornada', id }
   if (head === 'ajustes') return { view: 'ajustes', id: '' }
   if (TABS.has(head) || SESSION_VIEWS.has(head) || head === 'rutinas') return { view: head, id: '' }
@@ -649,6 +660,11 @@ function route() {
     return
   }
   const { view, id } = parseHash()
+  if (!sessionState && shouldShowOnboarding(localStorage) && view !== 'ajustes') {
+    if (view !== 'onboarding') setHash('#onboarding', true)
+    showOnboardingScreen()
+    return
+  }
   if (sessionState) {
     if (SESSION_VIEWS.has(view)) {
       openSessionView(view, { replace: true })
@@ -705,6 +721,14 @@ function route() {
     renderJornada(id)
     return
   }
+  if (view === 'onboarding') {
+    const next = listUsers(localStorage).length ? 'hoy' : 'perfil'
+    setHash(`#${next}`, true)
+    showView(next)
+    if (next === 'hoy') renderHome()
+    else renderProfile()
+    return
+  }
   showView(view)
   if (view === 'hoy') renderHome()
   else if (view === 'historial') renderHistory()
@@ -712,6 +736,97 @@ function route() {
   else if (view === 'rutinas') renderRoutines()
   else if (view === 'perfil') renderProfile()
   else renderSettings()
+}
+
+const ONBOARDING_TITLES = ['Hoy toca', 'Tu rutina', 'Fuerza con guía', 'Perfiles y cuenta']
+
+function onboardingSlideNodes() {
+  return [...document.querySelectorAll('[data-onb-slide]')]
+}
+
+function selectOnboardingSlide(index) {
+  const slides = onboardingSlideNodes()
+  if (!slides.length) return
+  const next = Math.max(0, Math.min(index, slides.length - 1))
+  onboardingSlide = next
+  const dots = [...document.querySelectorAll('#onboarding-pager button')]
+  slides.forEach((slide, position) => {
+    slide.hidden = position !== next
+    if (!dots[position]) return
+    if (position === next) dots[position].setAttribute('aria-current', 'step')
+    else dots[position].removeAttribute('aria-current')
+  })
+  const progress = `${next + 1} de ${slides.length}`
+  setText(el('onboarding-progress'), progress)
+  const announce = el('onboarding-announce')
+  if (announce) {
+    announce.textContent = `Paso ${progress}. ${ONBOARDING_TITLES[next] || ''}`
+  }
+  const nextBtn = el('onboarding-next')
+  if (nextBtn) nextBtn.textContent = next === slides.length - 1 ? 'Empezar' : 'Siguiente'
+  const prevBtn = el('onboarding-prev')
+  if (prevBtn) {
+    if (next === 0 && document.activeElement === prevBtn) nextBtn?.focus()
+    prevBtn.hidden = next === 0
+  }
+  const scroller = el('onboarding-slides')
+  if (scroller) scroller.scrollTop = 0
+}
+
+function showOnboardingScreen() {
+  syncSessionFab(false)
+  showView('onboarding')
+  selectOnboardingSlide(onboardingSlide)
+}
+
+function finishOnboarding() {
+  markOnboardingSeen(localStorage)
+  setHash('#perfil', true)
+  route()
+}
+
+function wireOnboarding() {
+  const slidesEl = el('onboarding-slides')
+  const nextBtn = el('onboarding-next')
+  const prevBtn = el('onboarding-prev')
+  const skipBtn = el('onboarding-skip')
+  const pager = el('onboarding-pager')
+  const host = document.querySelector('[data-screen="onboarding"]')
+  pager?.querySelectorAll('button').forEach((dot, index) => {
+    dot.addEventListener('click', () => selectOnboardingSlide(index))
+  })
+  prevBtn?.addEventListener('click', () => selectOnboardingSlide(onboardingSlide - 1))
+  nextBtn?.addEventListener('click', () => {
+    const slides = onboardingSlideNodes()
+    if (onboardingSlide >= slides.length - 1) finishOnboarding()
+    else selectOnboardingSlide(onboardingSlide + 1)
+  })
+  skipBtn?.addEventListener('click', finishOnboarding)
+  host?.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    selectOnboardingSlide(onboardingSlide + (event.key === 'ArrowRight' ? 1 : -1))
+  })
+  let swipeStart
+  slidesEl?.addEventListener('pointerdown', (event) => {
+    if (event.isPrimary && event.button === 0) {
+      swipeStart = { id: event.pointerId, x: event.clientX, y: event.clientY }
+    }
+  })
+  window.addEventListener('pointercancel', (event) => {
+    if (swipeStart?.id === event.pointerId) swipeStart = undefined
+  })
+  window.addEventListener('pointerup', (event) => {
+    if (swipeStart?.id !== event.pointerId) return
+    const dx = event.clientX - swipeStart.x
+    const dy = event.clientY - swipeStart.y
+    swipeStart = undefined
+    const onboardingOpen = Boolean(document.querySelector('[data-screen="onboarding"]:not([hidden])'))
+    if (!onboardingOpen) return
+    if (Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+      selectOnboardingSlide(onboardingSlide + (dx < 0 ? 1 : -1))
+    }
+  })
 }
 
 function renderInstall() {
@@ -1630,7 +1745,7 @@ function fillBar(host, routine, elapsedSec) {
   }
 }
 
-function stepRow(n, dim, title, sub, dur) {
+function stepRow(n, dim, title, sub, dur, options = {}) {
   const row = document.createElement('div')
   row.className = 'step'
   const num = document.createElement('span')
@@ -1648,6 +1763,12 @@ function stepRow(n, dim, title, sub, dur) {
   time.className = dur === 'Libre' ? 'd' : 'd num'
   time.textContent = dur
   row.append(num, text, time)
+  if (options.exerciseId) {
+    row.dataset.exHelp = options.exerciseId
+    row.setAttribute('role', 'button')
+    row.tabIndex = 0
+    row.setAttribute('aria-label', `${HELP_TIP}: ${title}`)
+  }
   return row
 }
 
@@ -1753,7 +1874,9 @@ function renderHome() {
     const reps = exercise.side === 'LR'
       ? `${exercise.prescribedSets} × ${exercise.repsMin} por lado`
       : `${exercise.prescribedSets} × ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''}`
-    host.append(stepRow(n, exercise.group !== 'upper', exercise.name, reps, group))
+    host.append(stepRow(n, exercise.group !== 'upper', exercise.name, reps, group, {
+      exerciseId: exercise.id,
+    }))
     n += 1
   }
   const sessions = listSessions(localStorage, activeKeys)
@@ -2327,6 +2450,7 @@ function fetchExerciseCounted(local) {
   const pending = getExerciseApi().getByLocal(local).then((result) => {
     consumeExerciseQuota(result)
     paintQuotaBar(el('exercise-search-quota'))
+    if (result?.ok && result.data) persistHelpSummaryFrom(local, result.data)
     return result
   }).finally(() => {
     if (key) helpInflight.delete(key)
@@ -2350,6 +2474,7 @@ function paintHelpResult(local, result) {
   if (result?.ok && result.data) {
     fillSheetModal('dlg-exercise-help', sheetRichHtml({ local, detail: result.data }))
     wireVideoFallback(el('dlg-exercise-help'))
+    persistHelpSummaryFrom(local, result.data)
     return
   }
   const code = result?.error?.code
@@ -2365,10 +2490,80 @@ function paintHelpResult(local, result) {
   fillSheetModal('dlg-exercise-help', sheetEmptyHtml(local))
 }
 
-async function openExerciseHelp(exercise) {
+function helpListKey(exercise) {
+  return listKeyForExercise(exercise, live.strength?.legsWeek ?? store.getSettings().legsWeek)
+}
+
+function findHelpExercise(exerciseId) {
+  if (!exerciseId) return null
+  const fromLive = live.strength?.exercises?.find((item) => item.id === exerciseId)
+  if (fromLive) return fromLive
+  const state = createStrengthState({
+    planSnapshot: store.getPlan(),
+    legsWeek: store.getSettings().legsWeek,
+  })
+  return state.exercises.find((item) => item.id === exerciseId) || null
+}
+
+function applyHelpSummaryToSession(exerciseId, summary) {
+  if (!live.strength) return
+  live.strength = structuredClone(live.strength)
+  const row = live.strength.exercises.find((item) => item.id === exerciseId)
+  if (!row) return
+  if (summary) row.helpSummary = structuredClone(summary)
+  else delete row.helpSummary
+  writeLive()
+}
+
+function persistHelpSummary(exerciseId, listKey, summary) {
+  const compact = cloneHelpSummary(summary)
+  if (!compact) return false
+  const list = strengthListOf(store.getPlan(), listKey)
+  const at = list.findIndex((row) => row.id === exerciseId)
+  if (at < 0) return false
+  const prev = cloneHelpSummary(list[at].helpSummary)
+  if (prev && JSON.stringify(prev) === JSON.stringify(compact)) return true
+  list[at] = { ...list[at], helpSummary: compact }
+  const ok = persistStrengthList(listKey, list, { rerender: false })
+  if (!ok) return false
+  applyHelpSummaryToSession(exerciseId, compact)
+  if (helpCtx?.local?.id === exerciseId) {
+    helpCtx.local = { ...helpCtx.local, helpSummary: compact }
+  }
+  return true
+}
+
+function persistHelpSummaryFrom(local, detail) {
+  if (!local?.id) return false
+  const summary = compactHelpSummary(detail, {
+    name: local.name,
+    providerId: local.exerciseRef?.providers?.[EXERCISEAPI_PROVIDER]?.id,
+  })
+  if (!summary) return false
+  return persistHelpSummary(local.id, helpListKey(local), summary)
+}
+
+function openExerciseHelp(exercise, source = 'session') {
   if (!exercise) return
-  const listKey = listKeyForExercise(exercise, live.strength?.legsWeek)
-  helpCtx = { source: 'session', local: exercise, listKey }
+  const listKey = helpListKey(exercise)
+  helpCtx = { source, local: exercise, listKey }
+  const cache = getExerciseApi().cache
+  const summary = helpSummaryFor(exercise, cache)
+  if (summary && !cloneHelpSummary(exercise.helpSummary)) {
+    persistHelpSummary(exercise.id, listKey, summary)
+  }
+  openSheetModal('dlg-exercise-help', sheetBriefHtml({ local: exercise, summary }))
+}
+
+async function openExerciseHelpDetail(exercise) {
+  if (!exercise) return
+  const listKey = helpListKey(exercise)
+  helpCtx = { ...(helpCtx || {}), source: helpCtx?.source || 'session', local: exercise, listKey }
+  const peek = peekFreshExerciseDetail(getExerciseApi().cache, exercise)
+  if (peek?.detail) {
+    paintHelpResult(exercise, { ok: true, data: peek.detail })
+    return
+  }
   const gen = ++helpGen
   openSheetModal('dlg-exercise-help', sheetLoadingHtml(exercise))
   const lookup = resolveLookup(exercise)
@@ -2555,7 +2750,7 @@ function handleQuotaCta(kind) {
     const local = searchCtx?.local || helpCtx?.local
     const listKey = searchCtx?.listKey || helpCtx?.listKey
     if (searchCtx) openExerciseSearch({ source: searchCtx.source, local, listKey }, { q: searchFilters.q })
-    else if (helpCtx?.local) void openExerciseHelp(helpCtx.local)
+    else if (helpCtx?.local) void openExerciseHelpDetail(helpCtx.local)
     return
   }
   closeDialogs()
@@ -5526,6 +5721,7 @@ function boot() {
     runGrant()
   })
   el('install-skip')?.addEventListener('click', skipInstall)
+  wireOnboarding()
   el('install-native')?.addEventListener('click', () => {
     promptNativeInstall()
   })
@@ -5690,15 +5886,21 @@ function boot() {
     }
     const helpBtn = event.target.closest('[data-ex-help]')
     if (helpBtn) {
-      const exercise = live.strength?.exercises?.find((item) => item.id === helpBtn.dataset.exHelp)
-      if (exercise) void openExerciseHelp(exercise)
+      const exercise = findHelpExercise(helpBtn.dataset.exHelp)
+      const source = helpBtn.closest('#h-steps') ? 'hoy' : 'session'
+      if (exercise) openExerciseHelp(exercise, source)
       return
     }
     const helpRoot = event.target.closest('#dlg-exercise-help')
     if (helpRoot) {
+      if (event.target.closest('[data-ex-help-more]')) {
+        const local = helpCtx?.local
+        if (local) void openExerciseHelpDetail(local)
+        return
+      }
       if (event.target.closest('[data-open-search]')) {
         const local = helpCtx?.local
-        if (local) openExerciseSearch({ source: 'session', local, listKey: helpCtx.listKey })
+        if (local) openExerciseSearch({ source: helpCtx.source || 'session', local, listKey: helpCtx.listKey })
         return
       }
       if (event.target.closest('[data-quota-upgrade]')) {
@@ -5765,6 +5967,13 @@ function boot() {
     if (!open) return
     event.preventDefault()
     closeModal(open)
+  })
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    const row = event.target.closest?.('[data-ex-help]')
+    if (!row || row.tagName === 'BUTTON') return
+    event.preventDefault()
+    row.click()
   })
   wireHold(el('lock-btn'), unlock)
   el('lock').addEventListener('touchmove', (event) => event.preventDefault(), { passive: false })

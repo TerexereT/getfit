@@ -55,6 +55,24 @@ test('createStrengthState copia exerciseRef del catálogo a la sesión', () => {
   assert.equal(exercise(state, 'pushup').exerciseRef, undefined)
 })
 
+test('createStrengthState copia helpSummary del catálogo a la sesión', () => {
+  const catalog = structuredClone(SEED_PLAN.strength)
+  const summary = {
+    schema: 'getfit.helpSummary.v1',
+    name: 'Push Up',
+    overview: 'Builds pushing strength.',
+    howTo: ['Hands under shoulders'],
+    fetchedAt: '2026-11-29T20:00:00.000Z',
+    providerId: 'Push_Up',
+  }
+  catalog.upper = catalog.upper.map((item) => (
+    item.id === 'pushup' ? { ...item, helpSummary: summary } : item
+  ))
+  const state = createStrengthState({ catalog, legsWeek: 1 })
+  assert.deepEqual(exercise(state, 'pushup').helpSummary, summary)
+  assert.equal(exercise(state, 'assisted-pullup').helpSummary, undefined)
+})
+
 test('ids del estado coinciden con SEED_PLAN.strength (sin duplicar catálogo)', () => {
   const state = createStrengthState({ catalog: SEED_PLAN.strength, legsWeek: 1 })
   assert.deepEqual(

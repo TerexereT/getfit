@@ -22,6 +22,7 @@ import {
   setLastRemoteRevision,
   SYNC_FIELDS,
 } from './sync.js'
+import { isGenericPlan } from './plan.js'
 import { hasApplicableStrength } from './strength.js'
 import { sanitizeConfig } from './routineConfig.js'
 import {
@@ -205,7 +206,11 @@ function blobHasData(blob) {
 
 function blobHasUserData(blob) {
   if (!blob || typeof blob !== 'object') return false
-  return SYNC_FIELDS.some((field) => field !== 'routineConfig' && blob[field] != null)
+  return SYNC_FIELDS.some((field) => {
+    if (field === 'routineConfig') return false
+    if (field === 'plan' && isGenericPlan(blob.plan)) return false
+    return blob[field] != null
+  })
 }
 
 function blobsDiffer(local, remote, { ignore = [] } = {}) {
@@ -488,7 +493,9 @@ export async function pullMergePush(storage, keys, client, session) {
       continue
     }
 
-    const dirty = lastRemote == null ? blobHasData(local) : localRev > lastRemote
+    // Primer sync: plan/cfg semilla (GENERIC/NEUTRAL) no cuentan como dirty de usuario
+    // (si no, el guest pisa el blob remoto del titular en el conflicto LWW).
+    const dirty = lastRemote == null ? blobHasUserData(local) : localRev > lastRemote
     const remoteChanged = lastRemote == null ? blobHasData(remoteBlob) : remoteRev !== lastRemote
 
     if (lastRemote == null && dirty && remoteChanged && blobsDiffer(local, remoteBlob)) {

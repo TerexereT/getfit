@@ -1,6 +1,6 @@
 /** Conteo de fuerza en sesión. Estado inmutable; el prescrito solo guía el stepper. */
 
-import { SEED_PLAN } from './plan.js'
+import { GENERIC_PLAN } from './plan.js'
 
 function asReps(value) {
   if (!Number.isFinite(value)) return 0
@@ -55,6 +55,9 @@ function toExercise(item, group) {
   if (item.exerciseRef) {
     exercise.exerciseRef = structuredClone(item.exerciseRef)
   }
+  if (item.helpSummary) {
+    exercise.helpSummary = structuredClone(item.helpSummary)
+  }
   if (item.side === 'LR') {
     exercise.currentRepsL = repsMin
     exercise.currentRepsR = repsMin
@@ -85,10 +88,10 @@ function nextSetIndex(exercise) {
 
 /**
  * Stepper inicial = reps prescritas del catálogo (repsMin), no las hechas.
- * `catalog` o `planSnapshot.strength`; si faltan, SEED_PLAN.strength.
+ * `catalog` o `planSnapshot.strength`; si faltan, GENERIC_PLAN.strength.
  */
 export function createStrengthState({ planSnapshot, catalog, legsWeek } = {}) {
-  const strength = catalog ?? planSnapshot?.strength ?? SEED_PLAN.strength
+  const strength = catalog ?? planSnapshot?.strength ?? GENERIC_PLAN.strength
   const week = legsWeek === 2 ? 2 : 1
   const upper = Array.isArray(strength?.upper) ? strength.upper : []
   const exercises = [
