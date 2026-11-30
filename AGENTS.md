@@ -2,9 +2,9 @@
 
 PWA de trote suave y barras (MVP). Stack: HTML + CSS + JavaScript en ES modules, sin build y sin dependencias. Tests con `node --test`.
 
-Pantallas: **Hoy · Historial · Play (diálogo) · Rutina · Ajustes**. Play abre el diálogo de jornada sin cambiar el hash. Rutina concentra calendario, señales, plan, Tu plan, tramos y el editor libre. Ajustes conserva sonido, permisos, instalación, testeo, pitidos, dispositivo, reportar bug, perfiles y cuenta opcional. El flujo principal sigue siendo plan de niveles + fuerza.
+Pantallas: **Hoy · Historial · Play (diálogo) · Rutina · Perfil**. Play abre el diálogo de jornada sin cambiar el hash. Rutina concentra calendario, señales, plan, prefs, tramos y el editor libre. **Perfil** (`#perfil`) = cuenta, perfiles, rutinas/historial del activo y datos personales. **Configuración** vive en el engranaje (`#ajustes`: sonido, permisos, instalación, testeo, pitidos, dispositivo, reportar bug, actualización). El flujo principal sigue siendo plan de niveles + fuerza (`strength-only` sin cardio).
 
-Perfiles locales (`getfit.meta.v1` + claves `getfit.u.<id>.*.v1`). La cuenta Supabase es opcional: sin URL/anon key el boot no falla. El nombre de la app sigue siendo getFit. Install limpio: meta vacía + tutorial (`getfit.onboarding.v1` / por espacio); perfiles nuevos usan `GENERIC_PLAN` (no el catálogo `ARMANDO_PLAN`).
+Perfiles locales por espacio guest/cuenta (`getfit.meta.v1` + claves `getfit.u.<id>.*.v1`). Sync opcional Supabase por fila `account_profiles` `(user_id, profile_id)` + revisión; `user_blobs` solo lectura legado. Sin URL/anon key el boot no falla. Acento (`--accent`) por perfil (Lima/Rosa/Azul/Rojo sobre negro) y viaja en sync. Install limpio: meta vacía + tutorial (`getfit.onboarding.v1` / por espacio); perfiles nuevos usan `GENERIC_PLAN` (no `ARMANDO_PLAN`). Auth: re-signup de usuario ya confirmado muestra «Revisá el correo» sin mail → Entrar o borrar Auth; Chrome y PWA home screen no comparten sesión.
 
 ## Comandos
 
@@ -84,7 +84,7 @@ Paleta de pitidos (`src/cues.js`): `count` (4, 3 y 2), `start` (el «1» hacia t
 
 ## Ajustes permanentes (no borrar)
 
-Sonido, Permisos, Instalación, **Testeo** (`test-count`, `test-start`, `test-finish`, `test-demo`, `test-cycle-start`, `test-cycle-finish`), Pitidos, Este dispositivo, **Reportar bug** (`report-bug`, `dlg-bug`, `bug-text`, `bug-submit`, `diag` oculto para el informe, `check-update`), Perfiles y Cuenta son secciones permanentes de Ajustes. Calendario, Señales, Plan, Tu plan, tramos y el editor libre viven en Rutina (mismos `id`). Conservar los `id` de controles: `mode-seg`, `engine-seg`, `vol`, `test-sound`, `grant`, `reopen-install`.
+Sonido, Permisos, Instalación, **Testeo** (`test-count`, `test-start`, `test-finish`, `test-demo`, `test-cycle-start`, `test-cycle-finish`), Pitidos, Este dispositivo, **Reportar bug** (`report-bug`, `dlg-bug`, `bug-text`, `bug-submit`, `diag` oculto para el informe, `check-update`) y acento de perfil son secciones permanentes de **Configuración** (`#ajustes`). Cuenta, selector de perfiles, rutinas recientes e historial viven en **Perfil**. Calendario, Señales, Plan, prefs, tramos y el editor libre viven en Rutina (mismos `id`). Conservar los `id` de controles: `mode-seg`, `engine-seg`, `vol`, `test-sound`, `grant`, `reopen-install`. Keepalive GitHub Actions: **1×/semana** (`15 12 * * 1`) + `workflow_dispatch`.
 
 ## Avisos
 
