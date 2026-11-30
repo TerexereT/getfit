@@ -20,6 +20,9 @@
   var themes = ['lima', 'rosa', 'azul', 'rojo']
   var space = 'guest'
   try {
+    if (/Android/i.test(navigator.userAgent || '')) {
+      document.documentElement.dataset.android = '1'
+    }
     var rawSpace = localStorage.getItem('getfit.space.v1')
     if (rawSpace) {
       var data = JSON.parse(rawSpace)
