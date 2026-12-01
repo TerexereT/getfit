@@ -499,6 +499,19 @@ function setHash(hash, replace) {
   else location.hash = next
 }
 
+function sessionFabIcon() {
+  const target = sessionTarget()
+  if (target === 'fuerza' || target === 'resumen') return 'i-bars'
+  return 'i-runner'
+}
+
+function sessionFabLabel() {
+  const target = sessionTarget()
+  if (target === 'fuerza' || target === 'resumen') return 'Volver a fuerza'
+  if (target === 'traslado') return 'Volver al traslado'
+  return 'Volver a la sesión'
+}
+
 function syncSessionFab(show) {
   const app = el('app')
   const fab = el('session-fab')
@@ -507,7 +520,17 @@ function syncSessionFab(show) {
   const onHoy = Boolean(document.querySelector('[data-screen="hoy"]:not([hidden])'))
   const visible = Boolean(show && sessionState && !onHoy)
   app.dataset.sessionFab = visible ? '1' : '0'
-  if (fab) fab.hidden = !visible
+  if (fab) {
+    fab.hidden = !visible
+    if (visible) {
+      const icon = sessionFabIcon()
+      const label = sessionFabLabel()
+      fab.setAttribute('aria-label', label)
+      fab.title = label
+      const use = fab.querySelector('use')
+      if (use) use.setAttribute('href', `#${icon}`)
+    }
+  }
   syncPlayFab()
 }
 
@@ -3697,14 +3720,31 @@ async function copyDiag() {
   }
 }
 
-async function copyStatusJson() {
+function flashCopyFeedback(button, okText = 'Copiado') {
+  if (!button) return
+  const prev = button.dataset.copyLabel || button.textContent
+  if (!button.dataset.copyLabel) button.dataset.copyLabel = prev
+  button.textContent = okText
+  button.disabled = true
+  window.setTimeout(() => {
+    button.textContent = button.dataset.copyLabel || prev
+    button.disabled = false
+  }, 1600)
+}
+
+async function copyStatusJson(trigger) {
   const status = el('diag-copy-status')
+  const btn = trigger instanceof Element
+    ? trigger.closest('button')
+    : (el('copy-status-json') || el('bug-copy-status'))
   const payload = JSON.stringify(collectSnapshot(), null, 2)
   try {
     await navigator.clipboard.writeText(payload)
     if (status) status.textContent = 'Estado JSON copiado'
+    flashCopyFeedback(btn, 'Copiado')
   } catch {
     if (status) status.textContent = 'No se pudo copiar el JSON; probá de nuevo'
+    flashCopyFeedback(btn, 'No se pudo copiar')
   }
 }
 
@@ -4027,11 +4067,11 @@ function resetRunChrome() {
   if (status) delete status.dataset.sig
 }
 
-function armAudio(mode) {
+function armAudio(mode, { soft = false } = {}) {
   const settings = store.getSettings()
   setVolume(settings.volume)
   audioReady = true
-  const ready = unlockAudio({ mode, engine: settings.engine })
+  const ready = unlockAudio({ mode, engine: settings.engine, soft })
   return Promise.resolve(ready).then((result) => {
     // pointerdown + click del banner pueden armar dos veces el mismo gesto:
     // cancelar antes de re-agendar evita pitidos duplicados en la ventana.
@@ -4108,7 +4148,7 @@ function showResumeBanner() {
     'Toca para reanudar el sonido',
     'La sesión sigue; el sonido espera un toque.',
     () => {
-      armAudio(store.getSettings().audioMode)
+      armAudio(store.getSettings().audioMode, { soft: true })
       askWake()
       removeNode(resumeBanner)
       resumeBanner = null
@@ -4123,7 +4163,7 @@ function showReactivateBanner(reason) {
     'Toca para reactivar el sonido',
     reason || 'El iPhone pausó los pitidos al salir de la app',
     () => {
-      armAudio(store.getSettings().audioMode)
+      armAudio(store.getSettings().audioMode, { soft: true })
       removeNode(reactivateBanner)
       reactivateBanner = null
     },
@@ -5892,7 +5932,10 @@ async function toggleReminders(on) {
 }
 
 function maybeOpenProfileGate() {
-  profileGate = listUsers(localStorage).length > 1
+  const users = listUsers(localStorage)
+  // El activo vive en meta (local). No repreguntar en cada arranque/update;
+  // el chip de Historial sigue pudiendo abrir el gate a mano.
+  profileGate = users.length > 1 && (!activeUserId || !users.some((user) => user.id === activeUserId))
 }
 
 function hideProfileGate() {
@@ -6646,11 +6689,11 @@ function boot() {
   el('bug-submit')?.addEventListener('click', () => {
     submitBugReport()
   })
-  el('bug-copy-status')?.addEventListener('click', () => {
-    void copyStatusJson()
+  el('bug-copy-status')?.addEventListener('click', (event) => {
+    void copyStatusJson(event.currentTarget)
   })
-  el('copy-status-json')?.addEventListener('click', () => {
-    void copyStatusJson()
+  el('copy-status-json')?.addEventListener('click', (event) => {
+    void copyStatusJson(event.currentTarget)
   })
   el('copy-diag')?.addEventListener('click', () => {
     copyDiag()
@@ -6938,7 +6981,8 @@ function boot() {
     } else if (status.ctxState === 'running') {
       return
     }
-    armAudio(store.getSettings().audioMode)
+    // soft: reanudar sin pelear el foco con la música (desbloquear UI, toque en overlay).
+    armAudio(store.getSettings().audioMode, { soft: true })
   }, true)
   document.addEventListener('visibilitychange', onVisibilityChange)
   window.addEventListener('pagehide', flushLiveSession)

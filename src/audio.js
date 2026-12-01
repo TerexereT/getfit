@@ -151,7 +151,10 @@ function playSilence() {
     const buffer = ctx.createBuffer(1, 1, ctx.sampleRate)
     const source = ctx.createBufferSource()
     source.buffer = buffer
-    source.connect(ctx.destination)
+    // Por master: conectar al destination directo puede empujar la sesión
+    // fuera de ambient y pausar Spotify al reanudar.
+    if (master) source.connect(master)
+    else source.connect(ctx.destination)
     source.start(0)
   } catch { /* el silencio no puede romper el desbloqueo */ }
 }
@@ -194,10 +197,13 @@ function statusResult(ok, error) {
  * se reanuda igual, en segundo plano y con el mismo tope, sin vetar ok.
  * No lanza si audioSession, AudioContext o Audio no existen.
  */
-export async function unlockAudio({ mode, engine: requested } = {}) {
+export async function unlockAudio({ mode, engine: requested, soft } = {}) {
   if (requested !== undefined) engine = requested === 'media' ? 'media' : 'webaudio'
+  // Mezclar: forzar ambient antes de tocar el contexto. Sin tipo, iOS toma
+  // el foco y pausa Spotify al resume del gesto (p. ej. desbloquear UI).
+  const sessionMode = isSessionMode(mode) ? mode : 'ambient'
   try {
-    applySessionType(mode)
+    applySessionType(sessionMode)
     const AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext
     const hasCtx = typeof AudioCtx === 'function'
     const hasAudio = typeof globalThis.Audio === 'function' || mediaEl != null
@@ -217,9 +223,12 @@ export async function unlockAudio({ mode, engine: requested } = {}) {
     let resumeWait = null
     if (hasCtx) {
       try {
-        if (!ctx || ctx.state === 'closed') bindContext(new AudioCtx())
+        const created = !ctx || ctx.state === 'closed'
+        if (created) bindContext(new AudioCtx())
+        applySessionType(sessionMode)
         const resumePromise = ctx.resume()
-        playSilence()
+        // soft + Mezclar: solo resume, sin WAV/silencio que dispute el foco.
+        if (!(soft && sessionMode === 'ambient' && !created)) playSilence()
         if (engine === 'media') void cap(resumePromise, RESUME_MS, true)
         else resumeWait = cap(resumePromise, RESUME_MS)
       } catch {
@@ -231,6 +240,11 @@ export async function unlockAudio({ mode, engine: requested } = {}) {
     }
 
     if (engine === 'media') {
+      // soft ambient: no re-play del <audio> silencioso (pausa Spotify).
+      if (soft && sessionMode === 'ambient' && mediaEl && !lastError) {
+        lastError = null
+        return statusResult(true, null)
+      }
       const mediaOk = await startSilentMedia()
       if (!mediaOk) return statusResult(false, lastError || 'sin audio')
       lastError = null
@@ -259,8 +273,8 @@ export function initAudio(options) {
 
 export function playCue(type, atCtxTime) {
   // Reafirmar el tipo: un <audio> del motor Alternativo tiende a subir a playback
-  // y cortar Spotify si la sesión quedó en auto.
-  if (appliedSession) applySessionType(appliedSession)
+  // y cortar Spotify si la sesión quedó en auto. Sin modo previo, ambient.
+  applySessionType(isSessionMode(appliedSession) ? appliedSession : 'ambient')
   if (engine === 'media') {
     playCueMedia(type, 0)
     return

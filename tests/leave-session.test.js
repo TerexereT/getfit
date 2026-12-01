@@ -30,6 +30,13 @@ test('leaveSessionToTabs no pausa la sesión', () => {
   assert.doesNotMatch(body, /pauseSession\s*\(/)
 })
 
+test('maybeOpenProfileGate no repregunta si ya hay perfil activo', () => {
+  const body = fnBody('maybeOpenProfileGate')
+  assert.match(body, /activeUserId/)
+  assert.match(body, /users\.some/)
+  assert.doesNotMatch(body, /profileGate = listUsers\(localStorage\)\.length > 1/)
+})
+
 test('tab-play con sesión abre la sesión, no el diálogo de jornada', () => {
   assert.match(appSrc, /el\('tab-play'\)\?\.addEventListener\('click'/)
   assert.match(appSrc, /if \(sessionState\) \{\s*openSessionView\(sessionTarget\(\)/)
@@ -47,6 +54,10 @@ test('Hoy con sesión oculta Empezar/Solo caminata y el FAB solo fuera de Hoy', 
   assert.match(fab, /data-screen="hoy"/)
   assert.match(fab, /!onHoy/)
   assert.match(fab, /sessionState/)
+  assert.match(fab, /sessionFabIcon/)
+  assert.match(appSrc, /function sessionFabIcon/)
+  assert.match(fnBody('sessionFabIcon'), /i-bars/)
+  assert.match(fnBody('sessionFabIcon'), /i-runner/)
 })
 
 test('openJornadaDialog con sesión abre la sesión, no el diálogo', () => {
