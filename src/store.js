@@ -105,6 +105,7 @@ function sanitizeSettings(raw, routines) {
     ? source.historyGrain
     : 'week'
   const skippedSlots = sanitizeSkippedSlots(source.skippedSlots)
+  const bgBeeps = source.bgBeeps === true
   return {
     audioMode,
     volume,
@@ -118,6 +119,7 @@ function sanitizeSettings(raw, routines) {
     levelPinned,
     historyGrain,
     skippedSlots,
+    bgBeeps,
   }
 }
 

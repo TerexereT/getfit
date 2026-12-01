@@ -1,0 +1,72 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const appSrc = readFileSync(join(root, 'src/app.js'), 'utf8')
+const html = readFileSync(join(root, 'index.html'), 'utf8')
+
+function fnBody(name) {
+  const re = new RegExp(`function ${name}\\([^)]*\\)\\s*\\{`)
+  const start = appSrc.search(re)
+  assert.ok(start >= 0, `no se encontró ${name}`)
+  let i = appSrc.indexOf('{', start)
+  let depth = 0
+  for (; i < appSrc.length; i += 1) {
+    const ch = appSrc[i]
+    if (ch === '{') depth += 1
+    else if (ch === '}') {
+      depth -= 1
+      if (depth === 0) return appSrc.slice(start, i + 1)
+    }
+  }
+  throw new Error(`cuerpo incompleto de ${name}`)
+}
+
+test('nextOuting usa nextOutingSlot con calendario, historial y now', () => {
+  assert.match(appSrc, /nextOutingSlot/)
+  const body = fnBody('nextOuting')
+  assert.match(body, /nextOutingSlot\(\{/)
+  assert.match(body, /slots:\s*plannedCalendar\(now\)/)
+  assert.match(body, /sessions:\s*store\.listHistory\(\)/)
+  assert.match(body, /\bnow\b/)
+  assert.doesNotMatch(body, /atIso\s*>=\s*now/)
+})
+
+test('renderHome pinta el slot y el aviso todayDone', () => {
+  const body = fnBody('renderHome')
+  assert.match(body, /const \{ slot: outing, todayDone \} = nextOuting\(\)/)
+  assert.match(body, /today-done-note/)
+  assert.match(body, /todayNote\.hidden = !todayDone/)
+  assert.match(body, /Empezar otra/)
+  assert.match(body, /formatOuting\(outing\.atIso\)/)
+})
+
+test('openJornadaDialog usa el slot de nextOuting y avisa si hoy ya está cubierto', () => {
+  const body = fnBody('openJornadaDialog')
+  assert.match(body, /const \{ slot: outing, todayDone \} = nextOuting\(\)/)
+  assert.match(body, /dlg-j-today-done/)
+  assert.match(body, /Hoy ya registraste una salida/)
+  assert.match(body, /formatOuting\(outing\.atIso\)/)
+  assert.match(body, /plannedForStart\(/)
+})
+
+test('detalle de jornada ofrece eliminar con diálogo propio', () => {
+  const render = fnBody('renderJornada')
+  assert.match(render, /Eliminar jornada/)
+  assert.match(render, /btn ghost danger/)
+  assert.match(render, /dlg-outing-delete/)
+  const confirm = fnBody('confirmDeleteOuting')
+  assert.match(confirm, /deleteSession\(localStorage,\s*id,\s*activeKeys\)/)
+  assert.match(confirm, /historyFocus = null/)
+  assert.match(confirm, /#historial/)
+  assert.match(confirm, /renderHome\(\)/)
+  assert.doesNotMatch(confirm, /window\.confirm/)
+  assert.match(html, /id="dlg-outing-delete"/)
+  assert.match(html, /aria-labelledby="dlg-outing-del-t"/)
+  assert.match(html, /id="outing-delete-confirm"/)
+  assert.match(html, /Hoy ya registraste una salida/)
+  assert.match(html, /id="start-another"/)
+})

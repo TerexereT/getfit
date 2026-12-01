@@ -31,8 +31,10 @@ function writeStr(view, offset, text) {
   for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i))
 }
 
-function encodeWav(samples, sampleRate) {
-  const dataBytes = samples.length * 2
+export function encodeWav(samples, sampleRate, bits = 16) {
+  const bitsPerSample = bits === 8 ? 8 : 16
+  const bytesPerSample = bitsPerSample / 8
+  const dataBytes = samples.length * bytesPerSample
   const buffer = new ArrayBuffer(44 + dataBytes)
   const view = new DataView(buffer)
   writeStr(view, 0, 'RIFF')
@@ -43,15 +45,22 @@ function encodeWav(samples, sampleRate) {
   view.setUint16(20, 1, true)
   view.setUint16(22, 1, true)
   view.setUint32(24, sampleRate, true)
-  view.setUint32(28, sampleRate * 2, true)
-  view.setUint16(32, 2, true)
-  view.setUint16(34, 16, true)
+  view.setUint32(28, sampleRate * bytesPerSample, true)
+  view.setUint16(32, bytesPerSample, true)
+  view.setUint16(34, bitsPerSample, true)
   writeStr(view, 36, 'data')
   view.setUint32(40, dataBytes, true)
   let offset = 44
-  for (let i = 0; i < samples.length; i++) {
-    view.setInt16(offset, samples[i], true)
-    offset += 2
+  if (bitsPerSample === 8) {
+    for (let i = 0; i < samples.length; i++) {
+      view.setUint8(offset, samples[i])
+      offset += 1
+    }
+  } else {
+    for (let i = 0; i < samples.length; i++) {
+      view.setInt16(offset, samples[i], true)
+      offset += 2
+    }
   }
   return new Uint8Array(buffer)
 }

@@ -5,17 +5,21 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EXERCISE_REF_SCHEMA, EXERCISEAPI_PROVIDER, buildExerciseRef } from '../src/exerciseMatch.js'
 import { createExerciseCache } from '../src/exerciseCache.js'
+import { GENERIC_PLAN, replaceStrengthList, snapshotPlan } from '../src/plan.js'
+import { createStrengthState } from '../src/strength.js'
 import {
   HELP_BRIEF_CTA,
   HELP_SUMMARY_SCHEMA,
   HELP_TIP,
   SEARCH_DEBOUNCE_MS,
+  cloneHelpSummary,
   compactHelpSummary,
   defaultSearchQuery,
   editorLinkHtml,
   firstVideo,
   hasExerciseLink,
   helpSummaryFor,
+  isHelpSummary,
   isPickLinked,
   isExerciseCacheCold,
   linkedProviderName,
@@ -217,7 +221,33 @@ function memoryStore() {
   }
 }
 
-test('compactHelpSummary omite video y recorta howTo; sheet breve no pega a la red', () => {
+function linkedPushLocal(extra = {}) {
+  return {
+    id: 'demo-flexion-suelo',
+    name: 'Flexiones',
+    cue: '2×6; cuerpo alineado',
+    sets: 2,
+    repsMin: 6,
+    repsMax: 6,
+    exerciseRef: {
+      schema: EXERCISE_REF_SCHEMA,
+      localId: 'demo-flexion-suelo',
+      localName: 'Flexiones',
+      canonicalName: 'push-up',
+      providers: {
+        [EXERCISEAPI_PROVIDER]: {
+          id: 'Push_Up',
+          name: 'Push Up',
+          matchedAt: '2026-11-29T15:30:00.000Z',
+          matchMethod: 'search',
+        },
+      },
+    },
+    ...extra,
+  }
+}
+
+test('compactHelpSummary conserva videoUrl https y recorta howTo; sheet breve no pega a la red', () => {
   const summary = compactHelpSummary(PUSH_DETAIL, { fetchedAt: '2026-11-29T20:00:00.000Z' })
   assert.equal(summary.schema, HELP_SUMMARY_SCHEMA)
   assert.equal(summary.providerId, 'Push_Up')
@@ -225,6 +255,7 @@ test('compactHelpSummary omite video y recorta howTo; sheet breve no pega a la r
   assert.equal(summary.overview, 'Builds pushing strength.')
   assert.deepEqual(summary.howTo, ['Hands under shoulders', 'Lower with control', 'Press up', 'Lock elbows'])
   assert.equal(summary.fetchedAt, '2026-11-29T20:00:00.000Z')
+  assert.equal(summary.videoUrl, 'https://cdn.exerciseapi.dev/v1/x.mp4')
   assert.equal('videos' in summary, false)
   assert.equal('exerciseTips' in summary, false)
   const html = sheetBriefHtml({
@@ -236,6 +267,7 @@ test('compactHelpSummary omite video y recorta howTo; sheet breve no pega a la r
   assert.match(html, /Hands under shoulders/)
   assert.match(html, /data-ex-help-more/)
   assert.match(html, new RegExp(HELP_BRIEF_CTA))
+  assert.doesNotMatch(html, /data-ex-video/)
   assert.doesNotMatch(html, /cdn\.exerciseapi/)
   assert.doesNotMatch(html, /demo-video/)
   const localOnly = sheetBriefHtml({
@@ -244,6 +276,93 @@ test('compactHelpSummary omite video y recorta howTo; sheet breve no pega a la r
   assert.match(localOnly, /Flexiones/)
   assert.match(localOnly, /2×6; cuerpo alineado/)
   assert.match(localOnly, /data-ex-help-more/)
+})
+
+test('videoUrl https sobrevive compact → plan → snapshot → createStrengthState', () => {
+  const summary = compactHelpSummary(PUSH_DETAIL, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  assert.equal(cloneHelpSummary(summary).videoUrl, summary.videoUrl)
+  const plan = snapshotPlan(GENERIC_PLAN)
+  const upper = plan.strength.upper.map((item) => (
+    item.id === 'demo-flexion-suelo' ? { ...item, helpSummary: summary } : item
+  ))
+  const saved = replaceStrengthList(plan, 'upper', upper)
+  assert.equal(saved.ok, true)
+  const snap = snapshotPlan(saved.plan)
+  const flex = snap.strength.upper.find((item) => item.id === 'demo-flexion-suelo')
+  assert.equal(flex.helpSummary.videoUrl, 'https://cdn.exerciseapi.dev/v1/x.mp4')
+  const state = createStrengthState({ planSnapshot: snap, legsWeek: 1 })
+  const live = state.exercises.find((item) => item.id === 'demo-flexion-suelo')
+  assert.equal(live.helpSummary.videoUrl, 'https://cdn.exerciseapi.dev/v1/x.mp4')
+})
+
+test('sheetBriefHtml muestra Ver video solo con vínculo y videoUrl https', () => {
+  const summary = compactHelpSummary(PUSH_DETAIL, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  const html = sheetBriefHtml({ local: linkedPushLocal(), summary })
+  assert.match(html, /data-ex-video/)
+  assert.match(html, /rel="noopener noreferrer"/)
+  assert.match(html, /target="_blank"/)
+  assert.match(html, /href="https:\/\/cdn\.exerciseapi\.dev\/v1\/x\.mp4"/)
+  assert.match(html, />Ver video</)
+})
+
+test('helpSummaryFor completa videoUrl desde caché si el resumen guardado no lo trae', () => {
+  const local = linkedPushLocal()
+  const stored = compactHelpSummary({ ...PUSH_DETAIL, videos: [] }, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  assert.equal('videoUrl' in stored, false)
+  const cache = createExerciseCache({ storage: memoryStore() })
+  cache.set('detail:Push_Up', PUSH_DETAIL)
+  cache.set(`ref:${EXERCISEAPI_PROVIDER}:Push_Up`, PUSH_DETAIL)
+  const filled = helpSummaryFor({ ...local, helpSummary: stored }, cache)
+  assert.equal(filled.videoUrl, 'https://cdn.exerciseapi.dev/v1/x.mp4')
+  assert.equal(isHelpSummary(stored), true)
+})
+
+test('videoUrl inseguro o ejercicio sin vincular no pintan el enlace', () => {
+  const base = compactHelpSummary({ ...PUSH_DETAIL, videos: [] }, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  const http = cloneHelpSummary({ ...base, videoUrl: 'http://cdn.example/x.mp4' })
+  const js = cloneHelpSummary({ ...base, videoUrl: 'javascript:alert(1)' })
+  const tooLong = cloneHelpSummary({ ...base, videoUrl: `https://cdn.example/${'a'.repeat(500)}.mp4` })
+  assert.equal(http.videoUrl, undefined)
+  assert.equal(js.videoUrl, undefined)
+  assert.equal(tooLong.videoUrl, undefined)
+  assert.equal('videoUrl' in http, false)
+
+  const linkedBad = sheetBriefHtml({
+    local: linkedPushLocal(),
+    summary: { ...base, videoUrl: 'http://cdn.example/x.mp4' },
+  })
+  assert.doesNotMatch(linkedBad, /data-ex-video/)
+  assert.doesNotMatch(linkedBad, /cdn\.example/)
+
+  const unlinked = sheetBriefHtml({
+    local: { id: 'demo-flexion-suelo', name: 'Flexiones' },
+    summary: compactHelpSummary(PUSH_DETAIL, { fetchedAt: '2026-11-29T20:00:00.000Z' }),
+  })
+  assert.doesNotMatch(unlinked, /data-ex-video/)
+  assert.doesNotMatch(unlinked, /cdn\.exerciseapi/)
+})
+
+test('resumen viejo sin videoUrl sigue siendo isHelpSummary', () => {
+  const old = {
+    schema: HELP_SUMMARY_SCHEMA,
+    name: 'Push Up',
+    overview: 'Builds pushing strength.',
+    howTo: ['Hands under shoulders'],
+    fetchedAt: '2026-11-29T20:00:00.000Z',
+    providerId: 'Push_Up',
+  }
+  assert.equal(isHelpSummary(old), true)
+  const cloned = cloneHelpSummary(old)
+  assert.equal('videoUrl' in cloned, false)
+  assert.equal(isHelpSummary(cloned), true)
+})
+
+test('hoja sheet-modal respeta safe-area y --app-height', () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'styles.css'), 'utf8')
+  assert.match(css, /\.modal\.sheet-modal\s*\{[^}]*padding-top:\s*var\(--sat\)/)
+  assert.match(css, /max-height:\s*min\(86%,\s*calc\(var\(--app-height,\s*100dvh\)\s*-\s*var\(--sat\)\s*-\s*24px\)\)/)
+  assert.match(css, /\.sheet-head\s*\{[^}]*flex:\s*none/)
+  assert.doesNotMatch(css, /#dlg-exercise-search \.sheet \{ max-height: 92%/)
 })
 
 test('resumen sin red: helpSummary persistido o caché fresca convertible', () => {

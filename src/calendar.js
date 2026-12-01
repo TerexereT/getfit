@@ -363,34 +363,84 @@ export function pendingSlot({ slots, sessions, now, skipped = [], lookbackDays =
   return best
 }
 
-/**
- * Al empezar: el ISO de la salida de hoy si está libre (también antes de su hora);
- * si no, el de la pendiente; si no, null.
- */
-export function plannedForStart({ slots, sessions, now, skipped = [], timeZone = TIME_ZONE } = {}) {
-  if (!Number.isFinite(now)) return null
-  const zone = zoneOf(timeZone)
-  const list = Array.isArray(slots) ? slots : []
-  const skippedIds = skipSet(skipped)
-  let today
-  try {
-    today = localDayOfMs(now, zone)
-  } catch {
-    return null
-  }
+function slotOnLocalDay(list, ymd, zone) {
   for (const slot of list) {
     if (!slot || typeof slot.atIso !== 'string') continue
-    if (typeof slot.id === 'string' && skippedIds.has(slot.id)) continue
     if (isoMs(slot.atIso) == null) continue
+    let slotYmd
+    try {
+      slotYmd = localYmd(slot.atIso, zone)
+    } catch {
+      continue
+    }
+    if (slotYmd === ymd) return slot
+  }
+  return null
+}
+
+function earliestFutureUncovered(list, sessions, now, zone) {
+  let best = null
+  let bestMs = Infinity
+  for (const slot of list) {
+    if (!slot || typeof slot.atIso !== 'string') continue
+    const atMs = isoMs(slot.atIso)
+    if (atMs == null || atMs <= now) continue
     let ymd
     try {
       ymd = localYmd(slot.atIso, zone)
     } catch {
       continue
     }
-    if (ymd !== today) continue
     if (dayCovered(sessions, ymd, zone)) continue
-    return slot.atIso
+    if (atMs < bestMs) {
+      best = slot
+      bestMs = atMs
+    }
   }
+  return best
+}
+
+/**
+ * Próxima salida para «Hoy»: el slot de hoy si el día no está cubierto
+ * (aunque la hora haya pasado y aunque esté en skippedSlots);
+ * si no, el primero con atMs > now en un día no cubierto; si no, null.
+ * No muta los argumentos. No filtra skippedSlots.
+ * @returns {{slot: object|null, todayDone: boolean}}
+ */
+export function nextOutingSlot({ slots, sessions, now, timeZone = TIME_ZONE } = {}) {
+  const zone = zoneOf(timeZone)
+  const list = Array.isArray(slots) ? slots : []
+  if (!Number.isFinite(now)) return { slot: null, todayDone: false }
+  let today
+  try {
+    today = localDayOfMs(now, zone)
+  } catch {
+    return { slot: null, todayDone: false }
+  }
+  const todayDone = dayCovered(sessions, today, zone)
+  if (!todayDone) {
+    const todays = slotOnLocalDay(list, today, zone)
+    if (todays) return { slot: todays, todayDone }
+  }
+  return { slot: earliestFutureUncovered(list, sessions, now, zone), todayDone }
+}
+
+/**
+ * Al empezar: el ISO de la salida de hoy si está libre (también antes de su hora,
+ * y aunque esté en skippedSlots); si no, el de la pendiente; si no, null.
+ * Los omitidos de días anteriores siguen fuera vía pendingSlot.
+ */
+export function plannedForStart({ slots, sessions, now, skipped = [], timeZone = TIME_ZONE } = {}) {
+  if (!Number.isFinite(now)) return null
+  const zone = zoneOf(timeZone)
+  const list = Array.isArray(slots) ? slots : []
+  let today
+  try {
+    today = localDayOfMs(now, zone)
+  } catch {
+    return null
+  }
+  const todays = slotOnLocalDay(list, today, zone)
+  if (todays && !dayCovered(sessions, today, zone)) return todays.atIso
   return pendingSlot({ slots: list, sessions, now, skipped, timeZone: zone })?.atIso ?? null
 }

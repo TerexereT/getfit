@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { keysFor } from '../src/config.js'
-import { createStrengthState } from '../src/strength.js'
+import { confirmSet, createStrengthState } from '../src/strength.js'
 import { GENERIC_PLAN, snapshotPlan } from '../src/plan.js'
+import { createBroStrength } from '../src/spoterSession.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const appSrc = readFileSync(join(root, 'src/app.js'), 'utf8')
@@ -64,6 +65,14 @@ function readLiveShape(raw) {
     if (Number.isFinite(data.setStartedAt)) next.setStartedAt = data.setStartedAt
     if (data.pendingGap && typeof data.pendingGap === 'object') next.pendingGap = data.pendingGap
     if (typeof data.restingExerciseId === 'string') next.restingExerciseId = data.restingExerciseId
+    if (data.bro && typeof data.bro === 'object' && Array.isArray(data.bro.state?.exercises)) {
+      next.bro = {
+        state: data.bro.state,
+        broId: data.bro.broId,
+        startIndex: Number.isInteger(data.bro.startIndex) ? data.bro.startIndex : 0,
+      }
+    }
+    if (typeof data.broSavedId === 'string' && data.broSavedId) next.broSavedId = data.broSavedId
     return next
   } catch {
     return emptyLive()
@@ -105,15 +114,149 @@ test('live corrupto cae a emptyLive sin lanzar', () => {
   assert.deepEqual(readLiveShape('"x"'), emptyLive())
 })
 
+test('round-trip live.bro y broSavedId; exercises inválido se descarta', () => {
+  const plan = snapshotPlan(GENERIC_PLAN, { legsWeek: 1 })
+  const bro = createBroStrength({ planSnapshot: plan, legsWeek: 1, broId: 'bro-1', startIndex: 1 })
+  bro.state = confirmSet(bro.state, bro.state.exercises[1].id, null, { startedAt: 1_000, now: 4_000 })
+  const restored = readLiveShape(JSON.stringify({
+    strength: null,
+    view: 'fuerza',
+    scheduledIds: [],
+    focusIndex: 1,
+    bro,
+    broSavedId: 'sess-bro',
+  }))
+  assert.equal(restored.bro.broId, 'bro-1')
+  assert.equal(restored.bro.startIndex, 1)
+  assert.equal(restored.broSavedId, 'sess-bro')
+  assert.equal(restored.bro.state.exercises[1].sets.length, 1)
+  const dropped = readLiveShape(JSON.stringify({
+    view: 'fuerza',
+    bro: { broId: 'bro-1', startIndex: 0, state: { exercises: null } },
+    broSavedId: 12,
+  }))
+  assert.equal(dropped.bro, undefined)
+  assert.equal(dropped.broSavedId, undefined)
+})
+
+test('partner: turno, confirm del bro, n/N por ejercicio, resumen y guardado', () => {
+  assert.match(fnBody('whoseTurn'), /live\.spoter\?\.focusId/)
+  assert.match(fnBody('whoseTurn'), /playTargetId/)
+  assert.match(fnBody('whoseTurn'), /activeUserId/)
+  assert.match(fnBody('stateOf'), /live\.bro\?\.state/)
+  assert.match(fnBody('setStateOf'), /live\.bro\.state = next/)
+  const confirm = fnBody('confirmSpoterSet')
+  assert.match(confirm, /id === activeUserId/)
+  assert.match(confirm, /live\.bro\.state = confirmSet\(\s*live\.bro\.state/)
+  assert.match(fnBody('ensureLiveSpoter'), /live\.bro\.broId !== cfg\.broId/)
+  assert.match(fnBody('ensureLiveSpoter'), /createBroStrength/)
+  assert.match(fnBody('personBoardProgress'), /personExerciseIndex/)
+  assert.match(fnBody('personBoardProgress'), /setsDone/)
+  assert.doesNotMatch(fnBody('paintSpoterBoard'), /marks \|\| \[\]\)\.filter\(\(mark\) => mark\.kind === 'set'\)\.length \+ 1/)
+  assert.match(fnBody('paintSpoterBoard'), /personBoardProgress/)
+  assert.match(fnBody('afterRestAdvance'), /spoterPeopleDone/)
+  assert.match(appSrc, /function maybeFinishSpoterOwner[\s\S]*?spoterPeopleDone/)
+  assert.match(fnBody('renderStrength'), /personExerciseIndex\(whoState/)
+  assert.match(fnBody('renderStrength'), /doneBtn\.hidden = ownerPending >= 0/)
+  assert.match(fnBody('renderStrength'), /resting:\s*rest\.active\s*&&\s*!spoterOn\(\)/)
+  assert.match(appSrc, /Turno de \$\{profileName\(who\)\}/)
+  assert.match(appSrc, /function strengthCard[\s\S]*?setStateOf\(who/)
+  assert.match(fnBody('renderSummary'), /strengthSetRowsHtml\(broStrength/)
+  assert.match(fnBody('renderSummary'), /No se guardan: activá Guardar en Rutina › Partner/)
+  assert.match(fnBody('saveSpoterSession'), /broSessionPayload/)
+  assert.match(fnBody('saveSpoterSession'), /resolveSpoterSaveBroId/)
+  assert.match(fnBody('saveSpoterSession'), /spaceKeys\(broId\)/)
+  assert.doesNotMatch(fnBody('saveSpoterSession'), /spaceKeys\(cfg\.broId\)/)
+  assert.match(fnBody('saveCurrentSession'), /saveSpoterSession/)
+  assert.match(fnBody('applyHelpSummaryToSession'), /patchLiveExercise/)
+  assert.match(fnBody('applyExerciseRefToSession'), /patchLiveExercise/)
+  assert.match(fnBody('patchLiveExercise'), /live\.bro\?\.state/)
+  assert.match(appSrc, /spoter-bro-save[\s\S]*?addEventListener\('click',\s*saveSpoterSession\)/)
+})
+
+test('addSpoterNow siembra join y persistSpoterFromUi usa off→on en sesión', () => {
+  const add = fnBody('addSpoterNow')
+  assert.match(add, /writeSpoter\(\s*\{\s*on:\s*true/)
+  assert.match(add, /joinSpoterMidSession/)
+  assert.match(add, /live\.spoter = r\.spoter/)
+  assert.match(add, /live\.bro = r\.bro/)
+  assert.match(add, /if \(r\.endSoloRest\) clearRest\(\)/)
+  assert.doesNotMatch(add, /live\.rest\s*=/)
+  assert.match(add, /ensureLiveSpoter\(\)/)
+  assert.match(add, /ensureSpoterTick\(\)/)
+  assert.match(add, /writeLive\(\)/)
+  assert.match(add, /renderStrength\(\)/)
+  const persist = fnBody('persistSpoterFromUi')
+  assert.match(persist, /wasOn/)
+  assert.match(persist, /sessionState && live\.strength && !wasOn && on/)
+  assert.match(persist, /addSpoterNow\(broId, broCanSave\)/)
+  const paint = fnBody('paintSpoterAdd')
+  assert.match(paint, /sessionState && live\.view === 'fuerza' && !spoterOn\(\)/)
+  assert.match(appSrc, /spoter-add-btn[\s\S]*?addEventListener\('click',\s*openSpoterPick\)/)
+  assert.match(appSrc, /spoter-pick-confirm[\s\S]*?addEventListener\('click',\s*confirmSpoterPick\)/)
+  assert.match(fnBody('openSpoterPick'), /name = 'spoter-pick-bro'/)
+  assert.match(fnBody('openSpoterPick'), /save\.checked = true/)
+})
+
+test('scheduleNow no arma scheduler si el play llega tarde fuera de cardio', () => {
+  const sched = fnBody('scheduleNow')
+  const thenAt = sched.indexOf('.then')
+  assert.ok(thenAt >= 0, 'startCueTrack es async')
+  assert.match(sched.slice(thenAt), /inCardioPhase\s*\(\)/)
+  assert.match(fnBody('goToStrength'), /cueTrackArmGen\s*\+=\s*1/)
+  assert.match(fnBody('arriveSession'), /cueTrackArmGen\s*\+=\s*1/)
+})
+
+test('commitActivateProfile force corta la pista como dropInMemorySession', () => {
+  const start = appSrc.indexOf('function commitActivateProfile')
+  const forceAt = appSrc.indexOf('force && sessionState', start)
+  assert.ok(forceAt >= 0, 'branch force')
+  const slice = appSrc.slice(forceAt, forceAt + 900)
+  assert.match(slice, /cancelAll\s*\(/)
+  assert.match(fnBody('dropInMemorySession'), /cancelAll\s*\(/)
+})
+
+test('goToStrength no suelta wake; el resumen sí', () => {
+  const go = fnBody('goToStrength')
+  assert.doesNotMatch(go, /releaseWakeLock/)
+  assert.match(go, /openSessionView\('fuerza'/)
+  assert.match(appSrc, /if \(view === 'fuerza'\) \{[\s\S]*?askWake\(\)/)
+  assert.match(appSrc, /else if \(view === 'resumen'\) \{[\s\S]*?releaseWakeLock/)
+})
+
 test('onVisible reanuda fuerza: no early-return ciego en strength-only', () => {
   const body = fnBody('onVisible')
   const resumeAt = body.indexOf('resumeRestIfNeeded')
+  const wakeAt = body.indexOf('askWake()')
   const returnAt = body.indexOf("mode === 'strength-only') return")
   assert.ok(resumeAt >= 0, 'debe llamar resumeRestIfNeeded')
+  assert.ok(wakeAt >= 0, 'debe pedir wake también en fuerza')
   assert.ok(returnAt > resumeAt, 'el return strength-only va después de reanudar')
+  assert.ok(returnAt > wakeAt, 'askWake va antes del return strength-only')
+  assert.match(body, /if \(live\.view !== 'resumen'\) askWake\(\)/)
   assert.match(body, /ensureLiveSpoter\s*\(/)
   assert.match(body, /ensureSpoterTick\s*\(/)
   assert.match(body, /renderStrength\s*\(/)
+})
+
+test('paintRest arma Sigue con restNextUp; renderStrength no toca el overlay', () => {
+  const paint = fnBody('paintRest')
+  assert.match(paint, /restFollowLabel\s*\(/)
+  const follow = fnBody('restFollowLabel')
+  assert.match(follow, /restNextUp\s*\(\s*live\.strength\s*,\s*live\.restingExerciseId\s*\)/)
+  assert.match(follow, /rest\.hint/)
+  const render = fnBody('renderStrength')
+  assert.doesNotMatch(render, /rest-overlay/)
+  assert.doesNotMatch(render, /overlay\.hidden/)
+  assert.match(render, /resting:\s*rest\.active\s*&&\s*!spoterOn\(\)/)
+  assert.match(fnBody('startRest'), /overlay\.hidden\s*=\s*false/)
+  assert.match(fnBody('clearRest'), /overlay\.hidden\s*=\s*true/)
+  assert.match(fnBody('resumeRestIfNeeded'), /overlay\.hidden\s*=\s*false/)
+  const persist = fnBody('persistHelpSummary')
+  assert.match(persist, /if \(live\.strength\) renderStrength\(\)/)
+  assert.doesNotMatch(persist, /restCued/)
+  assert.doesNotMatch(fnBody('confirmExerciseMatch'), /restCued|clearRest|startRest/)
+  assert.doesNotMatch(fnBody('clearExerciseMatch'), /restCued|clearRest|startRest/)
 })
 
 test('visibilitychange y pagehide flushean live+session', () => {

@@ -12,10 +12,10 @@ import { parseCacheName, remoteIsNewer, withTimeout } from './update.js'
 import { withBusy } from './busy.js'
 import { createStore } from './store.js'
 import { formatClock, routineSummary, routineTotals } from './format.js'
-import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor } from './routine.js'
+import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor, totalFixedMs } from './routine.js'
 import { countdownCue } from './cues.js'
 import * as session from './session.js'
-import { unlockAudio, playCue, setVolume, onStateChange, cancelAll, testSound, getAudioStatus, scheduler } from './audio.js'
+import { unlockAudio, playCue, setVolume, onStateChange, cancelAll, testSound, getAudioStatus, scheduler, startCueTrack, stopCueTrack, isCueTrackActive } from './audio.js'
 import { requestWakeLock, releaseWakeLock, vibrate, capabilities, probeWakeLock } from './device.js'
 import { applyViewport, measureCssViewportHeights, measureEnvTopPx } from './viewport.js'
 import { buildReport } from './diag.js'
@@ -29,7 +29,7 @@ import {
   blankStrengthExercise,
   exerciseNameFromSnapshot,
 } from './plan.js'
-import { TIME_ZONE, localYmd, zonedIso, plannedSlots, pendingSlot, plannedForStart } from './calendar.js'
+import { TIME_ZONE, localYmd, zonedIso, plannedSlots, pendingSlot, plannedForStart, nextOutingSlot } from './calendar.js'
 import { suggestNext } from './progression.js'
 import {
   createStrengthState,
@@ -48,6 +48,7 @@ import {
   REST_TAIL_MS,
   restClosedAt,
   restNextSetAt,
+  restNextUp,
   hasApplicableStrength,
 } from './strength.js'
 import {
@@ -55,12 +56,20 @@ import {
   listSessions,
   getSession,
   editSession,
+  deleteSession,
   acceptLevel,
   rangeBounds,
   sessionDateMs,
   buildHistoryFocus,
   resolveHistoryFocus,
 } from './history.js'
+import {
+  createBroStrength,
+  personExerciseIndex,
+  broSessionPayload,
+  joinSpoterMidSession,
+  resolveSpoterSaveBroId,
+} from './spoterSession.js'
 import {
   sanitizeConfig,
   seedFor,
@@ -210,6 +219,7 @@ let wakeBanner = null
 let updateWorker = null
 let updateBanner = null
 let testGen = 0
+let cueTrackArmGen = 0
 const testTimers = []
 let updateArmed = false
 let installGate = false
@@ -240,6 +250,27 @@ const DOW_SHORT = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
 
 function el(id) {
   return document.getElementById(id)
+}
+
+function lockEditAssist(field) {
+  field.setAttribute('autocomplete', 'off')
+  field.setAttribute('autocorrect', 'off')
+  field.setAttribute('autocapitalize', 'off')
+  field.setAttribute('spellcheck', 'false')
+}
+
+function clearEditableHistory() {
+  const focused = document.activeElement
+  for (const field of document.querySelectorAll(
+    'input[type=text], input[type=search], input[type=number], input[type=tel], input:not([type]), textarea',
+  )) {
+    field.value = field.value
+    if (field === focused) field.blur()
+  }
+}
+
+function clearHistoryOnModalClose(modal) {
+  if (modal?.id === 'dlg-exercise-search' || modal?.id === 'dlg-bug') clearEditableHistory()
 }
 
 function setText(node, text) {
@@ -325,6 +356,7 @@ function restoreFocus(node) {
 
 function closeModal(modal) {
   if (!modal || modal.hidden) return
+  clearHistoryOnModalClose(modal)
   const back = modalReturn.get(modal) || null
   modal.hidden = true
   modalReturn.delete(modal)
@@ -335,6 +367,7 @@ function closeDialogs() {
   const open = [...document.querySelectorAll('.modal')].filter((modal) => !modal.hidden)
   const back = open.reduce((found, modal) => modalReturn.get(modal) || found, null)
   for (const modal of open) {
+    clearHistoryOnModalClose(modal)
     modal.hidden = true
     modalReturn.delete(modal)
   }
@@ -349,6 +382,7 @@ function openDialog(id) {
   if (owner) back = modalReturn.get(owner) || null
   for (const node of document.querySelectorAll('.modal')) {
     if (node.hidden) continue
+    clearHistoryOnModalClose(node)
     node.hidden = true
     modalReturn.delete(node)
   }
@@ -499,12 +533,14 @@ function openSessionView(name, { replace = true } = {}) {
   if (view === 'fuerza') {
     resumeRestIfNeeded()
     renderStrength()
+    askWake()
   }
   else if (view === 'resumen') {
     clearRest()
     clearGapClock()
     flushDead()
     clearSpoterTick()
+    Promise.resolve(releaseWakeLock()).catch(() => {})
     renderSummary()
   } else if (view === 'traslado') {
     clearRest()
@@ -558,6 +594,7 @@ function dropInMemorySession() {
   try { clearGapClock() } catch { /* ok */ }
   try { clearSpoterTick() } catch { /* ok */ }
   try { clearAudioWatch() } catch { /* ok */ }
+  try { cancelAll() } catch { /* ok */ }
   Promise.resolve(releaseWakeLock()).catch(() => {})
   sessionState = null
 }
@@ -1004,7 +1041,56 @@ function ensureLiveSpoter() {
   ensureClock(activeUserId)
   ensureClock(cfg.broId)
   ensureClock(SPOTER_DEAD)
+  if (!live.bro || live.bro.broId !== cfg.broId) {
+    const snap = sessionState?.planSnapshot || store.getPlan()
+    const legsWeek = live.strength?.legsWeek ?? store.getSettings()?.legsWeek
+    const startIndex = Number.isInteger(live.focusIndex) ? live.focusIndex : 0
+    live.bro = createBroStrength({ planSnapshot: snap, legsWeek, broId: cfg.broId, startIndex })
+    live.broSavedId = null
+  }
   return live.spoter
+}
+
+function whoseTurn(now) {
+  if (!spoterOn()) return activeUserId
+  return live.spoter?.focusId || playTargetId(now) || activeUserId
+}
+
+function stateOf(who) {
+  if (spoterOn() && who && who !== activeUserId && live.bro?.state) return live.bro.state
+  return live.strength
+}
+
+function setStateOf(who, next) {
+  if (spoterOn() && who && who !== activeUserId) {
+    if (!live.bro) return
+    live.bro.state = next
+    return
+  }
+  live.strength = next
+}
+
+function spoterPeopleDone() {
+  const ownerIdx = personExerciseIndex(live.strength, 0)
+  if (!spoterOn() || !live.bro) return ownerIdx < 0
+  return ownerIdx < 0 && personExerciseIndex(live.bro.state, live.bro.startIndex) < 0
+}
+
+function personBoardProgress(id) {
+  const isBro = Boolean(id && id !== activeUserId)
+  const state = isBro ? live.bro?.state : live.strength
+  const startIndex = isBro ? (live.bro?.startIndex ?? 0) : 0
+  const idx = personExerciseIndex(state, startIndex)
+  const exercises = Array.isArray(state?.exercises) ? state.exercises : []
+  if (!exercises.length) return { n: 0, total: 0 }
+  const exercise = idx < 0 ? exercises[exercises.length - 1] : exercises[idx]
+  const total = exercise?.prescribedSets || 0
+  if (!total) return { n: 0, total: 0 }
+  if (idx < 0) return { n: total, total }
+  const done = exercise.side === 'LR'
+    ? Math.min(setsDone(exercise, 'L'), setsDone(exercise, 'R'))
+    : setsDone(exercise)
+  return { n: Math.min(done + 1, total), total }
 }
 
 function inSpoterSet(id) {
@@ -1155,8 +1241,6 @@ function paintSpoterBoard() {
   const dead = clockOf(SPOTER_DEAD)
   const deadLive = Number.isFinite(dead?.deadStartedAt) ? Math.round((now - dead.deadStartedAt) / 1000) : 0
   const deadSec = (dead?.marks || []).reduce((sum, mark) => sum + (mark.kind === 'dead' ? mark.sec : 0), 0) + deadLive
-  const exercise = live.strength?.exercises?.[live.focusIndex]
-  const total = exercise?.prescribedSets || 0
   host.hidden = false
   host.replaceChildren()
   const card = (id, slot) => {
@@ -1178,7 +1262,7 @@ function paintSpoterBoard() {
     const cue = Number.isFinite(end) ? countdownCue(end - now, 'finish') : null
     const restLabel = leftMs > 0 ? formatClock(Math.ceil(leftMs / 1000)) : (end ? '0:00' : '—')
     const showPlay = target === id
-    const n = (clock?.marks || []).filter((mark) => mark.kind === 'set').length + 1
+    const { n, total } = personBoardProgress(id)
     const focused = live.spoter.focusId === id && running.length === 2
     const article = document.createElement('article')
     article.className = `duo-person${inSetNow ? ' active' : ''}${focused ? ' focused' : ''}${running.length === 2 && inSetNow ? ' switchable' : ''}`
@@ -1266,6 +1350,7 @@ function onSpoterFocus(id) {
 }
 
 function confirmSpoterSet(exercise, side) {
+  ensureLiveSpoter()
   const id = live.spoter?.focusId
   const clock = clockOf(id)
   if (!id || !clock?.running) return false
@@ -1286,6 +1371,8 @@ function confirmSpoterSet(exercise, side) {
     live.strength = confirmSet(live.strength, exercise.id, side, { now, startedAt })
     live.restingExerciseId = exercise.id
     live.rest = { startedAt: now, endsAt: clock.restEndsAt, endedAt: null }
+  } else if (live.bro?.state) {
+    live.bro.state = confirmSet(live.bro.state, exercise.id, side, { now, startedAt })
   }
   writeLive()
   return true
@@ -1308,11 +1395,12 @@ function closeSpoterOwnerRest(now = Date.now()) {
 
 function maybeFinishSpoterOwner(now = Date.now()) {
   if (!spoterOn() || !live.strength || live.view === 'resumen') return
+  ensureLiveSpoter()
   const clock = clockOf(activeUserId)
   if (!clock || !Number.isFinite(clock.restEndsAt)) return
   if (now < clock.restEndsAt + REST_TAIL_MS) return
   closeSpoterOwnerRest(now)
-  if (currentExerciseIndex(live.strength) < 0) {
+  if (spoterPeopleDone()) {
     openSessionView('resumen', { replace: true })
   }
 }
@@ -1397,6 +1485,14 @@ function readLive() {
     if (Number.isFinite(data.setStartedAt)) next.setStartedAt = data.setStartedAt
     if (data.pendingGap && typeof data.pendingGap === 'object') next.pendingGap = data.pendingGap
     if (typeof data.restingExerciseId === 'string') next.restingExerciseId = data.restingExerciseId
+    if (data.bro && typeof data.bro === 'object' && Array.isArray(data.bro.state?.exercises)) {
+      next.bro = {
+        state: data.bro.state,
+        broId: data.bro.broId,
+        startIndex: Number.isInteger(data.bro.startIndex) ? data.bro.startIndex : 0,
+      }
+    }
+    if (typeof data.broSavedId === 'string' && data.broSavedId) next.broSavedId = data.broSavedId
     return next
   } catch {
     return emptyLive()
@@ -1445,11 +1541,23 @@ function clearGapClock() {
   }
 }
 
+function restFollowLabel() {
+  if (!live.strength || typeof live.restingExerciseId !== 'string') {
+    return rest.hint || 'Siguiente serie'
+  }
+  const next = restNextUp(live.strength, live.restingExerciseId)
+  if (next.kind === 'set') {
+    return `Sigue: Serie ${next.setNumber} de ${next.totalSets} · ${next.name}`
+  }
+  if (next.kind === 'exercise') return `Sigue: ${next.name}`
+  return 'Sigue: Resumen'
+}
+
 function paintRest() {
   const remainingMs = rest.endsAt - Date.now()
   const left = Math.max(0, Math.ceil(remainingMs / 1000))
   setText(el('rest-time'), formatClock(left))
-  setText(el('rest-hint'), rest.hint || 'Siguiente serie')
+  setText(el('rest-hint'), restFollowLabel())
   const cue = countdownCue(remainingMs, 'start')
   const cueEl = el('rest-cue')
   if (cueEl) cueEl.textContent = cue?.label || ''
@@ -1576,8 +1684,9 @@ function ensureStrengthFocus() {
 
 function afterRestAdvance() {
   if (!live.strength) return
+  if (spoterOn()) ensureLiveSpoter()
   ensureStrengthFocus()
-  if (currentExerciseIndex(live.strength) < 0) {
+  if (spoterPeopleDone()) {
     openSessionView('resumen', { replace: true })
     return
   }
@@ -1838,9 +1947,11 @@ function plannedCalendar(now = Date.now()) {
 
 function nextOuting() {
   const now = Date.now()
-  return plannedCalendar(now)
-    .filter((day) => Date.parse(day.atIso) >= now)
-    .sort((a, b) => a.atIso.localeCompare(b.atIso))[0] || null
+  return nextOutingSlot({
+    slots: plannedCalendar(now),
+    sessions: store.listHistory(),
+    now,
+  })
 }
 
 function formatOuting(iso) {
@@ -1878,7 +1989,7 @@ function renderHome() {
   const settings = store.getSettings()
   const plan = store.getPlan()
   const level = activeLevelOf(plan, settings)
-  const outing = nextOuting()
+  const { slot: outing, todayDone } = nextOuting()
   const reminder = applyReminderSync()
   const banner = el('manual-banner')
   if (banner) banner.hidden = reminder.mode !== 'manual'
@@ -1886,6 +1997,10 @@ function renderHome() {
   paintOtherSessionBanner()
   paintPendingCard()
   syncPlayFab()
+  const todayNote = el('today-done-note')
+  if (todayNote) todayNote.hidden = !todayDone
+  const startLabel = el('start-label')
+  if (startLabel) startLabel.textContent = todayDone ? 'Empezar otra' : 'Empezar salida'
   setText(el('h-title'), outing ? formatOuting(outing.atIso) : 'Sin salida planificada')
   setText(el('h-desc'), `${TIME_ZONE} · 1,5 km de ida al parque (dato informativo, sin GPS).`)
   setText(el('h-level'), `Nivel ${level.id}`)
@@ -2194,6 +2309,8 @@ function renderSettings() {
     engineMedia.checked = settings.engine === 'media'
   }
   el('vol').value = String(Math.round(settings.volume * 100))
+  const bgBeeps = el('bg-beeps')
+  if (bgBeeps) bgBeeps.checked = settings.bgBeeps === true
   setVolume(settings.volume)
   renderCap('cap-mix', caps.audioSession, 'Disponible', 'No disponible')
   renderCap('cap-wake', caps.wakeLock, 'Disponible', 'No disponible')
@@ -2266,13 +2383,86 @@ function renderSpoterSettings() {
   }
 }
 
+function addSpoterNow(broId, canSave) {
+  writeSpoter({ on: true, broId, broCanSave: canSave === true })
+  const cfg = readSpoter()
+  const r = joinSpoterMidSession({
+    strength: live.strength,
+    rest: live.rest,
+    ownerId: activeUserId,
+    broId: cfg.broId,
+    focusIndex: Number.isInteger(live.focusIndex) ? live.focusIndex : 0,
+    planSnapshot: sessionState?.planSnapshot || store.getPlan(),
+    legsWeek: live.strength?.legsWeek ?? store.getSettings()?.legsWeek,
+    now: Date.now(),
+  })
+  if (!r) return
+  live.spoter = r.spoter
+  live.bro = r.bro
+  if (r.endSoloRest) clearRest()
+  ensureLiveSpoter()
+  ensureSpoterTick()
+  writeLive()
+  renderStrength()
+}
+
+function paintSpoterAdd() {
+  const host = el('spoter-add')
+  if (!host) return
+  const show = Boolean(sessionState && live.view === 'fuerza' && !spoterOn())
+  host.hidden = !show
+  if (!show) return
+  const others = otherProfiles()
+  const empty = el('spoter-add-empty')
+  const btn = el('spoter-add-btn')
+  if (empty) empty.hidden = others.length > 0
+  if (btn) btn.hidden = others.length === 0
+}
+
+function openSpoterPick() {
+  const others = otherProfiles()
+  if (!sessionState || spoterOn() || others.length === 0) return
+  const list = el('spoter-pick-list')
+  if (!list) return
+  list.replaceChildren()
+  others.forEach((user, index) => {
+    const label = document.createElement('label')
+    const input = document.createElement('input')
+    input.type = 'radio'
+    input.name = 'spoter-pick-bro'
+    input.value = user.id
+    if (index === 0) input.checked = true
+    label.append(input, document.createTextNode(user.name))
+    list.append(label)
+  })
+  const save = el('spoter-pick-save')
+  if (save) save.checked = true
+  openDialog('dlg-spoter-pick')
+}
+
+function confirmSpoterPick() {
+  const others = otherProfiles()
+  const broId = document.querySelector('input[name="spoter-pick-bro"]:checked')?.value || others[0]?.id || null
+  const canSave = el('spoter-pick-save')?.checked === true
+  closeModal(el('dlg-spoter-pick'))
+  if (!broId) return
+  addSpoterNow(broId, canSave)
+  renderSpoterSettings()
+}
+
 function persistSpoterFromUi() {
   const others = otherProfiles()
+  const wasOn = spoterOn()
   const on = el('spoter-on')?.checked === true && others.length > 0
   const broId = el('spoter-bro')?.value || others[0]?.id || null
   const broCanSave = el('spoter-save')?.checked === true
-  writeSpoter({ on, broId, broCanSave })
+  if (sessionState && live.strength && !wasOn && on) {
+    addSpoterNow(broId, broCanSave)
+  } else {
+    writeSpoter({ on, broId, broCanSave })
+  }
   renderSpoterSettings()
+  paintSpoterAdd()
 }
 
 function setRadio(name, value) {
@@ -2578,14 +2768,27 @@ function findHelpExercise(exerciseId) {
   return state.exercises.find((item) => item.id === exerciseId) || null
 }
 
+function patchLiveExercise(exerciseId, apply) {
+  let wrote = false
+  const patchState = (state) => {
+    if (!state || !Array.isArray(state.exercises)) return state
+    const next = structuredClone(state)
+    const row = next.exercises.find((item) => item.id === exerciseId)
+    if (!row) return state
+    apply(row)
+    wrote = true
+    return next
+  }
+  if (live.strength) live.strength = patchState(live.strength)
+  if (live.bro?.state) live.bro.state = patchState(live.bro.state)
+  if (wrote) writeLive()
+}
+
 function applyHelpSummaryToSession(exerciseId, summary) {
-  if (!live.strength) return
-  live.strength = structuredClone(live.strength)
-  const row = live.strength.exercises.find((item) => item.id === exerciseId)
-  if (!row) return
-  if (summary) row.helpSummary = structuredClone(summary)
-  else delete row.helpSummary
-  writeLive()
+  patchLiveExercise(exerciseId, (row) => {
+    if (summary) row.helpSummary = structuredClone(summary)
+    else delete row.helpSummary
+  })
 }
 
 function persistHelpSummary(exerciseId, listKey, summary) {
@@ -2603,6 +2806,7 @@ function persistHelpSummary(exerciseId, listKey, summary) {
   if (helpCtx?.local?.id === exerciseId) {
     helpCtx.local = { ...helpCtx.local, helpSummary: compact }
   }
+  if (live.strength) renderStrength()
   return true
 }
 
@@ -2754,13 +2958,10 @@ function openExerciseSearch(ctx, { q } = {}) {
 }
 
 function applyExerciseRefToSession(exerciseId, nextRef) {
-  if (!live.strength) return
-  live.strength = structuredClone(live.strength)
-  const row = live.strength.exercises.find((item) => item.id === exerciseId)
-  if (!row) return
-  if (nextRef) row.exerciseRef = structuredClone(nextRef)
-  else delete row.exerciseRef
-  writeLive()
+  patchLiveExercise(exerciseId, (row) => {
+    if (nextRef) row.exerciseRef = structuredClone(nextRef)
+    else delete row.exerciseRef
+  })
 }
 
 function persistExerciseRef(exerciseId, listKey, nextRef) {
@@ -3092,7 +3293,7 @@ function openJornadaDialog() {
   const canStart = !strengthOnly || hasApplicableStrength(snap, settings.legsWeek)
   const levelId = snap.levelId || settings.activeLevelId
   const level = (snap.levels || []).find((row) => row.id === levelId) || activeLevelOf(snap, settings)
-  const outing = nextOuting()
+  const { slot: outing, todayDone } = nextOuting()
   const routineLabel = el('dlg-j-routine')
   const manual = activeManualRoutine(config, settings)
   const routineSummaryText = manual?.name || routineStagesSummary(config, snap.levels)
@@ -3102,6 +3303,11 @@ function openJornadaDialog() {
   if (walk) walk.hidden = strengthOnly
   const startBtn = el('dlg-start')
   if (startBtn) startBtn.disabled = !canStart
+  const todayDoneNote = el('dlg-j-today-done')
+  if (todayDoneNote) {
+    todayDoneNote.hidden = !todayDone
+    todayDoneNote.textContent = todayDone ? 'Hoy ya registraste una salida' : ''
+  }
   if (strengthOnly) {
     setText(el('dlg-j-t'), 'Fuerza')
     setText(el('dlg-j-copy'), canStart
@@ -3645,14 +3851,44 @@ function showWakeBanner() {
   el('banners').append(wakeBanner)
 }
 
+function inCardioPhase() {
+  return Boolean(
+    sessionState &&
+    sessionState.pausedAt == null &&
+    sessionState.mode !== 'strength-only' &&
+    !sessionState.arrivedAt,
+  )
+}
+
 function scheduleNow() {
   const routine = currentRoutine()
   if (!routine || !sessionState || sessionState.pausedAt != null) return
-  scheduler.setCues(cuesFor(buildTimeline(routine)))
-  scheduler.tick(session.elapsed(sessionState, Date.now()))
+  const timeline = buildTimeline(routine)
+  const cues = cuesFor(timeline)
+  const fromMs = session.elapsed(sessionState, Date.now())
+  const settings = store.getSettings()
+  const toMs = totalFixedMs(timeline)
+  const wantTrack = Boolean(settings.bgBeeps) && inCardioPhase() && fromMs < toMs
+  const gen = ++cueTrackArmGen
+  if (wantTrack) {
+    cancelAll()
+    scheduler.setCues([])
+    Promise.resolve(startCueTrack({ cues, fromMs, toMs, volume: settings.volume })).then((ok) => {
+      if (gen !== cueTrackArmGen) return
+      if (ok) return
+      if (!inCardioPhase()) return
+      scheduler.setCues(cues)
+      scheduler.tick(session.elapsed(sessionState, Date.now()))
+    })
+    return
+  }
+  if (isCueTrackActive()) stopCueTrack()
+  scheduler.setCues(cues)
+  scheduler.tick(fromMs)
 }
 
 function beginRun(mode) {
+  clearEditableHistory()
   const settings = store.getSettings()
   const snap = snapshotForRun()
   const levelId = snap.levelId || settings.activeLevelId
@@ -3670,6 +3906,8 @@ function beginRun(mode) {
   live.pendingGap = null
   live.restingExerciseId = null
   live.spoter = null
+  live.bro = null
+  live.broSavedId = null
   if (mode === 'strength-only') {
     const now = Date.now()
     live.view = 'fuerza'
@@ -3743,6 +3981,7 @@ function arriveSession() {
   sessionState = session.arrive(sessionState, timeline, Date.now())
   writeSession(sessionState)
   clearTestTimers(true)
+  cueTrackArmGen += 1
   const arrivedAt = sessionState.arrivedAt
   const next = startGapRun(cardioGapForRun(), arrivedAt)
   if (next.pendingGap) {
@@ -3858,7 +4097,8 @@ function goToStrength() {
   clearAudioWatch()
   clearRest()
   clearGapClock()
-  Promise.resolve(releaseWakeLock()).catch(() => {})
+  clearTestTimers(true)
+  cueTrackArmGen += 1
   ensureStrengthFocus()
   if (spoterOn()) {
     ensureLiveSpoter()
@@ -4003,6 +4243,7 @@ function flushLiveSession() {
 }
 
 function onVisibilityChange() {
+  clearEditableHistory()
   if (document.visibilityState === 'hidden') {
     flushLiveSession()
     return
@@ -4023,6 +4264,7 @@ function onVisible() {
       ensureSpoterTick()
     }
     if (live.view === 'fuerza') renderStrength()
+    if (live.view !== 'resumen') askWake()
     if (sessionState.mode === 'strength-only') return
   }
   askWake()
@@ -4275,48 +4517,55 @@ function renderStrength() {
       legsWeek: store.getSettings().legsWeek,
     })
   }
+  if (spoterOn()) ensureLiveSpoter()
   ensureStrengthFocus()
-  const exercises = live.strength.exercises
+  const who = whoseTurn()
+  const whoState = stateOf(who) || live.strength
+  const whoStart = (spoterOn() && who !== activeUserId) ? (live.bro?.startIndex ?? 0) : 0
+  const pendingWho = personExerciseIndex(whoState, whoStart)
+  const exercises = whoState.exercises
   const total = exercises.length
-  const index = Math.min(Math.max(0, live.focusIndex), Math.max(0, total - 1))
+  const index = (spoterOn() && who !== activeUserId)
+    ? (pendingWho < 0 ? Math.max(0, total - 1) : pendingWho)
+    : Math.min(Math.max(0, live.focusIndex), Math.max(0, total - 1))
   const exercise = exercises[index]
-  const pending = currentExerciseIndex(live.strength)
+  const ownerPending = personExerciseIndex(live.strength, 0)
   setText(
     el('fuerza-progress'),
-    pending < 0 ? 'Listo · ir al resumen' : `Ejercicio ${index + 1} de ${total}`,
+    spoterPeopleDone() ? 'Listo · ir al resumen' : `Ejercicio ${index + 1} de ${total}`,
   )
   const doneBtn = el('fuerza-done')
-  if (doneBtn) doneBtn.hidden = pending >= 0
+  if (doneBtn) doneBtn.hidden = ownerPending >= 0
   host.replaceChildren()
+  paintSpoterAdd()
   if (!exercise) return
   const label = document.createElement('p')
   label.className = 'eyebrow block-label'
   label.textContent = exercise.group === 'upper'
     ? 'Tren superior'
-    : `Tren inferior · semana ${live.strength.legsWeek}`
+    : `Tren inferior · semana ${whoState.legsWeek ?? live.strength.legsWeek}`
   host.append(label)
-  host.append(strengthCard(exercise, { focus: true }))
+  host.append(strengthCard(exercise, { focus: true, resting: rest.active && !spoterOn(), who }))
   prefetchFocusHelp(exercise)
-  if (spoterOn()) {
-    paintSpoterBoard()
-    ensureSpoterTick()
-    const overlay = el('rest-overlay')
-    if (overlay) overlay.hidden = true
-  } else {
-    paintSpoterBoard()
-    if (rest.active) {
-      const overlay = el('rest-overlay')
-      if (overlay) overlay.hidden = false
-      paintRest()
-    }
-  }
+  paintSpoterBoard()
+  if (spoterOn()) ensureSpoterTick()
 }
 
 function strengthCard(exercise, options = {}) {
+  const resting = Boolean(options.resting)
+  const who = options.who || activeUserId
   const article = document.createElement('article')
   article.className = exercise.omitted ? 'ex card omitted' : 'ex card'
   if (options.focus) article.classList.add('focus')
+  if (resting) article.classList.add('is-resting')
   article.dataset.ex = exercise.id
+  article.dataset.who = who || ''
+  if (spoterOn() && who) {
+    const turn = document.createElement('p')
+    turn.className = 'eyebrow'
+    turn.textContent = `Turno de ${profileName(who)}`
+    article.append(turn)
+  }
   const title = document.createElement('div')
   title.className = 'ex-title'
   const h2 = document.createElement('h2')
@@ -4343,9 +4592,10 @@ function strengthCard(exercise, options = {}) {
       input.name = `v-${exercise.id}`
       input.value = variant
       input.checked = exercise.variant === variant
+      input.disabled = resting
       input.addEventListener('change', () => {
         if (!input.checked) return
-        live.strength = setVariant(live.strength, exercise.id, variant)
+        setStateOf(who, setVariant(stateOf(who), exercise.id, variant))
         writeLive()
         renderStrength()
       })
@@ -4365,15 +4615,15 @@ function strengthCard(exercise, options = {}) {
   const body = document.createElement('div')
   body.className = 'ex-body'
   if (exercise.side === 'LR') {
-    body.append(sideStepper(exercise, 'L', 'Izquierda'))
-    body.append(sideStepper(exercise, 'R', 'Derecha'))
+    body.append(sideStepper(exercise, 'L', 'Izquierda', resting, who))
+    body.append(sideStepper(exercise, 'R', 'Derecha', resting, who))
   } else {
     const done = setsDone(exercise)
     const meta = document.createElement('p')
     meta.className = 'ex-meta'
     meta.textContent = `Serie actual ${Math.min(done + 1, exercise.prescribedSets)} / ${exercise.prescribedSets} · prescrito ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''} · descanso ${formatClock(exercise.restSec || 90)}`
     body.append(meta)
-    body.append(repStepper(exercise, null))
+    body.append(repStepper(exercise, null, resting, who))
     if (exercise.variant === 'negative') {
       const field = document.createElement('div')
       field.className = 'field'
@@ -4385,10 +4635,12 @@ function strengthCard(exercise, options = {}) {
       input.className = 'input num'
       input.id = fid
       input.inputMode = 'numeric'
+      lockEditAssist(input)
+      input.disabled = resting
       input.value = exercise.currentEccentricsSec != null ? String(exercise.currentEccentricsSec) : ''
       input.addEventListener('change', () => {
         const n = Number(input.value)
-        live.strength = setEccentrics(live.strength, exercise.id, Number.isFinite(n) ? n : 0)
+        setStateOf(who, setEccentrics(stateOf(who), exercise.id, Number.isFinite(n) ? n : 0))
         writeLive()
       })
       field.append(lab, input)
@@ -4398,15 +4650,15 @@ function strengthCard(exercise, options = {}) {
       const confirm = document.createElement('button')
       confirm.type = 'button'
       confirm.className = 'btn primary block'
-      confirm.textContent = spoterOn() && live.spoter?.focusId
-        ? `Confirmar · ${profileName(live.spoter.focusId)}`
+      confirm.textContent = spoterOn() && who
+        ? `Confirmar · ${profileName(who)}`
         : 'Confirmar serie'
-      confirm.disabled = confirmLocked()
+      confirm.disabled = confirmLocked() || resting
       confirm.addEventListener('click', () => {
         if (spoterOn()) {
-          const who = live.spoter?.focusId
+          const actor = live.spoter?.focusId
           if (!confirmSpoterSet(exercise, undefined)) return
-          if (who === activeUserId) {
+          if (actor === activeUserId) {
             const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
             onStrengthSetConfirmed(fresh)
           } else {
@@ -4414,28 +4666,28 @@ function strengthCard(exercise, options = {}) {
           }
           return
         }
-        live.strength = confirmSet(live.strength, exercise.id, undefined, clockForSet())
+        setStateOf(who, confirmSet(stateOf(who), exercise.id, undefined, clockForSet()))
         writeLive()
-        const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
+        const fresh = stateOf(who).exercises.find((item) => item.id === exercise.id)
         onStrengthSetConfirmed(fresh)
         renderStrength()
       })
       body.append(confirm)
     }
   }
-  body.append(setsList(exercise))
+  body.append(setsList(exercise, resting, who))
   article.append(body)
   const omit = document.createElement('button')
   omit.type = 'button'
   omit.className = 'btn ghost block'
   omit.style.marginTop = '8px'
   omit.textContent = exercise.omitted ? 'Deshacer omitir' : 'Omitir'
-  omit.disabled = omitLocked()
+  omit.disabled = omitLocked() || resting
   omit.addEventListener('click', () => {
-    live.strength = omitExercise(live.strength, exercise.id)
-    ensureStrengthFocus()
+    setStateOf(who, omitExercise(stateOf(who), exercise.id))
+    if (who === activeUserId) ensureStrengthFocus()
     writeLive()
-    if (currentExerciseIndex(live.strength) < 0) {
+    if (spoterPeopleDone()) {
       openSessionView('resumen', { replace: true })
       return
     }
@@ -4445,27 +4697,27 @@ function strengthCard(exercise, options = {}) {
   return article
 }
 
-function sideStepper(exercise, side, title) {
+function sideStepper(exercise, side, title, resting = false, who = null) {
   const wrap = document.createElement('div')
   const done = setsDone(exercise, side)
   const complete = done >= exercise.prescribedSets
   const meta = document.createElement('p')
   meta.className = 'ex-meta'
   meta.textContent = `${title} · serie ${Math.min(done + 1, exercise.prescribedSets)} / ${exercise.prescribedSets} · prescrito ${exercise.repsMin}`
-  wrap.append(meta, repStepper(exercise, side))
+  wrap.append(meta, repStepper(exercise, side, resting, who))
   if (!complete) {
     const confirm = document.createElement('button')
     confirm.type = 'button'
     confirm.className = 'btn primary block'
-    confirm.textContent = spoterOn() && live.spoter?.focusId
-      ? `Confirmar · ${profileName(live.spoter.focusId)}`
+    confirm.textContent = spoterOn() && who
+      ? `Confirmar · ${profileName(who)}`
       : `Confirmar ${title.toLowerCase()}`
-    confirm.disabled = confirmLocked()
+    confirm.disabled = confirmLocked() || resting
     confirm.addEventListener('click', () => {
       if (spoterOn()) {
-        const who = live.spoter?.focusId
+        const actor = live.spoter?.focusId
         if (!confirmSpoterSet(exercise, side)) return
-        if (who === activeUserId) {
+        if (actor === activeUserId) {
           const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
           onStrengthSetConfirmed(fresh)
         } else {
@@ -4473,9 +4725,9 @@ function sideStepper(exercise, side, title) {
         }
         return
       }
-      live.strength = confirmSet(live.strength, exercise.id, side, clockForSet())
+      setStateOf(who, confirmSet(stateOf(who), exercise.id, side, clockForSet()))
       writeLive()
-      const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
+      const fresh = stateOf(who).exercises.find((item) => item.id === exercise.id)
       onStrengthSetConfirmed(fresh)
       renderStrength()
     })
@@ -4484,13 +4736,14 @@ function sideStepper(exercise, side, title) {
   return wrap
 }
 
-function repStepper(exercise, side) {
+function repStepper(exercise, side, resting = false, who = null) {
   const row = document.createElement('div')
   row.className = 'rep-stepper'
   const minus = document.createElement('button')
   minus.type = 'button'
   minus.className = 'icon-btn'
   minus.textContent = '−'
+  minus.disabled = resting
   minus.setAttribute('aria-label', 'Quitar una repetición')
   const value = document.createElement('span')
   value.className = 'rep num'
@@ -4499,14 +4752,15 @@ function repStepper(exercise, side) {
   plus.type = 'button'
   plus.className = 'icon-btn'
   plus.textContent = '+'
+  plus.disabled = resting
   plus.setAttribute('aria-label', 'Sumar una repetición')
   minus.addEventListener('click', () => {
-    live.strength = bumpReps(live.strength, exercise.id, -1, side)
+    setStateOf(who, bumpReps(stateOf(who), exercise.id, -1, side))
     writeLive()
     renderStrength()
   })
   plus.addEventListener('click', () => {
-    live.strength = bumpReps(live.strength, exercise.id, 1, side)
+    setStateOf(who, bumpReps(stateOf(who), exercise.id, 1, side))
     writeLive()
     renderStrength()
   })
@@ -4514,7 +4768,7 @@ function repStepper(exercise, side) {
   return row
 }
 
-function setsList(exercise) {
+function setsList(exercise, resting = false, who = null) {
   const list = document.createElement('ul')
   list.className = 'sets'
   list.setAttribute('aria-label', 'Series ya contadas')
@@ -4527,10 +4781,12 @@ function setsList(exercise) {
     const input = document.createElement('input')
     input.className = 'num'
     input.inputMode = 'numeric'
+    lockEditAssist(input)
+    input.disabled = resting
     input.value = String(set.reps)
     input.setAttribute('aria-label', `Repeticiones serie ${set.setIndex}`)
     input.addEventListener('change', () => {
-      live.strength = editSet(live.strength, exercise.id, set.setIndex, { reps: Number(input.value) })
+      setStateOf(who, editSet(stateOf(who), exercise.id, set.setIndex, { reps: Number(input.value) }))
       writeLive()
       renderStrength()
     })
@@ -4542,8 +4798,9 @@ function setsList(exercise) {
     undo.type = 'button'
     undo.className = 'btn ghost block'
     undo.textContent = 'Deshacer última serie'
+    undo.disabled = resting
     undo.addEventListener('click', () => {
-      live.strength = undoLastSet(live.strength, exercise.id)
+      setStateOf(who, undoLastSet(stateOf(who), exercise.id))
       writeLive()
       renderStrength()
     })
@@ -4573,6 +4830,77 @@ function strengthLabel(row, exerciseId, extras = {}) {
     legsWeek: extras.legsWeek ?? row?.legsWeek ?? row?.planSnapshot?.legsWeek,
     group: extras.group,
   })
+}
+
+function strengthSetRowsHtml(items, sourceState, cardio) {
+  if (!items.length) return '<div class="row"><span>Sin series</span><b>—</b></div>'
+  return items.map((item) => {
+    const liveEx = sourceState?.exercises?.find((ex) => ex.id === item.exerciseId)
+    const name = strengthLabel(cardio, item.exerciseId, {
+      group: liveEx?.group,
+      legsWeek: sourceState?.legsWeek ?? cardio.planSnapshot?.legsWeek,
+    })
+    if (item.omitted && item.sets.length === 0) return `<div class="row"><span>${name}</span><b>Omitido</b></div>`
+    const parts = item.sets.map((set) => {
+      const side = set.side ? `${set.side} ` : ''
+      const setMs = Number.isFinite(set.startedAt) && Number.isFinite(set.endedAt)
+        ? set.endedAt - set.startedAt
+        : null
+      const restMs = set.rest && Number.isFinite(set.rest.startedAt) && Number.isFinite(set.rest.endedAt)
+        ? set.rest.endedAt - set.rest.startedAt
+        : null
+      const setClock = setMs != null ? ` · ${formatClock(Math.floor(setMs / 1000))}` : ''
+      const restClock = restMs != null ? ` descanso ${formatClock(Math.floor(restMs / 1000))}` : ''
+      return `${side}${set.reps}${setClock}${restClock}`
+    }).join(', ')
+    return `<div class="row"><span>${name} · ${variantLabel(item.variant)}</span><b>${parts || '—'}</b></div>`
+  }).join('')
+}
+
+function paintBroSaveButton() {
+  const broSave = el('spoter-bro-save')
+  if (!broSave) return
+  const cfg = readSpoter()
+  if (!cfg.broCanSave) {
+    broSave.hidden = true
+    return
+  }
+  broSave.hidden = false
+  const name = profileName(cfg.broId)
+  if (live.broSavedId) {
+    broSave.disabled = true
+    broSave.textContent = `Guardado en ${name}`
+    return
+  }
+  broSave.disabled = false
+  broSave.textContent = `Guardar turno de ${name}`
+}
+
+function saveSpoterSession() {
+  const cfg = readSpoter()
+  if (live.broSavedId) {
+    paintBroSaveButton()
+    return true
+  }
+  const broId = resolveSpoterSaveBroId({
+    cfg,
+    bro: live.bro,
+    users: listUsers(localStorage),
+  })
+  if (!broId) return false
+  const payload = broSessionPayload({
+    bro: live.bro,
+    planSnapshot: sessionState?.planSnapshot,
+    startedAt: sessionState?.startedAt ?? live.strengthStartedAt,
+    endedAt: Date.now(),
+    marks: collectSpoterMarks(),
+  })
+  if (!payload) return false
+  const saved = persistHistory(localStorage, payload, spaceKeys(broId))
+  live.broSavedId = saved?.id || broId
+  writeLive()
+  paintBroSaveButton()
+  return true
 }
 
 function renderSummary() {
@@ -4630,58 +4958,44 @@ function renderSummary() {
   }
   const forceCard = document.createElement('div')
   forceCard.className = 'summary-card card'
-  const rows = strength.length
-    ? strength.map((item) => {
-      const liveEx = live.strength?.exercises?.find((ex) => ex.id === item.exerciseId)
-      const name = strengthLabel(cardio, item.exerciseId, {
-        group: liveEx?.group,
-        legsWeek: live.strength?.legsWeek ?? cardio.planSnapshot?.legsWeek,
-      })
-      if (item.omitted && item.sets.length === 0) return `<div class="row"><span>${name}</span><b>Omitido</b></div>`
-      const parts = item.sets.map((set) => {
-        const side = set.side ? `${set.side} ` : ''
-        const setMs = Number.isFinite(set.startedAt) && Number.isFinite(set.endedAt)
-          ? set.endedAt - set.startedAt
-          : null
-        const restMs = set.rest && Number.isFinite(set.rest.startedAt) && Number.isFinite(set.rest.endedAt)
-          ? set.rest.endedAt - set.rest.startedAt
-          : null
-        const setClock = setMs != null ? ` · ${formatClock(Math.floor(setMs / 1000))}` : ''
-        const restClock = restMs != null ? ` descanso ${formatClock(Math.floor(restMs / 1000))}` : ''
-        return `${side}${set.reps}${setClock}${restClock}`
-      }).join(', ')
-      return `<div class="row"><span>${name} · ${variantLabel(item.variant)}</span><b>${parts || '—'}</b></div>`
-    }).join('')
-    : '<div class="row"><span>Sin series</span><b>—</b></div>'
+  const rows = strengthSetRowsHtml(strength, live.strength, cardio)
   forceCard.innerHTML = `<div class="sess-head"><span class="sess-name">Fuerza</span></div><div class="rows">${rows}</div>`
   host.append(forceCard)
   const cfg = readSpoter()
   const sumBox = el('sum-spoter')
   const sumBody = el('sum-spoter-body')
-  const broSave = el('spoter-bro-save')
+  const broStrength = countedStrength(live.bro?.state)
   if (sumBox) {
     const marks = collectSpoterMarks()
-    const show = cfg.on && marks.length > 0
+    const show = cfg.on && (marks.length > 0 || broStrength.length > 0)
     sumBox.hidden = !show
     if (show && sumBody) {
       const [ownerId, broId] = spoterPairIds()
       const sumKind = (who, kind) => marks.filter((mark) => mark.who === who && mark.kind === kind).reduce((a, m) => a + m.sec, 0)
-      sumBody.innerHTML = `<div class="sess-head"><span class="sess-name">Partner</span></div>
+      const broRows = strengthSetRowsHtml(broStrength, live.bro?.state, cardio)
+      const note = cfg.broCanSave
+        ? ''
+        : '<div class="row"><span>No se guardan: activá Guardar en Rutina › Partner</span><b></b></div>'
+      sumBody.innerHTML = `<div class="sess-head"><span class="sess-name">Partner · ${profileName(broId)}</span></div>
         <div class="rows">
           <div class="row"><span></span><b class="num">${formatClock(sumKind(ownerId, 'set'))}</b></div>
           <div class="row"><span></span><b class="num">${formatClock(sumKind(broId, 'set'))}</b></div>
           <div class="row"><span>Tiempo muerto</span><b class="num">${formatClock(sumKind('dead', 'dead'))}</b></div>
+          ${broRows}
+          ${note}
         </div>`
       const [ownerLabel, partnerLabel] = sumBody.querySelectorAll('.row span')
       ownerLabel.textContent = `${profileName(ownerId)} · series`
       partnerLabel.textContent = `${profileName(broId)} · series`
     }
   }
-  if (broSave) broSave.hidden = !cfg.broCanSave
+  paintBroSaveButton()
 }
 
 function saveCurrentSession() {
   if (!sessionState) return
+  const cfg = readSpoter()
+  if (cfg.broCanSave && !live.broSavedId) saveSpoterSession()
   const feel = document.querySelector('input[name="feel"]:checked')?.value || 'comfortable'
   const hurt = document.querySelector('input[name="hurt"]:checked')?.value === 'yes'
   persistHistory(localStorage, {
@@ -5176,6 +5490,29 @@ function renderJornada(sessionId) {
     <span class="dur num"></span>
   </div>`)
   host.append(stages)
+  const del = document.createElement('button')
+  del.type = 'button'
+  del.className = 'btn ghost danger block'
+  del.style.marginTop = '24px'
+  del.textContent = 'Eliminar jornada'
+  del.addEventListener('click', () => openDialog('dlg-outing-delete'))
+  host.append(del)
+}
+
+function confirmDeleteOuting() {
+  const id = openOutingId
+  closeModal(el('dlg-outing-delete'))
+  if (!id) return
+  deleteSession(localStorage, id, activeKeys)
+  historyFocus = null
+  openOutingId = null
+  renderHome()
+  if (location.hash === '#historial') {
+    showView('historial')
+    renderHistory()
+    return
+  }
+  setHash('#historial')
 }
 
 function parseScheduleTime(value) {
@@ -5527,7 +5864,9 @@ function commitActivateProfile(userId, { force = false } = {}) {
       stopLoops()
       clearRest()
       try { clearGapClock() } catch { /* ok */ }
+      try { clearSpoterTick() } catch { /* ok */ }
       try { clearAudioWatch() } catch { /* ok */ }
+      try { cancelAll() } catch { /* ok */ }
       Promise.resolve(releaseWakeLock()).catch(() => {})
       sessionState = null
       live = { strength: null, view: null, scheduledIds: [], focusIndex: 0 }
@@ -5685,6 +6024,7 @@ function boot() {
     if (document.querySelector('[data-screen="instalar"]:not([hidden])')) renderInstall()
   })
   el('start').addEventListener('click', openJornadaDialog)
+  el('start-another')?.addEventListener('click', openJornadaDialog)
   el('walk-only')?.addEventListener('click', openJornadaDialog)
   el('pending-start')?.addEventListener('click', openJornadaDialog)
   el('pending-skip')?.addEventListener('click', () => {
@@ -5748,7 +6088,9 @@ function boot() {
   el('spoter-on')?.addEventListener('change', persistSpoterFromUi)
   el('spoter-save')?.addEventListener('change', persistSpoterFromUi)
   el('spoter-bro')?.addEventListener('change', persistSpoterFromUi)
-  el('spoter-bro-save')?.addEventListener('click', saveCurrentSession)
+  el('spoter-add-btn')?.addEventListener('click', openSpoterPick)
+  el('spoter-pick-confirm')?.addEventListener('click', confirmSpoterPick)
+  el('spoter-bro-save')?.addEventListener('click', saveSpoterSession)
   document.querySelectorAll('input[name="theme"]').forEach((input) => {
     input.addEventListener('change', () => persistThemeFromUi(input.value))
   })
@@ -5853,6 +6195,7 @@ function boot() {
   }
   el('end-confirm').addEventListener('click', finishSession)
   el('delete-confirm').addEventListener('click', confirmDelete)
+  el('outing-delete-confirm')?.addEventListener('click', confirmDeleteOuting)
   el('editor-delete').addEventListener('click', () => {
     if (editorId && editorId !== 'nueva') askDelete(editorId)
   })
@@ -5895,6 +6238,10 @@ function boot() {
       store.saveSettings({ engine: input.value })
     })
   }
+  el('bg-beeps')?.addEventListener('change', () => {
+    store.saveSettings({ bgBeeps: el('bg-beeps').checked === true })
+    if (inCardioPhase()) scheduleNow()
+  })
   el('vol').addEventListener('input', () => {
     const volume = Number(el('vol').value) / 100
     store.saveSettings({ volume })
