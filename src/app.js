@@ -3682,16 +3682,17 @@ function syncControls(mode) {
       tileButton('Parar', 'i-stop', true, askStopSession),
     )
   } else if (mode === 'free') {
-    primary.className = 'controls-row duo'
+    box.classList.add('free-arrive')
+    primary.className = 'controls-row'
+    primary.style.gridTemplateColumns = '1fr'
     primary.append(
-      tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
       goButton('Llegué al parque', 'i-flag', false, arriveSession),
     )
+    secondary.className = 'controls-row duo'
     secondary.append(
+      tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
       tileButton('Parar', 'i-stop', true, askStopSession),
     )
-    secondary.className = 'controls-row'
-    secondary.style.gridTemplateColumns = '1fr'
   } else {
     primary.append(
       tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),

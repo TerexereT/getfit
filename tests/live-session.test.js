@@ -202,6 +202,22 @@ test('addSpoterNow siembra join y persistSpoterFromUi usa off→on en sesión', 
   assert.match(fnBody('openSpoterPick'), /save\.checked = true/)
 })
 
+test('syncControls free: Llegué arriba, Bloquear y Parar juntos abajo', () => {
+  const body = fnBody('syncControls')
+  const freeAt = body.indexOf("mode === 'free'")
+  assert.ok(freeAt >= 0, 'rama free')
+  const free = body.slice(freeAt, freeAt + 700)
+  assert.match(free, /free-arrive/)
+  assert.match(free, /Llegué al parque/)
+  assert.match(free, /Bloquear/)
+  assert.match(free, /Parar/)
+  const goAt = free.indexOf('Llegué al parque')
+  const lockAt = free.indexOf('Bloquear')
+  const stopAt = free.indexOf('Parar')
+  assert.ok(goAt >= 0 && lockAt > goAt && stopAt > lockAt, 'orden Llegué → Bloquear → Parar')
+  assert.match(free, /controls-row duo/)
+})
+
 test('scheduleNow no arma scheduler si el play llega tarde fuera de cardio', () => {
   const sched = fnBody('scheduleNow')
   const thenAt = sched.indexOf('.then')
