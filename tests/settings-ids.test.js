@@ -203,6 +203,23 @@ test('Lista de rutinas tiene tarjeta a preferencias y no enlace atrás', () => {
   const rutinas = section('rutinas')
   assert.match(rutinas, /id="rutina-prefs-link"[^>]*href="#rutina"/)
   assert.doesNotMatch(rutinas, /class="back"/)
+  assert.ok(rutinas.includes('id="routine-filters-toggle"'))
+  assert.ok(rutinas.includes('id="routine-filters"'))
+  assert.ok(rutinas.includes('id="routine-filter-chips"'))
+  assert.doesNotMatch(rutinas, /name="routine-filter"/)
+  assert.doesNotMatch(rutinas, /role="radiogroup" aria-label="Filtrar rutinas"/)
+})
+
+test('Editor anida enfriamiento bajo Libre/Con duración', () => {
+  const editor = section('editor')
+  assert.ok(editor.includes('id="cool-libre"'))
+  assert.ok(editor.includes('id="cool-fixed"'))
+  assert.ok(editor.includes('id="f-cool"'))
+  assert.ok(editor.includes('id="cool-sec-field"'))
+  const coolStart = editor.indexOf('id="l-cool"')
+  const coolSec = editor.indexOf('id="cool-sec-field"')
+  const nextField = editor.indexOf('class="preview card"')
+  assert.ok(coolStart > -1 && coolSec > coolStart && coolSec < nextField)
 })
 
 test('Perfil tiene cuenta, perfiles, rutinas, historial y datos al pie', () => {

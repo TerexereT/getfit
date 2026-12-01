@@ -490,7 +490,7 @@ export function searchPanelHtml({
           <label class="sr-only" for="exercise-search-q">Buscar</label>
           <input class="input" id="exercise-search-q" value="${escapeHelpHtml(q)}" placeholder="pullup, bench, squat…" autocomplete="off" enterkeyhint="search">
         </div>
-        <button class="btn search-filters-btn" type="button" id="exercise-search-filters-toggle" data-toggle-filters aria-expanded="${filtersOpen ? 'true' : 'false'}" aria-controls="exercise-search-filters">${escapeHelpHtml(filterLabel)}</button>
+        <button class="icon-btn search-filters-btn" type="button" id="exercise-search-filters-toggle" data-toggle-filters aria-label="${escapeHelpHtml(filterLabel)}" title="${escapeHelpHtml(filterLabel)}" aria-expanded="${filtersOpen ? 'true' : 'false'}" aria-controls="exercise-search-filters"><svg aria-hidden="true"><use href="#i-filter"/></svg></button>
       </div>
       <div id="exercise-search-filters" class="search-filters" ${filtersOpen ? '' : 'hidden'}>
         <div class="filter-row">
