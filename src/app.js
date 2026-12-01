@@ -252,6 +252,8 @@ const lastCustomCover = new Map()
 const HIST_GRAINS = ['day', 'week', 'month', 'year']
 const HIST_GRAIN_LABEL = { day: 'Día', week: 'Semana', month: 'Mes', year: 'Año' }
 const COVER_CYCLE = ['foto', 'lima', 'aurora', 'dusk', 'pista', 'custom']
+/** Ciclo del botón Portada: sin `custom` (carga de foto en backlog). */
+const COVER_CYCLE_UI = ['foto', 'lima', 'aurora', 'dusk', 'pista']
 const COVER_MAX_PX = 720
 const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 const DOW_SHORT = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
@@ -5745,17 +5747,8 @@ function cycleOutingCover() {
   if (!openOutingId) return
   const row = getSession(localStorage, openOutingId, activeKeys)
   const current = coverOf(row).style
-  const index = COVER_CYCLE.indexOf(current)
-  const next = COVER_CYCLE[(index < 0 ? 0 : index + 1) % COVER_CYCLE.length]
-  if (next === 'custom') {
-    const dataUrl = row?.cover?.dataUrl || lastCustomCover.get(openOutingId)
-    if (dataUrl) {
-      persistOutingCover(openOutingId, { style: 'custom', dataUrl })
-      return
-    }
-    el('outing-cover-file')?.click()
-    return
-  }
+  const index = COVER_CYCLE_UI.indexOf(current)
+  const next = COVER_CYCLE_UI[(index < 0 ? 0 : index + 1) % COVER_CYCLE_UI.length]
   persistOutingCover(openOutingId, { style: next })
 }
 
