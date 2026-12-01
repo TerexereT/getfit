@@ -38,16 +38,16 @@ test('X11 un tipo de cue desconocido no tiene tonos', () => {
   assert.deepEqual(cueTones(undefined), [])
 })
 
-test('countdownCue ventanas 3-2-1, cola y soltar', () => {
+test('countdownCue ventanas 3-2-1-0 y soltar', () => {
   assert.equal(countdownCue(3001, 'start'), null)
   assert.deepEqual(countdownCue(3000, 'start'), { type: 'count', label: '3' })
   assert.deepEqual(countdownCue(2000.1, 'finish'), { type: 'count', label: '3' })
   assert.deepEqual(countdownCue(2000, 'start'), { type: 'count', label: '2' })
   assert.deepEqual(countdownCue(1000.1, 'start'), { type: 'count', label: '2' })
-  assert.deepEqual(countdownCue(1000, 'start'), { type: 'start', label: '1' })
-  assert.deepEqual(countdownCue(1, 'finish'), { type: 'finish', label: '1' })
-  assert.deepEqual(countdownCue(0, 'start'), { type: null, label: null })
-  assert.deepEqual(countdownCue(-499.9, 'finish'), { type: null, label: null })
+  assert.deepEqual(countdownCue(1000, 'start'), { type: 'count', label: '1' })
+  assert.deepEqual(countdownCue(1, 'finish'), { type: 'count', label: '1' })
+  assert.deepEqual(countdownCue(0, 'start'), { type: 'start', label: '0' })
+  assert.deepEqual(countdownCue(-499.9, 'finish'), { type: 'finish', label: '0' })
   assert.equal(countdownCue(-500, 'start'), null)
   assert.equal(countdownCue(-800, 'finish'), null)
   assert.equal(countdownCue(Number.NaN, 'start'), null)

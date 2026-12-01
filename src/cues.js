@@ -8,7 +8,7 @@ const FINISH = () => [tone(440, 520)]
 
 /**
  * Paleta de pitidos. Puro: no toca audio ni el reloj.
- * count: 3 y 2. start: el «1» hacia trote o caminata. finish: el «1» de cierre.
+ * count: 3, 2 y 1. start/finish: el «0» de arranque o cierre.
  * tick/toJog/toWalk/toCooldown/end son alias de compatibilidad.
  */
 export function cueTones(type) {
@@ -19,17 +19,17 @@ export function cueTones(type) {
 }
 
 /**
- * Cuenta 3-2-1 + cola de 0,5 s. Puro: no toca audio ni la paleta de cardio.
- * closing es el tipo del «1» (`start` o `finish`).
- * (2000, 3000] → count «3»; (1000, 2000] → count «2»; (0, 1000] → closing «1»;
- * (−500, 0] → cola sin número; <= −500 o > 3000 → null (soltar / idle).
+ * Cuenta 3-2-1-0 + cola de 0,5 s. Puro: no toca audio ni la paleta de cardio.
+ * closing es el tipo del «0» (`start` o `finish`).
+ * (2000, 3000] → count «3»; (1000, 2000] → count «2»; (0, 1000] → count «1»;
+ * (−500, 0] → closing «0»; <= −500 o > 3000 → null (soltar / idle).
  */
 export function countdownCue(remainingMs, closing) {
   if (!Number.isFinite(remainingMs)) return null
   if (remainingMs > 3000) return null
   if (remainingMs > 2000) return { type: 'count', label: '3' }
   if (remainingMs > 1000) return { type: 'count', label: '2' }
-  if (remainingMs > 0) return { type: closing, label: '1' }
-  if (remainingMs > -500) return { type: null, label: null }
+  if (remainingMs > 0) return { type: 'count', label: '1' }
+  if (remainingMs > -500) return { type: closing, label: '0' }
   return null
 }

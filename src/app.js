@@ -1350,22 +1350,32 @@ function paintSpoterBoard() {
       }
     }
     let play = article.querySelector('[data-spoter-play]')
+    let skipRest = article.querySelector('[data-spoter-skip-rest]')
     let setEl = article.querySelector('.duo-set')
     const foot = article.querySelector('.duo-foot')
-    if (!play || !setEl) {
+    const showSkipRest = nextUp === id && leftMs > 0
+    if (!play || !setEl || !skipRest) {
       if (foot) foot.replaceChildren()
       play = document.createElement('button')
       play.type = 'button'
       play.append(svgIcon('i-play'))
       play.querySelector('svg')?.classList.add('solid')
+      skipRest = document.createElement('button')
+      skipRest.type = 'button'
+      skipRest.className = 'duo-skip-rest'
+      skipRest.append(svgIcon('i-skip'))
       setEl = document.createElement('span')
       setEl.className = 'duo-set num'
-      foot?.append(play, setEl)
+      foot?.append(play, skipRest, setEl)
     }
     play.className = `duo-play${showPlay ? '' : ' is-off'}`
     play.dataset.spoterPlay = id
     play.setAttribute('aria-hidden', showPlay ? 'false' : 'true')
     play.setAttribute('aria-label', `Play serie ${n} de ${total}`)
+    skipRest.dataset.spoterSkipRest = id
+    skipRest.hidden = !showSkipRest
+    skipRest.setAttribute('aria-label', 'Saltar descanso')
+    skipRest.title = 'Saltar descanso'
     setEl.textContent = `${n}/${total}`
     setEl.hidden = false
   }
@@ -1418,6 +1428,29 @@ function paintSpoterBoard() {
     if (awaiting) screen.dataset.awaitPlay = nextUp === ownerId ? 'a' : 'b'
     else delete screen.dataset.awaitPlay
   }
+}
+
+function onSpoterSkipRest(id) {
+  if (!spoterOn() || !id) return
+  ensureLiveSpoter()
+  const now = Date.now()
+  if (nextSpoterId(now) !== id) return
+  const clock = ensureClock(id)
+  if (!Number.isFinite(clock.restEndsAt) || now >= clock.restEndsAt) return
+  if (id === activeUserId && live.restingExerciseId) {
+    const startedAt = Number.isFinite(live.rest?.startedAt) ? live.rest.startedAt : now
+    live.strength = attachRest(live.strength, live.restingExerciseId, { startedAt, endedAt: now })
+    live.rest = {
+      startedAt,
+      endsAt: clock.restEndsAt,
+      endedAt: now,
+    }
+    live.setStartedAt = now
+  }
+  clock.restEndsAt = null
+  spoterCued.set(id, new Set())
+  writeLive()
+  paintSpoterBoard()
 }
 
 function onSpoterPlay(id) {
@@ -3597,6 +3630,17 @@ async function copyDiag() {
   } catch {
     if (status) status.textContent = 'Selecciona el texto del informe y cópialo'
     el('diag')?.focus()
+  }
+}
+
+async function copyStatusJson() {
+  const status = el('diag-copy-status')
+  const payload = JSON.stringify(collectSnapshot(), null, 2)
+  try {
+    await navigator.clipboard.writeText(payload)
+    if (status) status.textContent = 'Estado JSON copiado'
+  } catch {
+    if (status) status.textContent = 'No se pudo copiar el JSON; probá de nuevo'
   }
 }
 
@@ -6306,6 +6350,11 @@ function boot() {
     finishRest({ skipped: true })
   })
   el('spoter-live')?.addEventListener('click', (event) => {
+    const skipRest = event.target.closest('[data-spoter-skip-rest]')
+    if (skipRest && !skipRest.hidden) {
+      onSpoterSkipRest(skipRest.getAttribute('data-spoter-skip-rest'))
+      return
+    }
     const play = event.target.closest('[data-spoter-play]')
     if (play && !play.classList.contains('is-off')) {
       onSpoterPlay(play.getAttribute('data-spoter-play'))
@@ -6458,17 +6507,29 @@ function boot() {
   for (const input of document.querySelectorAll('input[name="mode"]')) {
     input.addEventListener('change', () => {
       if (!input.checked || input.disabled) return
-      store.saveSettings({ audioMode: input.value })
+      const audioMode = input.value === 'transient' ? 'transient' : 'ambient'
+      store.saveSettings({ audioMode })
+      renderSettings()
+      void armAudio(audioMode)
     })
   }
   for (const input of document.querySelectorAll('input[name="engine"]')) {
     input.addEventListener('change', () => {
       if (!input.checked) return
-      store.saveSettings({ engine: input.value })
+      const engine = input.value === 'media' ? 'media' : 'webaudio'
+      store.saveSettings({ engine })
+      renderSettings()
+      void armAudio(store.getSettings().audioMode)
     })
   }
   el('bg-beeps')?.addEventListener('change', () => {
-    store.saveSettings({ bgBeeps: el('bg-beeps').checked === true })
+    const bgBeeps = el('bg-beeps').checked === true
+    store.saveSettings({ bgBeeps })
+    renderSettings()
+    if (!bgBeeps) {
+      try { cancelAll() } catch { /* ok */ }
+    }
+    void armAudio(store.getSettings().audioMode)
     if (inCardioPhase()) scheduleNow()
   })
   el('vol').addEventListener('input', () => {
@@ -6546,6 +6607,12 @@ function boot() {
   })
   el('bug-submit')?.addEventListener('click', () => {
     submitBugReport()
+  })
+  el('bug-copy-status')?.addEventListener('click', () => {
+    void copyStatusJson()
+  })
+  el('copy-status-json')?.addEventListener('click', () => {
+    void copyStatusJson()
   })
   el('copy-diag')?.addEventListener('click', () => {
     copyDiag()
