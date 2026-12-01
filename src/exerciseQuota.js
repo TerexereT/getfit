@@ -163,6 +163,8 @@ function parseState(raw) {
 
 export function quotaBarHtml(status) {
   const st = status && typeof status === 'object' ? status : {}
+  // Titular sin tope: no ocupar espacio en buscador/ayuda con un badge informativo.
+  if (st.unlimited) return ''
   const variant = st.variant === 'ok' ? 'ok' : 'dev'
   const title = nonEmptyString(st.title) || 'Estamos en desarrollo'
   const detail = nonEmptyString(st.detail) || ''
@@ -190,7 +192,7 @@ export function renderQuotaBar(el, status) {
   if (!el) return status || null
   const html = quotaBarHtml(status)
   if (typeof el.innerHTML === 'string' || 'innerHTML' in el) el.innerHTML = html
-  el.hidden = false
+  el.hidden = !html
   return status
 }
 

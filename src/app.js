@@ -153,6 +153,7 @@ let pendingProfileId = null
 let helpCtx = null
 let searchCtx = null
 let searchFilters = { q: '', category: 'all', level: 'all', muscle: 'all', equipment: 'all' }
+let searchFiltersOpen = false
 let searchTimer = 0
 let searchKeepFocus = false
 let searchGen = 0
@@ -2882,6 +2883,7 @@ function paintSearchResults(rows, message, { keepQueryFocus = false } = {}) {
     rows,
     status: exerciseQuotaStatus(),
     message,
+    filtersOpen: searchFiltersOpen,
   }))
   if (keepQueryFocus) restoreSearchCaret()
 }
@@ -2940,6 +2942,7 @@ function openExerciseSearch(ctx, { q } = {}) {
     muscle: 'all',
     equipment: 'all',
   }
+  searchFiltersOpen = false
   const status = exerciseQuotaStatus()
   const params = searchParamsFromFilters()
   if (!status.canConsume && !peekSearchCache(params)) {
@@ -2953,6 +2956,7 @@ function openExerciseSearch(ctx, { q } = {}) {
     rows: [],
     status,
     message: 'Buscando…',
+    filtersOpen: searchFiltersOpen,
   }))
   return runExerciseSearch()
 }
@@ -6530,6 +6534,22 @@ function boot() {
     }
     const searchRoot = event.target.closest('#dlg-exercise-search')
     if (!searchRoot || !searchCtx) return
+    const toggleFilters = event.target.closest('[data-toggle-filters]')
+    if (toggleFilters) {
+      searchFiltersOpen = !searchFiltersOpen
+      const panel = el('exercise-search-filters')
+      const btn = el('exercise-search-filters-toggle')
+      if (panel) panel.hidden = !searchFiltersOpen
+      if (btn) {
+        btn.setAttribute('aria-expanded', searchFiltersOpen ? 'true' : 'false')
+        let active = 0
+        for (const key of ['category', 'level', 'muscle', 'equipment']) {
+          if (searchFilters[key] && searchFilters[key] !== 'all') active += 1
+        }
+        btn.textContent = active > 0 ? `Filtros · ${active}` : 'Filtros'
+      }
+      return
+    }
     const filter = event.target.closest('[data-filter]')
     if (filter) {
       searchFilters[filter.dataset.filter] = filter.dataset.value
