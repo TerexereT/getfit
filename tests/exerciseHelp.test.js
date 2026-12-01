@@ -141,6 +141,8 @@ test('buscador pinta chips y no el JSON; confirmar match tampoco', () => {
   assert.match(panel, /data-filter="category"/)
   assert.match(panel, /Sin match/)
   assert.match(panel, /local-inline/)
+  assert.match(panel, /hit-copy/)
+  assert.match(panel, /ex-chip ok">Elegir/)
   assert.doesNotMatch(panel, /eyebrow/)
   assert.doesNotMatch(panel, /getfit\.exerciseRef/)
   const closed = searchPanelHtml({ local, q: '', filters: {}, rows: [], filtersOpen: false })
@@ -190,6 +192,7 @@ test('match con detail muestra video y ficha antes de confirmar', () => {
   assert.match(loading, /Cargando/)
   assert.match(loading, /exercise-match-back/)
   assert.doesNotMatch(loading, /exercise-match-save/)
+  assert.doesNotMatch(loading, /eyebrow/)
   const preview = matchConfirmHtml({
     local,
     pick: { id: 'Push_Up', name: 'Push Up' },
@@ -202,6 +205,8 @@ test('match con detail muestra video y ficha antes de confirmar', () => {
   assert.match(preview, /exercise-match-save/)
   assert.match(preview, /exercise-match-back/)
   assert.match(preview, /sheet-foot/)
+  assert.match(preview, /sheet-head-main[\s\S]*?<h2[^>]*>Push Up<\/h2>/)
+  assert.doesNotMatch(preview, /eyebrow/)
   assert.doesNotMatch(preview, /match-pair/)
   assert.doesNotMatch(preview, /exercise-match-other/)
 })

@@ -514,7 +514,7 @@ export function searchPanelHtml({
           : rows.map((row) => {
             const meta = [row.category, row.level, row.equipment].filter((value) => nonEmptyString(value)).join(' · ')
             return `<button type="button" class="hit" data-pick-id="${escapeHelpHtml(row.id)}">
-              <span><b>${escapeHelpHtml(row.name || row.id)}</b><span class="result-meta">${escapeHelpHtml(meta)}</span></span>
+              <span class="hit-copy"><b>${escapeHelpHtml(row.name || row.id)}</b><span class="result-meta">${escapeHelpHtml(meta)}</span></span>
               <span class="ex-chip ok">Elegir</span>
             </button>`
           }).join('')}
@@ -633,8 +633,7 @@ export function matchConfirmHtml({ local, pick, detail, linked, loading = false 
         <svg aria-hidden="true"><use href="#i-back"/></svg>Lista
       </button>
       <div class="sheet-head-main">
-        <p class="eyebrow">Biblioteca</p>
-        <h2 id="dlg-exercise-search-t">${loading ? 'Cargando…' : pickName}</h2>
+        <h2 id="dlg-exercise-search-t">${loading ? 'Cargando…' : escapeHelpHtml(pickName)}</h2>
       </div>
       <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar">×</button>
     </div>
