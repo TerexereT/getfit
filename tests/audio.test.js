@@ -113,11 +113,13 @@ function installFakes({ hang = false, rejectPlay = false, rejectAfter = null } =
         err.name = 'NotAllowedError'
         return Promise.reject(err)
       }
+      this.paused = false
       return Promise.resolve()
     }
 
     pause() {
       this.paused = true
+      this.dispatch('pause')
     }
   }
 
@@ -494,6 +496,54 @@ test('ended de la pista restaura el modo y el tick puede retomar', async () => {
     assert.equal(audio.getAudioStatus().sessionType, 'ambient')
     audio.scheduler.setCues([{ id: 't', atMs: 0, type: 'tick' }])
     audio.scheduler.tick(0)
+    assert.deepEqual(fakes.started.map((item) => item.freq), [880])
+  } finally {
+    fakes.restore()
+  }
+})
+
+test('pause inesperada de la pista libera el tick', async () => {
+  const audio = await loadAudio()
+  const fakes = installFakes()
+  try {
+    await audio.unlockAudio({ mode: 'ambient' })
+    const ok = await audio.startCueTrack({
+      cues: [{ id: 'a', atMs: 0, type: 'tick' }],
+      fromMs: 0,
+      toMs: 1000,
+      volume: 1,
+    })
+    assert.equal(ok, true)
+    assert.equal(audio.isCueTrackActive(), true)
+    const track = fakes.audios.at(-1)
+    track.pause()
+    assert.equal(audio.isCueTrackActive(), false)
+    assert.equal(audio.getAudioStatus().sessionType, 'ambient')
+    audio.scheduler.setCues([{ id: 't', atMs: 0, type: 'tick' }])
+    audio.scheduler.tick(0)
+    assert.deepEqual(fakes.started.map((item) => item.freq), [880])
+  } finally {
+    fakes.restore()
+  }
+})
+
+test('tick recupera pista pausada sin evento si paused=true', async () => {
+  const audio = await loadAudio()
+  const fakes = installFakes()
+  try {
+    await audio.unlockAudio({ mode: 'ambient' })
+    const ok = await audio.startCueTrack({
+      cues: [{ id: 'a', atMs: 0, type: 'tick' }],
+      fromMs: 0,
+      toMs: 1000,
+      volume: 1,
+    })
+    assert.equal(ok, true)
+    const track = fakes.audios.at(-1)
+    track.paused = true
+    audio.scheduler.setCues([{ id: 't', atMs: 0, type: 'tick' }])
+    audio.scheduler.tick(0)
+    assert.equal(audio.isCueTrackActive(), false)
     assert.deepEqual(fakes.started.map((item) => item.freq), [880])
   } finally {
     fakes.restore()

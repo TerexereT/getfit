@@ -1220,6 +1220,7 @@ function paintSpoterBoard() {
   if (!cfg.on) {
     host.hidden = true
     host.replaceChildren()
+    delete host.dataset.pair
     if (screen) {
       delete screen.dataset.duo
       delete screen.dataset.live
@@ -1243,8 +1244,8 @@ function paintSpoterBoard() {
   const deadLive = Number.isFinite(dead?.deadStartedAt) ? Math.round((now - dead.deadStartedAt) / 1000) : 0
   const deadSec = (dead?.marks || []).reduce((sum, mark) => sum + (mark.kind === 'dead' ? mark.sec : 0), 0) + deadLive
   host.hidden = false
-  host.replaceChildren()
-  const card = (id, slot) => {
+
+  const fillCard = (article, id, slot) => {
     const clock = clockOf(id)
     const inSetNow = inSpoterSet(id)
     const end = clock?.restEndsAt
@@ -1265,50 +1266,97 @@ function paintSpoterBoard() {
     const showPlay = target === id
     const { n, total } = personBoardProgress(id)
     const focused = live.spoter.focusId === id && running.length === 2
-    const article = document.createElement('article')
     article.className = `duo-person${inSetNow ? ' active' : ''}${focused ? ' focused' : ''}${running.length === 2 && inSetNow ? ' switchable' : ''}`
     article.dataset.who = slot
     article.dataset.spoterFocus = id
     const restText = cue?.label || restLabel
-    article.innerHTML = `<div class="who"><span class="av"></span><div><b></b><span class="role"></span></div></div>
-      <div class="duo-times">
-        <p class="clock num"></p>
-        <p class="restline num${settled ? ' over' : ''}"></p>
-      </div>
-      <div class="duo-foot"></div>`
-    article.querySelector('.av').textContent = avatarLetter(profileName(id))
-    article.querySelector('b').textContent = profileName(id)
-    article.querySelector('.role').textContent = role
+    const av = article.querySelector('.av')
+    const nameEl = article.querySelector('b')
+    const roleEl = article.querySelector('.role')
+    if (av) av.textContent = avatarLetter(profileName(id))
+    if (nameEl) nameEl.textContent = profileName(id)
+    if (roleEl) roleEl.textContent = role
     const clockEl = article.querySelector('.clock')
-    clockEl.append(document.createTextNode(formatClock(serie)))
-    const smallSet = document.createElement('small')
-    smallSet.textContent = 'su serie'
-    clockEl.append(smallSet)
+    if (clockEl) {
+      let main = clockEl.childNodes[0]
+      if (!main || main.nodeType !== 3) {
+        clockEl.replaceChildren()
+        main = document.createTextNode(formatClock(serie))
+        const smallSet = document.createElement('small')
+        smallSet.textContent = 'su serie'
+        clockEl.append(main, smallSet)
+      } else {
+        main.textContent = formatClock(serie)
+      }
+    }
     const restEl = article.querySelector('.restline')
-    restEl.append(document.createTextNode(restText))
-    const smallRest = document.createElement('small')
-    smallRest.textContent = 'descanso'
-    restEl.append(smallRest)
+    if (restEl) {
+      restEl.classList.toggle('over', settled)
+      let main = restEl.childNodes[0]
+      if (!main || main.nodeType !== 3) {
+        restEl.replaceChildren()
+        main = document.createTextNode(restText)
+        const smallRest = document.createElement('small')
+        smallRest.textContent = 'descanso'
+        restEl.append(main, smallRest)
+      } else {
+        main.textContent = restText
+      }
+    }
+    let play = article.querySelector('[data-spoter-play]')
+    let setEl = article.querySelector('.duo-set')
     const foot = article.querySelector('.duo-foot')
-    const play = document.createElement('button')
-    play.type = 'button'
+    if (!play || !setEl) {
+      if (foot) foot.replaceChildren()
+      play = document.createElement('button')
+      play.type = 'button'
+      play.append(svgIcon('i-play'))
+      play.querySelector('svg')?.classList.add('solid')
+      setEl = document.createElement('span')
+      setEl.className = 'duo-set num'
+      foot?.append(play, setEl)
+    }
     play.className = `duo-play${showPlay ? '' : ' is-off'}`
     play.dataset.spoterPlay = id
     play.setAttribute('aria-hidden', showPlay ? 'false' : 'true')
     play.setAttribute('aria-label', `Play serie ${n} de ${total}`)
-    play.append(svgIcon('i-play'))
-    play.querySelector('svg')?.classList.add('solid')
-    const setEl = document.createElement('span')
-    setEl.className = 'duo-set num'
     setEl.textContent = `${n}/${total}`
-    foot.append(play, setEl)
+  }
+
+  const makeCard = (id, slot) => {
+    const article = document.createElement('article')
+    article.innerHTML = `<div class="who"><span class="av"></span><div><b></b><span class="role"></span></div></div>
+      <div class="duo-times">
+        <p class="clock num"></p>
+        <p class="restline num"></p>
+      </div>
+      <div class="duo-foot"></div>`
+    fillCard(article, id, slot)
     return article
   }
-  const deadBox = document.createElement('div')
+
+  const pairKey = `${ownerId}|${broId}`
+  let ownerCard = host.querySelector('[data-who="a"]')
+  let deadBox = host.querySelector('.duo-dead')
+  let broCard = host.querySelector('[data-who="b"]')
+  const rebuild = host.dataset.pair !== pairKey || !ownerCard || !deadBox || !broCard
+  if (rebuild) {
+    host.dataset.pair = pairKey
+    host.replaceChildren()
+    deadBox = document.createElement('div')
+    deadBox.className = 'duo-dead'
+    deadBox.innerHTML = '<span>Muerto</span><b class="num"></b>'
+    ownerCard = makeCard(ownerId, 'a')
+    broCard = makeCard(broId, 'b')
+    host.append(ownerCard, deadBox, broCard)
+  } else {
+    fillCard(ownerCard, ownerId, 'a')
+    fillCard(broCard, broId, 'b')
+  }
   deadBox.className = `duo-dead${dead?.deadStartedAt ? ' on' : ''}`
-  deadBox.innerHTML = '<span>Muerto</span><b class="num"></b>'
-  deadBox.querySelector('b').textContent = formatClock(deadSec)
-  host.append(card(ownerId, 'a'), deadBox, card(broId, 'b'))
+  const deadNum = deadBox.querySelector('b')
+  if (deadNum) deadNum.textContent = formatClock(deadSec)
+
   if (screen) {
     const focusId = (live.spoter.focusId && inSpoterSet(live.spoter.focusId))
       ? live.spoter.focusId
@@ -1365,7 +1413,9 @@ function confirmSpoterSet(exercise, side) {
   clock.restEndsAt = now + restSec * 1000
   spoterCued.set(id, new Set())
   const still = spoterRunningIds().filter((pid) => pid !== id)
-  live.spoter.focusId = still[0] || null
+  // Mantener al confirmante en foco: la tarjeta muestra la serie recién cargada
+  // (si focusId queda null, whoseTurn salta al otro y parece que Confirmar no hizo nada).
+  live.spoter.focusId = still[0] || id
   const [ownerId, broId] = spoterPairIds()
   live.spoter.nextId = id === ownerId ? broId : ownerId
   if (id === activeUserId) {
@@ -3913,12 +3963,12 @@ function scheduleNow() {
   const gen = ++cueTrackArmGen
   if (wantTrack) {
     cancelAll()
-    scheduler.setCues([])
+    // Dejamos los cues cargados: si iOS pausa la pista, el tick retoma sin rearmar.
+    scheduler.setCues(cues)
     Promise.resolve(startCueTrack({ cues, fromMs, toMs, volume: settings.volume })).then((ok) => {
       if (gen !== cueTrackArmGen) return
       if (ok) return
       if (!inCardioPhase()) return
-      scheduler.setCues(cues)
       scheduler.tick(session.elapsed(sessionState, Date.now()))
     })
     return
@@ -4319,6 +4369,7 @@ function onVisible() {
       if (type) {
         try { playCue(type) } catch { /* el cronómetro sigue */ }
       }
+      if (inCardioPhase()) scheduleNow()
     }
   }
   tickUI()
@@ -4688,6 +4739,16 @@ function strengthCard(exercise, options = {}) {
       body.append(field)
     }
     if (!isExerciseComplete(exercise)) {
+      if (spoterOn() && (confirmLocked() || resting)) {
+        const tip = document.createElement('p')
+        tip.className = 'muted spoter-confirm-tip'
+        const target = playTargetId()
+        if (resting) tip.textContent = 'Descanso en curso'
+        else if (target) tip.textContent = `Tocá ▶ en el tablero de ${profileName(target)} para iniciar la serie`
+        else if (restLeftMs(who) > 0) tip.textContent = `Descanso de ${profileName(who)}…`
+        else tip.textContent = 'Esperá el turno en el tablero'
+        body.append(tip)
+      }
       const confirm = document.createElement('button')
       confirm.type = 'button'
       confirm.className = 'btn primary block'
@@ -4698,7 +4759,10 @@ function strengthCard(exercise, options = {}) {
       confirm.addEventListener('click', () => {
         if (spoterOn()) {
           const actor = live.spoter?.focusId
-          if (!confirmSpoterSet(exercise, undefined)) return
+          if (!confirmSpoterSet(exercise, undefined)) {
+            renderStrength()
+            return
+          }
           if (actor === activeUserId) {
             const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
             onStrengthSetConfirmed(fresh)
@@ -4747,6 +4811,16 @@ function sideStepper(exercise, side, title, resting = false, who = null) {
   meta.textContent = `${title} · serie ${Math.min(done + 1, exercise.prescribedSets)} / ${exercise.prescribedSets} · prescrito ${exercise.repsMin}`
   wrap.append(meta, repStepper(exercise, side, resting, who))
   if (!complete) {
+    if (spoterOn() && (confirmLocked() || resting)) {
+      const tip = document.createElement('p')
+      tip.className = 'muted spoter-confirm-tip'
+      const target = playTargetId()
+      if (resting) tip.textContent = 'Descanso en curso'
+      else if (target) tip.textContent = `Tocá ▶ en el tablero de ${profileName(target)} para iniciar la serie`
+      else if (restLeftMs(who) > 0) tip.textContent = `Descanso de ${profileName(who)}…`
+      else tip.textContent = 'Esperá el turno en el tablero'
+      wrap.append(tip)
+    }
     const confirm = document.createElement('button')
     confirm.type = 'button'
     confirm.className = 'btn primary block'
@@ -4757,7 +4831,10 @@ function sideStepper(exercise, side, title, resting = false, who = null) {
     confirm.addEventListener('click', () => {
       if (spoterOn()) {
         const actor = live.spoter?.focusId
-        if (!confirmSpoterSet(exercise, side)) return
+        if (!confirmSpoterSet(exercise, side)) {
+          renderStrength()
+          return
+        }
         if (actor === activeUserId) {
           const fresh = live.strength.exercises.find((item) => item.id === exercise.id)
           onStrengthSetConfirmed(fresh)

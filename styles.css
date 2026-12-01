@@ -1035,7 +1035,12 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .duo-board {
   display: grid; grid-template-columns: 1fr 72px 1fr; gap: 8px; align-items: stretch;
   width: 100%; max-width: 420px; margin: 0 0 12px;
+  position: sticky; top: 0; z-index: 15;
+  padding: 8px 0 10px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px);
 }
+.spoter-confirm-tip { margin: 0 0 10px; font-size: 14px; line-height: 1.4; }
 .screen.fuerza-focus[data-duo="a"] { --duo: var(--accent); }
 .screen.fuerza-focus[data-duo="b"] { --duo: var(--walk); }
 .screen.fuerza-focus[data-live="a"],
