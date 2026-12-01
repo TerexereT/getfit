@@ -229,11 +229,13 @@ test('perfil guarda theme lima por defecto; city/sex opcionales; nombre requerid
   const lima = createUser(storage, 'Ana')
   assert.equal(lima.ok, true)
   assert.equal(lima.user.theme, 'lima')
+  assert.equal(lima.user.isDefault, true)
   assert.equal('city' in lima.user, false)
   const rosa = createUser(storage, 'Beto', { theme: 'rosa', city: 'CABA', sex: 'm' })
   assert.equal(rosa.user.theme, 'rosa')
   assert.equal(rosa.user.city, 'CABA')
   assert.equal(rosa.user.sex, 'm')
+  assert.equal('isDefault' in rosa.user, false)
   const fallback = createUser(storage, 'Cata', { theme: 'oceano' })
   assert.equal(fallback.user.theme, 'lima')
   const updated = updateProfile(storage, rosa.user.id, { theme: 'azul', city: '' })
@@ -242,6 +244,19 @@ test('perfil guarda theme lima por defecto; city/sex opcionales; nombre requerid
   assert.equal('city' in updated.user, false)
   const nameless = updateProfile(storage, lima.user.id, { name: '  ' })
   assert.equal(nameless.ok, false)
+})
+
+test('perfil externo guarda correo; el Default es el primero local', () => {
+  const storage = memory()
+  const local = createUser(storage, 'Casa')
+  assert.equal(local.user.isDefault, true)
+  const bad = createUser(storage, 'Invitado', { email: 'malo' })
+  assert.equal(bad.ok, false)
+  const ext = createUser(storage, 'Partner', { email: '  Partner@Mail.com ' })
+  assert.equal(ext.ok, true)
+  assert.equal(ext.user.email, 'partner@mail.com')
+  assert.equal('isDefault' in ext.user, false)
+  assert.equal(listUsers(storage).find((user) => user.id === local.user.id).isDefault, true)
 })
 
 test('removeLocalProfile no escribe tombstone', () => {

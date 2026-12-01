@@ -819,15 +819,10 @@
         <h2 id="profiles-title">Perfiles</h2>
         <p class="set-help" id="profiles-empty" hidden>Creá un perfil para empezar a entrenar.</p>
         <div class="profiles" id="profiles-list"></div>
-        <form id="profile-create-form" class="set-card card form-stack" style="margin-top:10px">
-          <label for="profile-create-name">Nombre del perfil
-            <input class="input" id="profile-create-name" name="name" maxlength="40" required>
-          </label>
-          <button class="btn primary block" type="submit" id="profile-create">
-            <svg aria-hidden="true"><use href="#i-plus"/></svg>Crear perfil
-          </button>
-          <p class="set-help" id="profiles-status" aria-live="polite"></p>
-        </form>
+        <button class="btn primary block" type="button" id="profile-create" style="margin-top:10px">
+          <svg aria-hidden="true"><use href="#i-plus"/></svg>Crear perfil
+        </button>
+        <p class="set-help" id="profiles-status" aria-live="polite"></p>
       </div>
       <div id="profile-training" aria-labelledby="profile-training-title">
         <h2 id="profile-training-title">Rutinas e historial</h2>
@@ -1103,6 +1098,30 @@
     <div class="dlg-actions">
       <button class="btn" type="button" data-close>Cancelar</button>
       <button class="btn danger-fill" type="button" id="outing-delete-confirm">Eliminar</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="dlg-profile-create" role="dialog" aria-modal="true" aria-labelledby="dlg-profile-create-t" hidden>
+  <div class="modal-card">
+    <h2 id="dlg-profile-create-t">Crear perfil</h2>
+    <label class="field" for="profile-create-name" style="display:block;margin:0 0 14px">
+      <span class="set-title">Nombre</span>
+      <input class="input" id="profile-create-name" maxlength="40" placeholder="Nombre" autocomplete="nickname" style="margin-top:8px">
+    </label>
+    <span class="set-title" id="l-profile-kind">Tipo</span>
+    <div class="seg" id="profile-create-kind" role="radiogroup" aria-labelledby="l-profile-kind" style="margin-top:10px">
+      <label><input type="radio" name="profile-kind" value="local" checked>Interno</label>
+      <label><input type="radio" name="profile-kind" value="external">Con correo</label>
+    </div>
+    <p class="set-help" style="margin:8px 2px 0">Interno queda en este teléfono. Con correo asocia un usuario real existente.</p>
+    <label class="field" id="profile-create-email-wrap" for="profile-create-email" hidden style="margin:14px 0 0">
+      <span class="set-title">Correo</span>
+      <input class="input" id="profile-create-email" type="email" inputmode="email" autocomplete="email" maxlength="80" placeholder="nombre@correo.com" style="margin-top:8px;display:block;width:100%">
+    </label>
+    <p class="set-help" id="profile-create-status" aria-live="polite" style="margin:12px 2px 0"></p>
+    <div class="dlg-actions" style="margin-top:16px">
+      <button class="btn" type="button" data-close>Cancelar</button>
+      <button class="btn primary" type="button" id="profile-create-confirm">Crear</button>
     </div>
   </div>
 </div>

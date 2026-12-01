@@ -18,6 +18,8 @@ import { bumpUpdatedAt, lastRemoteRevisionKey, revisionKey, updatedAtKey } from 
 
 const USER_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const NAME_MAX = 40
+const EMAIL_MAX = 80
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const GLOBAL_DOMAIN_FIELDS = ['routines', 'settings', 'plan', 'calendar', 'history', 'session', 'live']
 
 export function currentSpaceId(storage) {
@@ -39,6 +41,13 @@ function spaceOf(storage, spaceId) {
   return spaceId == null ? readSpaceId(storage) : spaceId
 }
 
+function normalizeEmail(value) {
+  if (value == null) return undefined
+  const email = String(value).trim().toLowerCase().slice(0, EMAIL_MAX)
+  if (!email || !EMAIL_RE.test(email)) return undefined
+  return email
+}
+
 function cloneUser(user) {
   const next = {
     id: user.id,
@@ -50,6 +59,9 @@ function cloneUser(user) {
   if (user.sex != null && String(user.sex).trim()) next.sex = String(user.sex).trim().slice(0, NAME_MAX)
   if (user.cloudUid != null) next.cloudUid = user.cloudUid
   if (user.legacyBlobImported) next.legacyBlobImported = true
+  const email = normalizeEmail(user.email)
+  if (email) next.email = email
+  if (user.isDefault === true && !email) next.isDefault = true
   return next
 }
 
@@ -83,10 +95,21 @@ export function loadMeta(storage, spaceId) {
       if (typeof row.sex === 'string' && row.sex.trim()) user.sex = row.sex.trim().slice(0, NAME_MAX)
       if (typeof row.cloudUid === 'string') user.cloudUid = row.cloudUid
       if (row.legacyBlobImported === true) user.legacyBlobImported = true
+      const email = normalizeEmail(row.email)
+      if (email) user.email = email
+      if (row.isDefault === true && !email) user.isDefault = true
       users.push(user)
     }
     if (users.length === 0) {
       return { activeUserId: null, users: [] }
+    }
+    // Un solo Default local; si no hay marca, el primero sin correo.
+    const marked = users.filter((user) => user.isDefault && !user.email)
+    if (marked.length > 1) {
+      for (let i = 1; i < marked.length; i += 1) delete marked[i].isDefault
+    } else if (marked.length === 0) {
+      const firstLocal = users.find((user) => !user.email)
+      if (firstLocal) firstLocal.isDefault = true
     }
     const activeUserId = users.some((user) => user.id === data.activeUserId)
       ? data.activeUserId
@@ -176,6 +199,22 @@ function applyProfilePatch(user, patch = {}) {
     if (patch.legacyBlobImported) user.legacyBlobImported = true
     else delete user.legacyBlobImported
   }
+  if (Object.prototype.hasOwnProperty.call(patch, 'email')) {
+    const email = normalizeEmail(patch.email)
+    if (patch.email != null && String(patch.email).trim() !== '' && !email) {
+      return { ok: false, error: 'Correo inválido' }
+    }
+    if (email) {
+      user.email = email
+      delete user.isDefault
+    } else {
+      delete user.email
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'isDefault')) {
+    if (patch.isDefault && !user.email) user.isDefault = true
+    else delete user.isDefault
+  }
   user.updatedAt = Date.now()
   return { ok: true }
 }
@@ -213,6 +252,10 @@ export function createUser(storage, name, extras = {}, spaceId) {
   const space = spaceOf(storage, spaceId)
   const trimmed = trimName(name)
   if (!trimmed) return { ok: false, error: 'Nombre requerido' }
+  const email = normalizeEmail(extras.email)
+  if (extras.email != null && String(extras.email).trim() !== '' && !email) {
+    return { ok: false, error: 'Correo inválido' }
+  }
   const meta = loadMeta(storage, space) || { activeUserId: null, users: [] }
   const id = uniqueId(meta.users, slugify(trimmed))
   const user = {
@@ -226,6 +269,14 @@ export function createUser(storage, name, extras = {}, spaceId) {
   if (city) user.city = city
   if (sex) user.sex = sex
   if (extras.legacyBlobImported) user.legacyBlobImported = true
+  if (email) user.email = email
+  const hasDefault = meta.users.some((row) => row.isDefault && !row.email)
+  if (!email && (extras.isDefault === true || !hasDefault)) {
+    if (extras.isDefault === true) {
+      for (const row of meta.users) delete row.isDefault
+    }
+    user.isDefault = true
+  }
   meta.users.push(user)
   if (!meta.activeUserId) meta.activeUserId = id
   saveMeta(storage, meta, space)

@@ -5964,18 +5964,52 @@ function avatarLetter(name) {
   return letter ? letter.toUpperCase() : '?'
 }
 
+function isDefaultProfile(user) {
+  return Boolean(user?.isDefault) && !user?.email
+}
+
+function fillProfileSubtitle(small, user, active) {
+  small.replaceChildren()
+  if (user.email) {
+    small.textContent = user.email
+    return
+  }
+  const isDefault = isDefaultProfile(user)
+  if (isDefault && active) {
+    small.append(document.createTextNode('Default · '))
+    const tag = document.createElement('span')
+    tag.className = 'profile-active-tag'
+    tag.textContent = 'Activo'
+    small.append(tag)
+    return
+  }
+  if (isDefault) {
+    small.textContent = 'Default'
+    return
+  }
+  if (active) {
+    const tag = document.createElement('span')
+    tag.className = 'profile-active-tag'
+    tag.textContent = 'Activo'
+    small.append(tag)
+    return
+  }
+  small.textContent = '\u00a0'
+}
+
 function fillProfileList(host, { actions }) {
   if (!host) return
   host.replaceChildren()
   const users = listUsers(localStorage)
   for (const user of users) {
-    const block = document.createElement('div')
-    block.className = 'profile-block'
+    const active = user.id === activeUserId
+    const card = document.createElement('div')
+    card.className = active ? 'profile-card is-active' : 'profile-card'
     const button = document.createElement('button')
     button.type = 'button'
     button.className = 'profile'
     button.dataset.userSwitch = user.id
-    button.setAttribute('aria-pressed', user.id === activeUserId ? 'true' : 'false')
+    button.setAttribute('aria-pressed', active ? 'true' : 'false')
     const avatar = document.createElement('span')
     avatar.className = 'avatar'
     avatar.textContent = avatarLetter(user.name)
@@ -5984,10 +6018,10 @@ function fillProfileList(host, { actions }) {
     const name = document.createElement('b')
     name.textContent = user.name
     const small = document.createElement('small')
-    small.textContent = user.id === activeUserId ? 'Activo en este teléfono' : 'Datos propios'
+    fillProfileSubtitle(small, user, active)
     meta.append(name, small)
     button.append(avatar, meta)
-    block.append(button)
+    card.append(button)
     if (actions) {
       const row = document.createElement('div')
       row.className = 'profile-actions'
@@ -6002,9 +6036,9 @@ function fillProfileList(host, { actions }) {
       remove.dataset.userDelete = user.id
       remove.textContent = 'Borrar'
       row.append(rename, remove)
-      block.append(row)
+      card.append(row)
     }
-    host.append(block)
+    host.append(card)
   }
 }
 
@@ -6266,11 +6300,13 @@ function activateProfile(userId) {
   commitActivateProfile(userId)
 }
 
-function onCreateProfile(name, { select, statusId, inputId }) {
-  const result = createUser(localStorage, name)
+function onCreateProfile(name, { select, statusId, inputId, email, external } = {}) {
+  const extras = {}
+  if (external) extras.email = email
+  const result = createUser(localStorage, name, extras)
   if (!result.ok) {
     setProfileStatus(statusId, result.error)
-    return
+    return false
   }
   const input = el(inputId)
   if (input) input.value = ''
@@ -6281,6 +6317,44 @@ function onCreateProfile(name, { select, statusId, inputId }) {
     renderSpoterSettings()
     if (parseHash().view === 'perfil') renderProfile()
   }
+  return true
+}
+
+function syncProfileCreateKind() {
+  const external = document.querySelector('input[name="profile-kind"]:checked')?.value === 'external'
+  const wrap = el('profile-create-email-wrap')
+  if (wrap) wrap.hidden = !external
+  return external
+}
+
+function openProfileCreateDialog() {
+  const name = el('profile-create-name')
+  const email = el('profile-create-email')
+  const local = document.querySelector('input[name="profile-kind"][value="local"]')
+  if (name) name.value = ''
+  if (email) email.value = ''
+  if (local) local.checked = true
+  setProfileStatus('profile-create-status', '')
+  setProfileStatus('profiles-status', '')
+  syncProfileCreateKind()
+  openDialog('dlg-profile-create')
+  queueMicrotask(() => name?.focus())
+}
+
+function confirmProfileCreate() {
+  const name = el('profile-create-name')?.value
+  const external = syncProfileCreateKind()
+  const email = el('profile-create-email')?.value
+  const ok = onCreateProfile(name, {
+    select: !hasActiveProfile(),
+    statusId: 'profile-create-status',
+    inputId: 'profile-create-name',
+    external,
+    email,
+  })
+  if (!ok) return
+  closeModal(el('dlg-profile-create'))
+  setProfileStatus('profiles-status', 'Perfil creado')
 }
 
 function onProfileClick(event) {
@@ -6705,32 +6779,38 @@ function boot() {
       onCreateProfile(el('gate-name')?.value, { select: true, statusId: 'gate-status', inputId: 'gate-name' })
     })
   })
-  el('profile-create-form')?.addEventListener('submit', (event) => {
-    event.preventDefault()
-    void withBusy(event.currentTarget, () => {
-      onCreateProfile(el('profile-create-name')?.value, {
-        select: !hasActiveProfile(),
-        statusId: 'profiles-status',
-        inputId: 'profile-create-name',
-      })
+  el('profile-create')?.addEventListener('click', () => {
+    openProfileCreateDialog()
+  })
+  for (const input of document.querySelectorAll('input[name="profile-kind"]')) {
+    input.addEventListener('change', () => {
+      syncProfileCreateKind()
+      setProfileStatus('profile-create-status', '')
+    })
+  }
+  el('profile-create-confirm')?.addEventListener('click', () => {
+    void withBusy(el('profile-create-confirm'), () => {
+      confirmProfileCreate()
     })
   })
   el('profile-data')?.addEventListener('submit', (event) => {
     event.preventDefault()
     if (!hasActiveProfile()) return
-    const result = updateProfile(localStorage, activeUserId, {
-      name: el('profile-name')?.value,
-      city: el('profile-city')?.value,
-      sex: el('profile-sex')?.value,
+    void withBusy(event.currentTarget, () => {
+      const result = updateProfile(localStorage, activeUserId, {
+        name: el('profile-name')?.value,
+        city: el('profile-city')?.value,
+        sex: el('profile-sex')?.value,
+      })
+      if (!result.ok) {
+        setProfileStatus('profile-data-status', result.error)
+        return
+      }
+      renderProfiles()
+      renderPersonalData()
+      renderGate()
+      setProfileStatus('profile-data-status', 'Datos guardados')
     })
-    if (!result.ok) {
-      setProfileStatus('profile-data-status', result.error)
-      return
-    }
-    renderProfiles()
-    renderPersonalData()
-    renderGate()
-    setProfileStatus('profile-data-status', 'Datos guardados')
   })
   el('profile-data')?.addEventListener('input', () => {
     setProfileStatus('profile-data-status', '')
