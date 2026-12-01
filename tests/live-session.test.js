@@ -193,10 +193,12 @@ test('partner: turno, confirm del bro, n/N por ejercicio, resumen y guardado', (
   assert.match(appSrc, /spoter-bro-save[\s\S]*?addEventListener\('click',\s*saveSpoterSession\)/)
   assert.match(fnBody('persistSpoterFromUi'), /clearLiveSpoter/)
   assert.match(fnBody('clearLiveSpoter'), /live\.spoter = null/)
-  assert.match(fnBody('paintSpoterAdd'), /spoter-remove-btn/)
+  assert.match(fnBody('paintSpoterAdd'), /fuerza-spoter-btn/)
   assert.match(fnBody('paintSpoterAdd'), /spoterOn\(\)/)
   assert.match(appSrc, /function removeSpoterNow/)
-  assert.match(appSrc, /spoter-remove-btn[\s\S]*?removeSpoterNow/)
+  assert.match(appSrc, /function openSpoterManage/)
+  assert.match(appSrc, /fuerza-spoter-btn[\s\S]*?openSpoterManage/)
+  assert.match(appSrc, /spoter-manage-remove[\s\S]*?removeSpoterFromManage/)
 })
 
 test('addSpoterNow siembra join y persistSpoterFromUi usa off→on en sesión', () => {
@@ -217,11 +219,16 @@ test('addSpoterNow siembra join y persistSpoterFromUi usa off→on en sesión', 
   assert.match(persist, /addSpoterNow\(broId, broCanSave\)/)
   const paint = fnBody('paintSpoterAdd')
   assert.match(paint, /sessionState && live\.view === 'fuerza'/)
-  assert.match(paint, /remove\.hidden = !on/)
+  assert.match(paint, /manage\.hidden = !\(inFuerza && on\)/)
   assert.match(appSrc, /spoter-add-btn[\s\S]*?addEventListener\('click',\s*openSpoterPick\)/)
   assert.match(appSrc, /spoter-pick-confirm[\s\S]*?addEventListener\('click',\s*confirmSpoterPick\)/)
   assert.match(fnBody('openSpoterPick'), /name = 'spoter-pick-bro'/)
   assert.match(fnBody('openSpoterPick'), /save\.checked = true/)
+  assert.match(fnBody('openSpoterManage'), /name = 'spoter-manage-bro'/)
+  assert.match(fnBody('openSpoterManage'), /dlg-spoter-manage/)
+  assert.match(fnBody('confirmSpoterManage'), /clearLiveSpoter/)
+  assert.match(fnBody('confirmSpoterManage'), /addSpoterNow/)
+  assert.match(fnBody('removeSpoterFromManage'), /removeSpoterNow/)
 })
 
 test('syncControls free: Llegué arriba, Bloquear y Parar juntos abajo', () => {

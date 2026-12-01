@@ -88,7 +88,7 @@ Dos motores en Ajustes › Sonido:
 
 Paleta de pitidos (`src/cues.js`): `count` (3, 2 y 1), `start` (el «0» hacia trote/caminata, misma duración que `finish`), `finish` (el «0» al cerrar un trote o al cerrar hacia enfriamiento/fin, grave). En cardio, el «0» de un segmento `jog` es siempre `finish`; en el resto mira el siguiente (`jog`/`walk` → `start`, si no → `finish`). La secuencia arranca a −3 s y el cierre cae en el límite del segmento. Ajustes › **Testeo** reproduce tipos unitarios, Demo 3-2-1-0 y los ciclos de inicio/fin (`test-cycle-start`, `test-cycle-finish`) sin crear sesión.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v58`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v59`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
 
 ## Ajustes permanentes (no borrar)
 
@@ -98,7 +98,7 @@ Sonido, Permisos, Instalación, **Testeo** (`test-count`, `test-start`, `test-fi
 
 Rutina › Partner (`#spoter-on`, `#spoter-bro`, `#spoter-save`): cada persona lleva sus series (reps, variante, segundos de bajada) sobre el mismo plan. El turno y el `n/N` son por persona y por ejercicio. Con «Guardar sus series en su perfil» (`broCanSave`), al guardar se escribe una fila `strength-only` en el historial del partner (`spaceKeys(broId)`); no altera su progresión de nivel. Sin esa casilla, las series se ven en el resumen y no se guardan.
 
-Con la jornada de fuerza ya abierta, `#spoter-add` suma un partner (`#dlg-spoter-pick`). El partner arranca en el ejercicio actual del dueño. Quitar al partner se sigue haciendo en Rutina.
+Con la jornada de fuerza ya abierta, `#spoter-add` suma un partner (`#dlg-spoter-pick`). El partner arranca en el ejercicio actual del dueño. Con partner activo, `#fuerza-spoter-btn` (ícono duo junto a Parar) abre `#dlg-spoter-manage` para cambiar partner/casilla de guardado o quitarlo; también se puede apagar en Rutina.
 
 ## Avisos
 

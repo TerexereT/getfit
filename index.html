@@ -59,6 +59,7 @@
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.2"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
     <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 19c1.4-3 4-4.5 7-4.5S17.6 16 19 19"/></symbol>
+    <symbol id="i-duo" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c1.1-2.6 3.2-3.8 5.5-3.8S13.4 16.4 14.5 19"/><circle cx="16.5" cy="8.5" r="2.5"/><path d="M13.2 19c.7-1.8 2.1-2.7 3.3-2.7 1.7 0 3.2 1.1 4 2.7"/></symbol>
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 1-7.9A6 6 0 0 0 6.2 9 4 4 0 0 0 7 18z"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14" stroke-width="3"/></symbol>
@@ -299,13 +300,17 @@
     <div class="page-top">
       <button class="back" type="button" id="fuerza-back"><svg aria-hidden="true"><use href="#i-back"/></svg>Hoy</button>
       <span class="eyebrow" style="margin:0" id="fuerza-progress">Salida en curso</span>
-      <button class="stop" type="button" id="fuerza-stop" aria-label="Parar y borrar la sesión"><svg aria-hidden="true"><use href="#i-stop"/></svg>Parar</button>
+      <div class="page-top-actions">
+        <button class="icon-btn fuerza-spoter-btn" type="button" id="fuerza-spoter-btn" hidden aria-label="Partner de la rutina">
+          <svg aria-hidden="true"><use href="#i-duo"/></svg>
+        </button>
+        <button class="stop" type="button" id="fuerza-stop" aria-label="Parar y borrar la sesión"><svg aria-hidden="true"><use href="#i-stop"/></svg>Parar</button>
+      </div>
     </div>
     <h1 class="h1">Fuerza</h1>
     <p class="muted" style="margin:0 0 8px;font-size:15px">Un ejercicio a la vez. Las reps reales van al historial.</p>
     <div id="spoter-add" hidden>
       <button class="btn block add-partner" type="button" id="spoter-add-btn">Agregar partner</button>
-      <button class="btn block remove-partner" type="button" id="spoter-remove-btn" hidden>Quitar partner</button>
       <p class="muted" id="spoter-add-empty" hidden>Creá otro perfil en Perfil para sumar un partner</p>
     </div>
     <div class="duo-board" id="spoter-live" hidden></div>
@@ -1084,6 +1089,22 @@
       <button class="btn" type="button" data-close>Cancelar</button>
       <button class="btn primary" type="button" id="spoter-pick-confirm">Sumar</button>
     </div>
+  </div>
+</div>
+<div class="modal" id="dlg-spoter-manage" role="dialog" aria-modal="true" aria-labelledby="dlg-spoter-manage-t" hidden>
+  <div class="modal-card">
+    <h2 id="dlg-spoter-manage-t">Partner</h2>
+    <p class="muted" id="spoter-manage-current" style="margin:0 0 14px">—</p>
+    <div class="pick-list" id="spoter-manage-list" role="radiogroup" aria-labelledby="dlg-spoter-manage-t"></div>
+    <label class="check-row" for="spoter-manage-save">
+      <input type="checkbox" id="spoter-manage-save">
+      <span>Guardar sus series en su perfil</span>
+    </label>
+    <div class="dlg-actions">
+      <button class="btn" type="button" data-close>Cancelar</button>
+      <button class="btn primary" type="button" id="spoter-manage-save-btn">Guardar</button>
+    </div>
+    <button class="btn ghost danger block" type="button" id="spoter-manage-remove" style="margin-top:12px">Quitar partner</button>
   </div>
 </div>
 <div class="modal" id="dlg-outing-delete" role="dialog" aria-modal="true" aria-labelledby="dlg-outing-del-t" hidden>

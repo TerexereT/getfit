@@ -2543,19 +2543,21 @@ function addSpoterNow(broId, canSave) {
 }
 
 function paintSpoterAdd() {
-  const host = el('spoter-add')
-  if (!host) return
   const inFuerza = Boolean(sessionState && live.view === 'fuerza')
-  host.hidden = !inFuerza
-  if (!inFuerza) return
   const on = spoterOn()
-  const others = otherProfiles()
-  const empty = el('spoter-add-empty')
-  const btn = el('spoter-add-btn')
-  const remove = el('spoter-remove-btn')
-  if (empty) empty.hidden = on || others.length > 0
-  if (btn) btn.hidden = on || others.length === 0
-  if (remove) remove.hidden = !on
+  const host = el('spoter-add')
+  if (host) {
+    host.hidden = !inFuerza
+    if (inFuerza) {
+      const others = otherProfiles()
+      const empty = el('spoter-add-empty')
+      const btn = el('spoter-add-btn')
+      if (empty) empty.hidden = on || others.length > 0
+      if (btn) btn.hidden = on || others.length === 0
+    }
+  }
+  const manage = el('fuerza-spoter-btn')
+  if (manage) manage.hidden = !(inFuerza && on)
 }
 
 function removeSpoterNow() {
@@ -2597,6 +2599,58 @@ function confirmSpoterPick() {
   if (!broId) return
   addSpoterNow(broId, canSave)
   renderSpoterSettings()
+}
+
+function openSpoterManage() {
+  if (!sessionState || !spoterOn()) return
+  const others = otherProfiles()
+  if (others.length === 0) return
+  const cfg = readSpoter()
+  const current = el('spoter-manage-current')
+  if (current) current.textContent = `Ahora: ${profileName(cfg.broId)}`
+  const list = el('spoter-manage-list')
+  if (!list) return
+  list.replaceChildren()
+  others.forEach((user) => {
+    const label = document.createElement('label')
+    const input = document.createElement('input')
+    input.type = 'radio'
+    input.name = 'spoter-manage-bro'
+    input.value = user.id
+    if (user.id === cfg.broId) input.checked = true
+    label.append(input, document.createTextNode(user.name))
+    list.append(label)
+  })
+  if (!list.querySelector('input:checked')) {
+    const first = list.querySelector('input')
+    if (first) first.checked = true
+  }
+  const save = el('spoter-manage-save')
+  if (save) save.checked = cfg.broCanSave === true
+  openDialog('dlg-spoter-manage')
+}
+
+function confirmSpoterManage() {
+  const others = otherProfiles()
+  const broId = document.querySelector('input[name="spoter-manage-bro"]:checked')?.value || others[0]?.id || null
+  const canSave = el('spoter-manage-save')?.checked === true
+  closeModal(el('dlg-spoter-manage'))
+  if (!broId || !spoterOn()) return
+  const cfg = readSpoter()
+  if (cfg.broId === broId) {
+    writeSpoter({ on: true, broId, broCanSave: canSave })
+    renderSpoterSettings()
+    paintSpoterAdd()
+    return
+  }
+  clearLiveSpoter()
+  addSpoterNow(broId, canSave)
+  renderSpoterSettings()
+}
+
+function removeSpoterFromManage() {
+  closeModal(el('dlg-spoter-manage'))
+  removeSpoterNow()
 }
 
 function clearLiveSpoter() {
@@ -6380,10 +6434,10 @@ function boot() {
   el('spoter-save')?.addEventListener('change', persistSpoterFromUi)
   el('spoter-bro')?.addEventListener('change', persistSpoterFromUi)
   el('spoter-add-btn')?.addEventListener('click', openSpoterPick)
-  el('spoter-remove-btn')?.addEventListener('click', () => {
-    removeSpoterNow()
-  })
+  el('fuerza-spoter-btn')?.addEventListener('click', openSpoterManage)
   el('spoter-pick-confirm')?.addEventListener('click', confirmSpoterPick)
+  el('spoter-manage-save-btn')?.addEventListener('click', confirmSpoterManage)
+  el('spoter-manage-remove')?.addEventListener('click', removeSpoterFromManage)
   el('spoter-bro-save')?.addEventListener('click', saveSpoterSession)
   document.querySelectorAll('input[name="theme"]').forEach((input) => {
     input.addEventListener('change', () => persistThemeFromUi(input.value))
