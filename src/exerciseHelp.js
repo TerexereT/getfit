@@ -297,7 +297,21 @@ function calloutHtml(kind, title, items) {
   </div>`
 }
 
-function sheetChrome(title, extra = '') {
+function sheetChrome(title, extra = '', { back = false } = {}) {
+  const close = `<button class="icon-btn" type="button" data-close id="exercise-help-close" aria-label="Cerrar">×</button>`
+  if (back) {
+    return `<div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head sheet-head-nav">
+      <button class="back" type="button" data-ex-help-back id="exercise-help-back" aria-label="Volver al resumen">
+        <svg aria-hidden="true"><use href="#i-back"/></svg>Volver
+      </button>
+      <div class="sheet-head-main">
+        <h2 id="dlg-exercise-help-t">${escapeHelpHtml(title)}</h2>
+        ${extra}
+      </div>
+      ${close}
+    </div>`
+  }
   return `<div class="sheet-handle" aria-hidden="true"></div>
     <div class="sheet-head">
       <div>
@@ -305,13 +319,13 @@ function sheetChrome(title, extra = '') {
         <h2 id="dlg-exercise-help-t">${escapeHelpHtml(title)}</h2>
         ${extra}
       </div>
-      <button class="icon-btn" type="button" data-close id="exercise-help-close" aria-label="Cerrar">×</button>
+      ${close}
     </div>`
 }
 
-export function sheetLoadingHtml(local) {
+export function sheetLoadingHtml(local, { back = false } = {}) {
   const title = nonEmptyString(local?.name) || 'Ejercicio'
-  return `${sheetChrome(title)}
+  return `${sheetChrome(title, '', { back })}
     <div class="sheet-body" id="exercise-help-body">
       <div class="skel" id="exercise-help-skel" aria-busy="true" aria-label="Cargando">
         <div class="bone video"></div>
@@ -324,9 +338,9 @@ export function sheetLoadingHtml(local) {
     </div>`
 }
 
-export function sheetEmptyHtml(local) {
+export function sheetEmptyHtml(local, { back = false } = {}) {
   const name = nonEmptyString(local?.name) || 'este ejercicio'
-  return `${sheetChrome(name)}
+  return `${sheetChrome(name, '', { back })}
     <div class="sheet-body" id="exercise-help-body">
       <div class="empty" id="exercise-help-empty">
         <h3>Sin match</h3>
@@ -336,9 +350,9 @@ export function sheetEmptyHtml(local) {
     </div>`
 }
 
-export function sheetNotFoundHtml(local) {
+export function sheetNotFoundHtml(local, { back = false } = {}) {
   const name = nonEmptyString(local?.name) || 'Ejercicio'
-  return `${sheetChrome(name)}
+  return `${sheetChrome(name, '', { back })}
     <div class="sheet-body" id="exercise-help-body">
       <div class="empty" id="exercise-help-404">
         <h3>No está en la biblioteca</h3>
@@ -348,13 +362,13 @@ export function sheetNotFoundHtml(local) {
     </div>`
 }
 
-export function sheetRateHtml(error) {
+export function sheetRateHtml(error, { back = false } = {}) {
   const retry = Number(error?.retryAfter)
   const wait = Number.isFinite(retry) && retry > 0 ? ` Reintentá en ~${Math.ceil(retry)} s.` : ''
   const hint = nonEmptyString(error?.hint)
   const upgrade = nonEmptyString(error?.upgradeUrl) || EXERCISE_API_UPGRADE_URL
   const code = nonEmptyString(error?.code) || 'RATE_LIMIT_EXCEEDED'
-  return `${sheetChrome('Biblioteca')}
+  return `${sheetChrome('Biblioteca', '', { back })}
     <div class="sheet-body" id="exercise-help-body">
       <div class="upgrade" id="exercise-help-429">
         <h4>Límite de la API</h4>
@@ -365,14 +379,14 @@ export function sheetRateHtml(error) {
     </div>`
 }
 
-export function sheetQuotaHtml(status) {
+export function sheetQuotaHtml(status, { back = false } = {}) {
   const copy = quotaBlockedCopy(status)
   const upgradeBtn = copy.upgrade
     ? `<button class="btn primary block" type="button" data-quota-upgrade id="exercise-help-quota-upgrade">${escapeHelpHtml(copy.cta || 'Pasar a registrado (3)')}</button>`
     : (copy.cta
       ? `<button class="btn primary block" type="button" data-quota-account id="exercise-help-quota-account">${escapeHelpHtml(copy.cta)}</button>`
       : '')
-  return `${sheetChrome(copy.title || 'Biblioteca')}
+  return `${sheetChrome(copy.title || 'Biblioteca', '', { back })}
     <div class="sheet-body" id="exercise-help-body">
       ${quotaBarHtml(status)}
       <div class="empty" id="exercise-help-quota" style="padding-top:8px">
@@ -418,7 +432,7 @@ export function sheetRichHtml({ local, detail } = {}) {
   const chips = [data.category, data.level, data.equipment].filter((value) => nonEmptyString(value))
   const overview = nonEmptyString(data.overview)
   const instructions = asStringList(data.instructions)
-  return `${sheetChrome(title, canonical ? `<p class="muted" style="margin:4px 0 0;font-size:13px">${escapeHelpHtml(canonical)}</p>` : '')}
+  return `${sheetChrome(title, canonical ? `<p class="muted" style="margin:4px 0 0;font-size:13px">${escapeHelpHtml(canonical)}</p>` : '', { back: true })}
     <div class="sheet-body" id="exercise-help-body">
       ${matchBannerHtml(local, data)}
       ${videoBlockHtml(data)}

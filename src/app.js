@@ -2862,6 +2862,8 @@ function prefetchFocusHelp(exercise) {
 }
 
 function paintHelpResult(local, result) {
+  if (helpCtx) helpCtx.view = 'detail'
+  const layer = { back: true }
   if (result?.ok && result.data) {
     fillSheetModal('dlg-exercise-help', sheetRichHtml({ local, detail: result.data }))
     wireVideoFallback(el('dlg-exercise-help'))
@@ -2871,14 +2873,14 @@ function paintHelpResult(local, result) {
   const code = result?.error?.code
   const status = result?.error?.status
   if (code === 'RATE_LIMIT_EXCEEDED' || status === 429) {
-    fillSheetModal('dlg-exercise-help', sheetRateHtml(result.error))
+    fillSheetModal('dlg-exercise-help', sheetRateHtml(result.error, layer))
     return
   }
   if (code === 'NOT_FOUND' || status === 404) {
-    fillSheetModal('dlg-exercise-help', sheetNotFoundHtml(local))
+    fillSheetModal('dlg-exercise-help', sheetNotFoundHtml(local, layer))
     return
   }
-  fillSheetModal('dlg-exercise-help', sheetEmptyHtml(local))
+  fillSheetModal('dlg-exercise-help', sheetEmptyHtml(local, layer))
 }
 
 function helpListKey(exercise) {
@@ -2951,7 +2953,7 @@ function persistHelpSummaryFrom(local, detail) {
 function openExerciseHelp(exercise, source = 'session') {
   if (!exercise) return
   const listKey = helpListKey(exercise)
-  helpCtx = { source, local: exercise, listKey }
+  helpCtx = { source, local: exercise, listKey, view: 'brief' }
   const cache = getExerciseApi().cache
   const summary = helpSummaryFor(exercise, cache)
   if (summary && !cloneHelpSummary(exercise.helpSummary)) {
@@ -2960,10 +2962,26 @@ function openExerciseHelp(exercise, source = 'session') {
   openSheetModal('dlg-exercise-help', sheetBriefHtml({ local: exercise, summary }))
 }
 
+function reopenHelpBrief() {
+  const local = helpCtx?.local
+  if (!local) {
+    closeModal(el('dlg-exercise-help'))
+    return
+  }
+  helpGen += 1
+  openExerciseHelp(local, helpCtx.source || 'session')
+}
+
 async function openExerciseHelpDetail(exercise, trigger) {
   if (!exercise) return
   const listKey = helpListKey(exercise)
-  helpCtx = { ...(helpCtx || {}), source: helpCtx?.source || 'session', local: exercise, listKey }
+  helpCtx = {
+    ...(helpCtx || {}),
+    source: helpCtx?.source || 'session',
+    local: exercise,
+    listKey,
+    view: 'detail',
+  }
   const peek = peekFreshExerciseDetail(getExerciseApi().cache, exercise)
   if (peek?.detail) {
     paintHelpResult(exercise, { ok: true, data: peek.detail })
@@ -2971,18 +2989,18 @@ async function openExerciseHelpDetail(exercise, trigger) {
   }
   return withBusy(trigger || null, async () => {
   const gen = ++helpGen
-  openSheetModal('dlg-exercise-help', sheetLoadingHtml(exercise))
+  openSheetModal('dlg-exercise-help', sheetLoadingHtml(exercise, { back: true }))
   const lookup = resolveLookup(exercise)
   if (!exercise.exerciseRef && lookup.method !== 'provider') {
     if (gen !== helpGen) return
-    fillSheetModal('dlg-exercise-help', sheetEmptyHtml(exercise))
+    fillSheetModal('dlg-exercise-help', sheetEmptyHtml(exercise, { back: true }))
     return
   }
   const status = exerciseQuotaStatus()
   const cold = isExerciseCacheCold(getExerciseApi().cache, exercise)
   if (cold && !status.canConsume) {
     if (gen !== helpGen) return
-    fillSheetModal('dlg-exercise-help', sheetQuotaHtml(status))
+    fillSheetModal('dlg-exercise-help', sheetQuotaHtml(status, { back: true }))
     return
   }
   const result = await fetchExerciseCounted(exercise)
@@ -6657,12 +6675,20 @@ function boot() {
   })
   document.addEventListener('click', (event) => {
     if (event.target.id === 'dlg-exercise-help' || event.target.id === 'dlg-exercise-search') {
+      if (event.target.id === 'dlg-exercise-help' && helpCtx?.view === 'detail') {
+        reopenHelpBrief()
+        return
+      }
       closeModal(event.target)
       return
     }
     const closer = event.target.closest('[data-close]')
     if (closer) {
       const modal = closer.closest('.modal')
+      if (modal?.id === 'dlg-exercise-help' && helpCtx?.view === 'detail') {
+        reopenHelpBrief()
+        return
+      }
       if (modal) closeModal(modal)
       return
     }
@@ -6675,6 +6701,11 @@ function boot() {
     }
     const helpRoot = event.target.closest('#dlg-exercise-help')
     if (helpRoot) {
+      const backHelp = event.target.closest('[data-ex-help-back]')
+      if (backHelp) {
+        reopenHelpBrief()
+        return
+      }
       const more = event.target.closest('[data-ex-help-more]')
       if (more) {
         const local = helpCtx?.local
@@ -6768,6 +6799,10 @@ function boot() {
     const open = document.querySelector('.modal:not([hidden])')
     if (!open) return
     event.preventDefault()
+    if (open.id === 'dlg-exercise-help' && helpCtx?.view === 'detail') {
+      reopenHelpBrief()
+      return
+    }
     closeModal(open)
   })
   document.addEventListener('keydown', (event) => {
