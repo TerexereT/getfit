@@ -120,7 +120,6 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
     var(--bg);
 }
 .screen.has-tabs { padding-bottom: calc(var(--sab) + 108px); }
-.app[data-session-fab="1"] .screen.has-tabs { padding-bottom: calc(var(--sab) + 128px); }
 .screen.scroll {
   overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch; scrollbar-width: none; touch-action: pan-y;
@@ -136,7 +135,6 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
 }
 .btn:active:not(:disabled),
 .icon-btn:active:not(:disabled),
-.session-fab:active:not(:disabled),
 .fab-play:active:not(:disabled),
 .profile:active,
 .back:active,
@@ -247,7 +245,6 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
   --sab-tab: max(var(--sab), 16px);
 }
 :root[data-android="1"] .screen.has-tabs { padding-bottom: calc(var(--sab-tab) + 128px); }
-:root[data-android="1"] .app[data-session-fab="1"] .screen.has-tabs { padding-bottom: calc(var(--sab-tab) + 148px); }
 :root[data-android="1"] .tabbar {
   padding: 10px calc(var(--sar) + 12px) calc(var(--sab-tab) + 10px + var(--tabbar-shift, 0px)) calc(var(--sal) + 12px);
   gap: 4px;
@@ -262,10 +259,12 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
   box-shadow: 0 12px 30px color-mix(in srgb, var(--accent) 38%, transparent), 0 0 0 6px color-mix(in srgb, var(--bg) 92%, transparent);
 }
 :root[data-android="1"] .fab-play svg { width: 30px; height: 30px; }
-:root[data-android="1"] .session-fab { bottom: calc(var(--sab-tab) + 96px); }
 .fab-play:focus-visible { outline: 3px solid var(--cool); outline-offset: 3px; }
 .fab-play.is-session {
   box-shadow: 0 10px 28px color-mix(in srgb, var(--accent) 38%, transparent), 0 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.fab-play.is-session svg {
+  fill: none; stroke: currentColor; stroke-width: 2.2; margin-left: 0;
 }
 
 .chips {
@@ -790,16 +789,6 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 .cta-stack { display: grid; gap: 10px; margin-top: 16px; }
 .resume { padding: 16px 18px; margin-bottom: 12px; }
 .resume p { margin: 8px 0 12px; color: var(--muted); font-size: 15px; line-height: 1.45; }
-.session-fab {
-  display: none; position: fixed; z-index: 50; right: calc(var(--sar) + 16px); left: auto;
-  bottom: calc(var(--sab) + 88px); width: var(--tap); min-width: var(--tap); min-height: var(--tap);
-  padding: 0; align-items: center; justify-content: center; border-radius: 999px; border: 0;
-  background: var(--accent); color: var(--on-accent);
-  box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 28%, transparent); cursor: pointer;
-}
-.app[data-session-fab="1"] .session-fab { display: inline-flex; }
-.session-fab svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; }
-
 .rest-overlay {
   position: sticky; top: 0; z-index: 20; display: flex; flex-direction: column; align-items: stretch;
   margin: 0 -20px 14px; padding: 12px 20px 14px; gap: 6px;
