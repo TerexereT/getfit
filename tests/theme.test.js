@@ -124,6 +124,10 @@ test('CSS declara tokens semánticos y solo cambia --accent por data-theme', () 
   assert.doesNotMatch(css, /data-theme="claro"/)
   assert.doesNotMatch(css, /data-theme="oceano"/)
   assert.doesNotMatch(css, /--theme-claro|--theme-oceano/)
+  assert.match(css, /\.profile-card \.avatar\[data-theme="lima"\]/)
+  assert.match(css, /\.profile-card \.avatar\[data-theme="rosa"\]/)
+  assert.match(css, /\.profile-card \.avatar\[data-theme="azul"\]/)
+  assert.match(css, /\.profile-card \.avatar\[data-theme="rojo"\]/)
 })
 
 test('script temprano aplica el acento antes del CSS; meta y manifiesto usan el fondo', () => {
@@ -156,7 +160,7 @@ test('tabbar Android agranda ítems, iconos y safe bottom mínimo', () => {
 })
 
 test('CACHE_NAME coincide con el literal CACHE de sw.js', () => {
-  assert.equal(CACHE_NAME, 'getfit-v64')
+  assert.equal(CACHE_NAME, 'getfit-v65')
   const match = sw.match(/const CACHE = ['"]([^'"]+)['"]/)
   assert.ok(match, 'const CACHE')
   assert.equal(match[1], CACHE_NAME)

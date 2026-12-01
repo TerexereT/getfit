@@ -887,6 +887,31 @@ export async function signOut(clientOverride, storageOverride) {
   }
 }
 
+/**
+ * Theme (y nombre) del perfil más reciente de una cuenta getFit por correo.
+ * Requiere sesión; si no hay cuenta/config, null.
+ */
+export async function lookupPartnerTheme(email, clientOverride) {
+  const normalized = String(email || '').trim().toLowerCase()
+  if (!normalized || !normalized.includes('@')) return null
+  try {
+    const client = clientOverride || await getClient()
+    if (!client || !signedInUser) return null
+    const { data, error } = await client.rpc('lookup_account_theme', { p_email: normalized })
+    if (error) return null
+    const row = Array.isArray(data) ? data[0] : data
+    if (!row || typeof row !== 'object') return null
+    const theme = normalizeTheme(String(row.theme || '').trim().toLowerCase())
+    const displayName = typeof row.display_name === 'string' ? row.display_name.trim() : ''
+    return {
+      theme,
+      displayName: displayName || undefined,
+    }
+  } catch {
+    return null
+  }
+}
+
 export async function recoverPassword(email, clientOverride) {
   try {
     const client = clientOverride || await getClient()

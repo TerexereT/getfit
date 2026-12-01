@@ -910,8 +910,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
   width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
   background: var(--accent); color: var(--on-accent); font-size: 14px; font-weight: 800; flex: none;
 }
-.profile-card .avatar { background: color-mix(in srgb, var(--accent) 78%, var(--surface-2)); }
-.profile-card.is-active .avatar { background: var(--accent); }
+.profile-card .avatar[data-theme="lima"] { background: var(--theme-lima); }
+.profile-card .avatar[data-theme="rosa"] { background: var(--theme-rosa); }
+.profile-card .avatar[data-theme="azul"] { background: var(--theme-azul); }
+.profile-card .avatar[data-theme="rojo"] { background: var(--theme-rojo); }
 .profile-actions {
   display: inline-flex; align-items: center; gap: 2px; flex: none; padding: 0;
   border: 0; margin: 0;

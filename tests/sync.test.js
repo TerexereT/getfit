@@ -42,6 +42,7 @@ import {
   formatSyncError,
   setSdkImport,
   spaceKeysAfterAuth,
+  lookupPartnerTheme,
 } from '../src/supabaseClient.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -346,6 +347,39 @@ test('login inválido deja las claves locales y escribe status', async () => {
   assert.equal(getAccountStatus(), 'Correo o clave incorrectos.')
   assert.deepEqual(JSON.parse(storage.getItem(keys.history)), [{ id: 'keep' }])
   assert.deepEqual(JSON.parse(storage.getItem(keys.session)), { run: 1 })
+})
+
+test('lookupPartnerTheme pide RPC y normaliza theme', async () => {
+  assert.equal(await lookupPartnerTheme(''), null)
+  assert.equal(await lookupPartnerTheme('sin-arroba'), null)
+
+  const storage = memory()
+  createUser(storage, 'Armando')
+  const guestKeys = keysFor('armando')
+  let rpcArgs
+  const fake = {
+    auth: {
+      signInWithPassword: async () => ({
+        data: { session: { user: { id: 'uid-1', email: 'a@b.c' } }, user: { id: 'uid-1' } },
+        error: null,
+      }),
+    },
+    from() {
+      return query({ data: [], error: null })
+    },
+    rpc: async (name, args) => {
+      rpcArgs = { name, args }
+      return { data: [{ theme: 'Rosa', display_name: '  Novia  ' }], error: null }
+    },
+  }
+  const login = await signIn('a@b.c', 'x', { storage, keys: guestKeys, userId: 'armando' }, fake)
+  assert.equal(login.ok, true)
+  const hit = await lookupPartnerTheme('  Partner@Mail.com ', fake)
+  assert.deepEqual(rpcArgs, { name: 'lookup_account_theme', args: { p_email: 'partner@mail.com' } })
+  assert.deepEqual(hit, { theme: 'rosa', displayName: 'Novia' })
+
+  fake.rpc = async () => ({ data: [], error: null })
+  assert.equal(await lookupPartnerTheme('nadie@mail.com', fake), null)
 })
 
 test('pull con live en curso actualiza historial y no pisa session/live', async () => {

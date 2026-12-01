@@ -100,6 +100,7 @@ import { bumpUpdatedAt } from './sync.js'
 import {
   bootCuenta,
   renderCuenta,
+  lookupPartnerTheme,
   signIn as cuentaSignIn,
   signUp as cuentaSignUp,
   signOut as cuentaSignOut,
@@ -6012,6 +6013,7 @@ function fillProfileList(host, { actions }) {
     button.setAttribute('aria-pressed', active ? 'true' : 'false')
     const avatar = document.createElement('span')
     avatar.className = 'avatar'
+    avatar.dataset.theme = normalizeTheme(user.theme)
     avatar.textContent = avatarLetter(user.name)
     const meta = document.createElement('span')
     meta.className = 'meta'
@@ -6304,9 +6306,10 @@ function activateProfile(userId) {
   commitActivateProfile(userId)
 }
 
-function onCreateProfile(name, { select, statusId, inputId, email, external } = {}) {
+function onCreateProfile(name, { select, statusId, inputId, email, external, theme } = {}) {
   const extras = {}
   if (external) extras.email = email
+  if (theme) extras.theme = theme
   const result = createUser(localStorage, name, extras)
   if (!result.ok) {
     setProfileStatus(statusId, result.error)
@@ -6351,20 +6354,32 @@ function openProfileCreateDialog() {
   queueMicrotask(() => name?.focus())
 }
 
-function confirmProfileCreate() {
+async function confirmProfileCreate() {
   const name = el('profile-create-name')?.value
   const external = syncProfileCreateKind()
   const email = el('profile-create-email')?.value
+  let theme
+  let note = 'Perfil creado'
+  if (external) {
+    const hit = await lookupPartnerTheme(email)
+    if (hit?.theme) {
+      theme = hit.theme
+      note = `Perfil creado · acento ${hit.theme}`
+    } else {
+      note = 'Perfil creado · sin cuenta remota, acento Lima'
+    }
+  }
   const ok = onCreateProfile(name, {
     select: !hasActiveProfile(),
     statusId: 'profile-create-status',
     inputId: 'profile-create-name',
     external,
     email,
+    theme,
   })
   if (!ok) return
   closeModal(el('dlg-profile-create'))
-  setProfileStatus('profiles-status', 'Perfil creado')
+  setProfileStatus('profiles-status', note)
 }
 
 function onProfileClick(event) {
