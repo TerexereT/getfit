@@ -3,20 +3,41 @@ let viewportListening = false
 let pinnedStandaloneHeight = null
 let pinnedStandaloneWidth = null
 
-/** 47 px solo si el iPhone instalado reporta env(top) en 0 y la vista ya ocupa la pantalla. */
+const IPHONE_NOTCH_TOP = 47
+const IPHONE_HOME_BOTTOM = 34
+
+/**
+ * Complemento de safe-area top en iPhone PWA: si env subdeclara (0 o &lt; notch)
+ * y el webview parece a pantalla completa, sumamos hasta 47 pt.
+ * Si el webview ya está claramente inset (gap &gt; 20), no sumamos (evitar doble padding).
+ */
 export function topInsetFix({ standalone, envTopPx, innerHeight, screenHeight, isIPhone } = {}) {
-  if (!standalone || !isIPhone || envTopPx !== 0) return 0
+  if (!standalone || !isIPhone) return 0
   if (typeof innerHeight !== 'number' || typeof screenHeight !== 'number') return 0
   if (!Number.isFinite(innerHeight) || !Number.isFinite(screenHeight)) return 0
   const gap = screenHeight - innerHeight
-  if (!Number.isFinite(gap) || gap >= 4) return 0
-  return 47
+  if (Number.isFinite(gap) && gap > 20) return 0
+  const env = Number(envTopPx)
+  const known = Number.isFinite(env) ? Math.max(0, env) : 0
+  if (known >= IPHONE_NOTCH_TOP) return 0
+  return IPHONE_NOTCH_TOP - known
 }
 
-export function measureEnvTopPx(doc = typeof document === 'undefined' ? undefined : document) {
+/** Home indicator: si env(bottom) falta o es casi 0 en iPhone PWA, piso 34 pt. */
+export function bottomInsetFix({ standalone, envBottomPx, isIPhone } = {}) {
+  if (!standalone || !isIPhone) return 0
+  const env = Number(envBottomPx)
+  const known = Number.isFinite(env) ? Math.max(0, env) : 0
+  if (known >= 20) return 0
+  return IPHONE_HOME_BOTTOM - known
+}
+
+function measureEnvInsetPx(side, doc = typeof document === 'undefined' ? undefined : document) {
   const root = doc?.documentElement
   const view = doc?.defaultView
   if (!root || !view) return Number.NaN
+  const prop = side === 'bottom' ? 'paddingBottom' : 'paddingTop'
+  const env = side === 'bottom' ? 'env(safe-area-inset-bottom)' : 'env(safe-area-inset-top)'
   const probe = doc.createElement('div')
   probe.setAttribute('aria-hidden', 'true')
   probe.style.position = 'fixed'
@@ -26,13 +47,21 @@ export function measureEnvTopPx(doc = typeof document === 'undefined' ? undefine
   probe.style.boxSizing = 'content-box'
   probe.style.visibility = 'hidden'
   probe.style.pointerEvents = 'none'
-  probe.style.paddingTop = 'env(safe-area-inset-top)'
+  probe.style[prop] = env
   root.appendChild(probe)
   try {
-    return Number.parseFloat(view.getComputedStyle(probe).paddingTop)
+    return Number.parseFloat(view.getComputedStyle(probe)[prop])
   } finally {
     probe.remove()
   }
+}
+
+export function measureEnvTopPx(doc = typeof document === 'undefined' ? undefined : document) {
+  return measureEnvInsetPx('top', doc)
+}
+
+export function measureEnvBottomPx(doc = typeof document === 'undefined' ? undefined : document) {
+  return measureEnvInsetPx('bottom', doc)
 }
 
 /**
@@ -163,6 +192,7 @@ export function applyViewport() {
   const isIPhone = /iPhone/.test(navigator.userAgent || '')
   const standalone = isStandalone()
   const envTopPx = measureEnvTopPx(document)
+  const envBottomPx = measureEnvBottomPx(document)
   const vv = window.visualViewport
   const units = measureCssViewportHeights(document)
   const width = window.innerWidth
@@ -207,7 +237,13 @@ export function applyViewport() {
     screenHeight: window.screen?.height,
     isIPhone,
   })
+  const bottomFix = bottomInsetFix({
+    standalone,
+    envBottomPx,
+    isIPhone,
+  })
   document.documentElement.style.setProperty('--sat-fix', `${fix}px`)
+  document.documentElement.style.setProperty('--sab-fix', `${bottomFix}px`)
   document.documentElement.style.setProperty('--tabbar-shift', dead > 0 ? `${dead}px` : '0px')
   document.documentElement.dataset.vvh = String(Math.round(units.vh) || '')
   document.documentElement.dataset.vdvh = String(Math.round(units.dvh) || '')
