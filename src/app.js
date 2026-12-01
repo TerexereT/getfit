@@ -6328,6 +6328,12 @@ function syncProfileCreateKind() {
   const external = document.querySelector('input[name="profile-kind"]:checked')?.value === 'external'
   const wrap = el('profile-create-email-wrap')
   if (wrap) wrap.hidden = !external
+  const copy = el('dlg-profile-create-copy')
+  if (copy) {
+    copy.textContent = external
+      ? 'Asocia un usuario real existente con su correo.'
+      : 'Queda en este teléfono, sin cuenta de correo.'
+  }
   return external
 }
 

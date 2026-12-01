@@ -1102,9 +1102,10 @@
     </div>
   </div>
 </div>
-<div class="modal" id="dlg-profile-create" role="dialog" aria-modal="true" aria-labelledby="dlg-profile-create-t" hidden>
+<div class="modal" id="dlg-profile-create" role="dialog" aria-modal="true" aria-labelledby="dlg-profile-create-t" aria-describedby="dlg-profile-create-copy" hidden>
   <div class="modal-card">
     <h2 id="dlg-profile-create-t">Crear perfil</h2>
+    <p id="dlg-profile-create-copy">Queda en este teléfono, sin cuenta de correo.</p>
     <label class="field" for="profile-create-name" style="display:block;margin:0 0 14px">
       <span class="set-title">Nombre</span>
       <input class="input" id="profile-create-name" maxlength="40" placeholder="Nombre" autocomplete="nickname" style="margin-top:8px">
@@ -1114,7 +1115,6 @@
       <label><input type="radio" name="profile-kind" value="local" checked>Interno</label>
       <label><input type="radio" name="profile-kind" value="external">Con correo</label>
     </div>
-    <p class="set-help" style="margin:8px 2px 0">Interno queda en este teléfono. Con correo asocia un usuario real existente.</p>
     <label class="field" id="profile-create-email-wrap" for="profile-create-email" hidden style="margin:14px 0 0">
       <span class="set-title">Correo</span>
       <input class="input" id="profile-create-email" type="email" inputmode="email" autocomplete="email" maxlength="80" placeholder="nombre@correo.com" style="margin-top:8px;display:block;width:100%">
