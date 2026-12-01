@@ -394,21 +394,23 @@
   </section>
 
   <section class="screen scroll" data-screen="jornada" aria-label="Jornada" hidden>
-    <div class="outing-banner" id="outing-banner" data-style="foto" role="button" tabindex="0" aria-label="Cambiar portada de la jornada">
-      <div class="outing-banner-inner">
-        <div class="page-top" style="margin:0" id="outing-back-wrap">
-          <button class="back" type="button" id="outing-back" style="color:#fff">
-            <svg aria-hidden="true"><use href="#i-back"/></svg>Historial
-          </button>
+    <div class="outing-stage">
+      <div class="outing-backdrop" id="outing-backdrop" data-style="foto" aria-hidden="true"></div>
+      <div class="outing-banner" id="outing-banner" data-style="foto">
+        <div class="outing-banner-inner">
+          <div class="page-top" style="margin:0" id="outing-back-wrap">
+            <button class="back" type="button" id="outing-back" style="color:#fff">
+              <svg aria-hidden="true"><use href="#i-back"/></svg>Historial
+            </button>
+          </div>
+          <span class="eyebrow" id="outing-eyebrow" style="color:var(--accent)">Jornada</span>
+          <h1 id="outing-title">…</h1>
+          <p class="outing-plan" id="outing-plan" hidden></p>
         </div>
-        <span class="eyebrow" id="outing-eyebrow" style="color:var(--accent)">Jornada</span>
-        <h1 id="outing-title">…</h1>
-        <p class="outing-plan" id="outing-plan" hidden></p>
-        <p class="hint-tap">Tocá el fondo para cambiar la portada</p>
       </div>
+      <p class="muted" id="outing-cover-error" style="margin:0 0 10px;font-size:14px"></p>
+      <div id="outing-body"></div>
     </div>
-    <p class="muted" id="outing-cover-error" style="margin:0 0 10px;font-size:14px"></p>
-    <div id="outing-body"></div>
     <input type="file" id="outing-cover-file" accept="image/*" hidden>
   </section>
 
