@@ -366,12 +366,27 @@ function onTrackFinished() {
   clearTrackMetadata()
 }
 
+/** iOS puede pausar el <audio> (música, ruta de audio) sin ended/error; sin esto el tick queda mudo. */
+function onTrackPause() {
+  if (!trackActive) return
+  if (trackEl && trackEl.paused !== true) return
+  onTrackFinished()
+}
+
+function recoverStalledCueTrack() {
+  if (!trackActive) return false
+  if (trackEl && trackEl.paused !== true) return false
+  onTrackFinished()
+  return true
+}
+
 function bindTrackEvents(el) {
   if (!el || el._cueTrackBound) return
   el._cueTrackBound = true
   if (typeof el.addEventListener === 'function') {
     el.addEventListener('ended', onTrackFinished)
     el.addEventListener('error', onTrackFinished)
+    el.addEventListener('pause', onTrackPause)
   }
 }
 
@@ -527,7 +542,10 @@ export const scheduler = {
     scheduledIds.clear()
   },
   tick(elapsedMs) {
-    if (trackActive) return
+    if (trackActive) {
+      recoverStalledCueTrack()
+      if (trackActive) return
+    }
     const { toSchedule, expired } = planCues(cueList, elapsedMs, scheduledIds, {
       windowMs: WINDOW_MS,
       lateMs: LATE_MS,
