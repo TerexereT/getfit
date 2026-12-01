@@ -140,11 +140,11 @@ test('round-trip live.bro y broSavedId; exercises inválido se descarta', () => 
 })
 
 test('partner: turno, confirm del bro, n/N por ejercicio, resumen y guardado', () => {
-  const turn = fnBody('whoseTurn')
-  assert.match(turn, /spoterRunningIds/)
-  assert.match(turn, /playTargetId/)
-  assert.match(turn, /live\.spoter\?\.focusId/)
-  assert.match(turn, /activeUserId/)
+  const next = fnBody('nextSpoterId')
+  assert.match(next, /restLeftMs/)
+  assert.match(next, /resting\.sort/)
+  assert.match(fnBody('whoseTurn'), /nextSpoterId/)
+  assert.match(fnBody('whoseTurn'), /activeUserId/)
   assert.match(fnBody('stateOf'), /live\.bro\?\.state/)
   assert.match(fnBody('setStateOf'), /live\.bro\.state = next/)
   const confirm = fnBody('confirmSpoterSet')
@@ -155,8 +155,11 @@ test('partner: turno, confirm del bro, n/N por ejercicio, resumen y guardado', (
   assert.match(fnBody('paintSpoterBoard'), /dataset\.pair/)
   assert.match(fnBody('paintSpoterBoard'), /await-play/)
   assert.match(fnBody('paintSpoterBoard'), /await-target/)
+  assert.match(fnBody('paintSpoterBoard'), /nextSpoterId/)
+  assert.match(fnBody('paintSpoterBoard'), /Sigue/)
   assert.match(fnBody('paintSpoterBoard'), /dataset\.awaitPlay/)
   assert.match(appSrc, /spoter-confirm-tip/)
+  assert.match(appSrc, /Sigue \$\{profileName\(nextUp\)\}/)
   assert.match(fnBody('ensureLiveSpoter'), /live\.bro\.broId !== cfg\.broId/)
   assert.match(fnBody('ensureLiveSpoter'), /createBroStrength/)
   assert.match(fnBody('personBoardProgress'), /personExerciseIndex/)
@@ -182,6 +185,8 @@ test('partner: turno, confirm del bro, n/N por ejercicio, resumen y guardado', (
   assert.match(fnBody('applyExerciseRefToSession'), /patchLiveExercise/)
   assert.match(fnBody('patchLiveExercise'), /live\.bro\?\.state/)
   assert.match(appSrc, /spoter-bro-save[\s\S]*?addEventListener\('click',\s*saveSpoterSession\)/)
+  assert.match(fnBody('persistSpoterFromUi'), /clearLiveSpoter/)
+  assert.match(fnBody('clearLiveSpoter'), /live\.spoter = null/)
 })
 
 test('addSpoterNow siembra join y persistSpoterFromUi usa off→on en sesión', () => {

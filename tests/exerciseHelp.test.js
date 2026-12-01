@@ -405,10 +405,14 @@ test('resumen viejo sin videoUrl sigue siendo isHelpSummary', () => {
 
 test('hoja sheet-modal respeta safe-area y --app-height', () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'styles.css'), 'utf8')
-  assert.match(css, /\.modal\.sheet-modal\s*\{[^}]*padding-top:\s*var\(--sat\)/)
-  assert.match(css, /max-height:\s*min\(86%,\s*calc\(var\(--app-height,\s*100dvh\)\s*-\s*var\(--sat\)\s*-\s*24px\)\)/)
+  assert.match(css, /\.modal\.sheet-modal\s*\{[^}]*padding:\s*var\(--sat\)\s+0\s+0/)
+  assert.match(css, /max-height:\s*min\(/)
+  assert.match(css, /100dvh\s*-\s*var\(--sat\)\s*-\s*var\(--sab\)/)
+  assert.match(css, /var\(--app-height,\s*100dvh\)\s*-\s*var\(--sat\)\s*-\s*var\(--sab\)/)
   assert.match(css, /\.sheet-head\s*\{[^}]*flex:\s*none/)
+  assert.match(css, /\.sheet \.demo-video/)
   assert.doesNotMatch(css, /#dlg-exercise-search \.sheet \{ max-height: 92%/)
+  assert.doesNotMatch(css, /max-height:\s*min\(86%/)
 })
 
 test('resumen sin red: helpSummary persistido o caché fresca convertible', () => {
