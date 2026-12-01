@@ -1,17 +1,88 @@
+const CARDIO_KEYS = ['warmupSec', 'jogSec', 'walkSec', 'blocks', 'cooldownSec']
+
+function cloneCardio(cardio) {
+  if (!cardio || typeof cardio !== 'object' || Array.isArray(cardio)) return null
+  return {
+    warmupSec: cardio.warmupSec,
+    jogSec: cardio.jogSec,
+    walkSec: cardio.walkSec,
+    blocks: cardio.blocks,
+    cooldownSec: cardio.cooldownSec ?? null,
+  }
+}
+
+function withCardioAliases(id, name, cardio) {
+  const block = cloneCardio(cardio)
+  return { id, name, cardio: block, strength: null, ...block }
+}
+
 /** Semillas de rutina. cooldownSec null = enfriamiento libre («Caminá hasta llegar»).
- * s1 mapea a nivel 1 (30 s), s2 a nivel 2 (45 s). */
+ * s1 mapea a nivel 1 (30 s), s2 a nivel 2 (45 s). Cardio-only (`strength: null`).
+ * Los campos planos espejan `cardio` para no romper editor, format y tests. */
 export const SEED_ROUTINES = [
-  { id: 's1', name: 'Semana 1', warmupSec: 300, jogSec: 30, walkSec: 90, blocks: 4, cooldownSec: null },
-  { id: 's2', name: 'Semana 2', warmupSec: 300, jogSec: 45, walkSec: 90, blocks: 4, cooldownSec: null },
+  withCardioAliases('s1', 'Semana 1', { warmupSec: 300, jogSec: 30, walkSec: 90, blocks: 4, cooldownSec: null }),
+  withCardioAliases('s2', 'Semana 2', { warmupSec: 300, jogSec: 45, walkSec: 90, blocks: 4, cooldownSec: null }),
 ]
 
 /**
- * @param {{warmupSec:number, jogSec:number, walkSec:number, blocks:number, cooldownSec:number|null}} routine
+ * Bloque de intervalos: `routine.cardio` nested, o campos planos legacy.
+ * `cardio: null` (fuerza-sola) no cae a aliases residuales.
+ * @returns {{warmupSec:number, jogSec:number, walkSec:number, blocks:number, cooldownSec:number|null}|null}
+ */
+export function cardioOf(routine) {
+  if (!routine || typeof routine !== 'object') return null
+  if ('cardio' in routine) return cloneCardio(routine.cardio)
+  if (CARDIO_KEYS.some((key) => key in routine)) {
+    return cloneCardio({
+      warmupSec: routine.warmupSec,
+      jogSec: routine.jogSec,
+      walkSec: routine.walkSec,
+      blocks: routine.blocks,
+      cooldownSec: routine.cooldownSec ?? null,
+    })
+  }
+  return null
+}
+
+/** Vista plana del bloque de intervalos para `buildTimeline` / editor.
+ * `null` = sin cardio (fuerza-sola); no cae al objeto rutina ni a aliases residuales. */
+export function asIntervalRoutine(routine) {
+  return cardioOf(routine)
+}
+
+/** True si la rutina declara parte de fuerza (venues del plan). */
+export function hasStrengthPart(routine) {
+  const strength = routine?.strength
+  return strength != null && typeof strength === 'object' && !Array.isArray(strength)
+}
+
+/**
+ * Kind derivado: `cardio` | `strength` | `mixed`. Sin partes → `null`.
+ * @returns {'cardio'|'strength'|'mixed'|null}
+ */
+export function kindOf(routine) {
+  const hasCardio = cardioOf(routine) != null
+  const hasStrength = hasStrengthPart(routine)
+  if (hasCardio && hasStrength) return 'mixed'
+  if (hasStrength) return 'strength'
+  if (hasCardio) return 'cardio'
+  return null
+}
+
+/** Sesión: sin cardio → strength-only; con cardio → intervals (aunque no haya fuerza). */
+export function sessionModeOf(routine) {
+  return cardioOf(routine) == null ? 'strength-only' : 'intervals'
+}
+
+/**
+ * @param {{warmupSec:number, jogSec:number, walkSec:number, blocks:number, cooldownSec:number|null}|{cardio?:object}} routine
  * @returns {{kind:'warmup'|'jog'|'walk'|'cooldown', block:number|null, startMs:number, durationMs:number|null}[]}
  */
 export function buildTimeline(routine) {
   const timeline = []
   let cursor = 0
+  const interval = asIntervalRoutine(routine)
+  if (!interval) return timeline
 
   const push = (kind, block, durationSec) => {
     const durationMs = durationSec == null ? null : durationSec * 1000
@@ -19,12 +90,12 @@ export function buildTimeline(routine) {
     if (durationMs != null) cursor += durationMs
   }
 
-  if (routine.warmupSec !== 0) push('warmup', null, routine.warmupSec)
-  for (let block = 1; block <= routine.blocks; block += 1) {
-    push('jog', block, routine.jogSec)
-    push('walk', block, routine.walkSec)
+  if (interval.warmupSec !== 0) push('warmup', null, interval.warmupSec)
+  for (let block = 1; block <= interval.blocks; block += 1) {
+    push('jog', block, interval.jogSec)
+    push('walk', block, interval.walkSec)
   }
-  push('cooldown', null, routine.cooldownSec)
+  push('cooldown', null, interval.cooldownSec)
   return timeline
 }
 

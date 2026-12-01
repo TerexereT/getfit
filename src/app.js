@@ -10,7 +10,15 @@ import {
 } from './config.js'
 import { parseCacheName, remoteIsNewer, withTimeout } from './update.js'
 import { withBusy } from './busy.js'
-import { createStore } from './store.js'
+import {
+  createStore,
+  resolveRoutineIdForDay,
+  activeWeekOf,
+  validateWeek,
+  WEEKDAY_ORDER,
+  WEEKDAY_NAMES,
+  WEEKDAY_SHORT,
+} from './store.js'
 import { formatClock, routineSummary, routineTotals } from './format.js'
 import {
   buildOutingSummary,
@@ -19,7 +27,7 @@ import {
   setRestSec,
   setWorkSec,
 } from './outing.js'
-import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor } from './routine.js'
+import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor, kindOf, cardioOf, sessionModeOf, hasStrengthPart } from './routine.js'
 import { countdownCue } from './cues.js'
 import * as session from './session.js'
 import { unlockAudio, playCue, setVolume, onStateChange, cancelAll, testSound, getAudioStatus, scheduler } from './audio.js'
@@ -81,7 +89,6 @@ import {
   sanitizeConfig,
   seedFor,
   resolveRoutine,
-  resolveRunMode,
   effectiveGaps,
   applyResolvedDose,
   gapAfterCardio,
@@ -169,7 +176,7 @@ let helpGen = 0
 const helpInflight = new Map()
 const prefetchedHelp = new Set()
 const TABS = new Set(['hoy', 'historial', 'rutina', 'perfil'])
-const TABBAR_ALSO = new Set(['rutinas', 'editor'])
+const TABBAR_ALSO = new Set(['rutinas', 'editor', 'semana'])
 const GAP_AFTER = ['commute', 'cardio', 'strength']
 const GAP_AFTER_LABEL = {
   commute: 'Desplazamiento',
@@ -210,10 +217,25 @@ const EDITOR_FIELDS = [
   ['blocks', 'f-blocks', 'e-blocks', null],
   ['cooldownSec', 'f-cool', 'e-cool', 'h-cool'],
 ]
+const NEW_EDITOR_KIND = {
+  'nueva-cardio': 'cardio',
+  'nueva-strength': 'strength',
+  'nueva-mixed': 'mixed',
+}
+const KIND_LABEL = { cardio: 'Cardio', strength: 'Fuerza', mixed: 'Mixta' }
+const NEW_ROUTINE_NAME = { cardio: 'Cardio', strength: 'Fuerza', mixed: 'Mixta' }
+const VENUE_LABEL = { bars: 'barras', gym: 'gym', bodyweight: 'peso corporal' }
+const LIBRARY_GROUPS = [
+  { kind: 'cardio', label: 'Cardio' },
+  { kind: 'strength', label: 'Fuerza' },
+  { kind: 'mixed', label: 'Mixtas' },
+]
 
 let sessionState = null
 let pendingSwitchUserId = null
 let editorId = 'nueva'
+let editorKind = 'cardio'
+let weekEditorId = 'nueva'
 let pendingDeleteId = null
 let routineFilter = 'all'
 let routineFiltersOpen = false
@@ -316,6 +338,7 @@ function parseHash() {
   const head = slash === -1 ? raw : raw.slice(0, slash)
   const id = slash === -1 ? '' : raw.slice(slash + 1)
   if (head === 'editor') return { view: 'editor', id: id || 'nueva' }
+  if (head === 'semana') return { view: 'semana', id: id || 'nueva' }
   if (head === 'instalar') return { view: 'instalar', id: '' }
   if (head === 'onboarding') return { view: 'onboarding', id: '' }
   if (head === 'jornada') return { view: 'jornada', id }
@@ -684,9 +707,24 @@ function openAccountGate() {
   openDialog('dlg-account-gate')
 }
 
+function isNewEditor(id) {
+  return id === 'nueva' || Boolean(NEW_EDITOR_KIND[id])
+}
+
+function openKindDialog() {
+  if (location.hash !== '#rutinas') setHash('#rutinas', true)
+  showView('rutinas')
+  renderRoutines()
+  openDialog('dlg-kind')
+}
+
 function openEditorOrGate(id) {
-  if (id === 'nueva' && !isSignedInAccount()) {
+  if (isNewEditor(id) && !isSignedInAccount()) {
     openAccountGate()
+    return
+  }
+  if (id === 'nueva' || !id) {
+    openKindDialog()
     return
   }
   showView('editor')
@@ -733,13 +771,15 @@ function route() {
       syncSessionFab(true)
       return
     }
-    if (TABS.has(view) || view === 'rutinas' || view === 'editor' || view === 'instalar' || view === 'ajustes') {
+    if (TABS.has(view) || view === 'rutinas' || view === 'editor' || view === 'semana' || view === 'instalar' || view === 'ajustes') {
       clearRest()
       if (view === 'instalar') {
         showView('instalar')
         renderInstall()
       } else if (view === 'editor') {
         openEditorOrGate(id)
+      } else if (view === 'semana') {
+        openWeekEditor(id)
       } else {
         showView(view)
         if (view === 'hoy') renderHome()
@@ -764,6 +804,10 @@ function route() {
   }
   if (view === 'editor') {
     openEditorOrGate(id)
+    return
+  }
+  if (view === 'semana') {
+    openWeekEditor(id)
     return
   }
   if (SESSION_VIEWS.has(view)) {
@@ -1867,14 +1911,29 @@ function activeLevelOf(plan, settings) {
   return (plan.levels || []).find((level) => level.id === id) || plan.levels[0]
 }
 
-function snapshotForRun() {
+function snapshotForRun(routine) {
   const plan = store.getPlan()
   const settings = store.getSettings()
-  const config = sanitizeConfig(readActiveJson(activeKeys.routineConfig) || seedFor(activeUserId))
-  const resolved = config.source === 'manual' ? null : resolveRoutine(config, plan.levels)
-  const dosed = applyResolvedDose(plan, { settings, resolved, source: config.source })
-  if (config.source === 'manual') dosed.selectedRoutineId = settings.selectedRoutineId
+  const dayRoutine = routine || resolveStartRoutine()
+  const dosed = applyResolvedDose(plan, { settings, resolved: null, source: 'manual' })
+  dosed.selectedRoutineId = dayRoutine?.id || settings.selectedRoutineId
   return snapshotPlan(dosed)
+}
+
+function intervalViewOf(routine, routineId) {
+  const cardio = cardioOf(routine)
+  if (!cardio) return routine
+  return {
+    id: routineId || routine.id,
+    name: routine.name,
+    cardio,
+    strength: routine.strength ?? null,
+    warmupSec: cardio.warmupSec,
+    jogSec: cardio.jogSec,
+    walkSec: cardio.walkSec,
+    blocks: cardio.blocks,
+    cooldownSec: cardio.cooldownSec ?? null,
+  }
 }
 
 function routineFromSession() {
@@ -1882,8 +1941,8 @@ function routineFromSession() {
   const snap = sessionState.planSnapshot || store.getPlan()
   const levelId = snap.levelId || store.getSettings().activeLevelId
   const level = (snap.levels || []).find((item) => item.id === levelId) || (snap.levels || [])[0]
-  if (!level) return store.get(sessionState.routineId)
   if (sessionState.mode === 'walk-only') {
+    if (!level) return store.get(sessionState.routineId)
     return {
       id: sessionState.routineId,
       name: 'Solo caminata',
@@ -1894,20 +1953,11 @@ function routineFromSession() {
       cooldownSec: null,
     }
   }
-  if (snap.source === 'manual') {
-    const saved = store.get(snap.selectedRoutineId) || store.get(store.getSettings().selectedRoutineId)
-    if (saved) {
-      return {
-        id: sessionState.routineId,
-        name: saved.name,
-        warmupSec: saved.warmupSec,
-        jogSec: saved.jogSec,
-        walkSec: saved.walkSec,
-        blocks: saved.blocks,
-        cooldownSec: saved.cooldownSec ?? null,
-      }
-    }
-  }
+  const saved = store.get(sessionState.routineId)
+    || store.get(snap.selectedRoutineId)
+    || store.get(store.getSettings().selectedRoutineId)
+  if (saved) return intervalViewOf(saved, sessionState.routineId)
+  if (!level) return null
   return {
     id: sessionState.routineId,
     name: `Nivel ${level.id}`,
@@ -1967,9 +2017,38 @@ function applyReminderSync() {
   return result
 }
 
+function strengthVenuesLabel(strength) {
+  const venues = Array.isArray(strength?.venues) ? strength.venues : []
+  return venues.map((venue) => VENUE_LABEL[venue] || venue).join(' · ')
+}
+
+function librarySummary(routine) {
+  const kind = kindOf(routine)
+  const cardio = cardioOf(routine)
+  const venues = strengthVenuesLabel(routine.strength)
+  if (kind === 'strength') {
+    return venues ? `Venues: ${venues} · ejercicios del plan` : 'Ejercicios del plan'
+  }
+  const cardioBit = cardio ? routineSummary(cardio) : ''
+  if (kind === 'mixed' && venues) return `${cardioBit} · ${venues}`
+  return cardioBit
+}
+
+function routineMinutes(routine) {
+  const cardio = cardioOf(routine)
+  if (!cardio) return null
+  return Math.round(routineTotals(cardio).fixedSec / 60)
+}
+
+function listRoutineDurations() {
+  return [...new Set(store.list().map(routineMinutes).filter((value) => value != null))].sort((a, b) => a - b)
+}
+
 function lengthLabel(routine) {
-  const clock = formatClock(routineTotals(routine).fixedSec)
-  return routine.cooldownSec == null ? `${clock} + libre` : clock
+  const cardio = cardioOf(routine)
+  if (!cardio) return strengthVenuesLabel(routine.strength) || 'Fuerza'
+  const clock = formatClock(routineTotals(cardio).fixedSec)
+  return cardio.cooldownSec == null ? `${clock} + libre` : clock
 }
 
 function routineDescription(routine) {
@@ -2098,6 +2177,29 @@ function plannedCalendar(now = Date.now()) {
   })
 }
 
+/** Día 0–6 en America/Montevideo (`getUTCDay` sobre el YMD local). */
+function localWeekday(isoOrMs) {
+  const value = isoOrMs == null ? Date.now() : isoOrMs
+  const iso = typeof value === 'string' ? value : new Date(value).toISOString()
+  const ymd = localYmd(iso)
+  const [year, month, day] = ymd.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay()
+}
+
+function resolveStartRoutine(now) {
+  const at = Number.isFinite(now) ? now : Date.now()
+  const settings = store.getSettings()
+  const plannedFor = plannedForStart({
+    slots: plannedCalendar(at),
+    sessions: store.listHistory(),
+    now: at,
+    skipped: settings.skippedSlots,
+  })
+  const day = plannedFor ? localWeekday(plannedFor) : localWeekday(at)
+  const id = resolveRoutineIdForDay(settings, day)
+  return store.get(id) || store.get(settings.selectedRoutineId) || store.list()[0] || null
+}
+
 function nextOuting() {
   const now = Date.now()
   return nextOutingSlot({
@@ -2164,32 +2266,30 @@ function renderHome() {
   if (todayNote) todayNote.hidden = !todayDone
   const startLabel = el('start-label')
   if (startLabel) startLabel.textContent = todayDone ? 'Empezar otra' : 'Empezar salida'
+  const dayRoutine = resolveStartRoutine()
+  const cardio = cardioOf(dayRoutine)
+  const strengthOnly = sessionModeOf(dayRoutine) === 'strength-only'
   setText(el('h-title'), outing ? formatOuting(outing.atIso) : 'Sin salida planificada')
   setText(el('h-desc'), OUTING_DISTANCE_COPY)
-  setText(el('h-level'), `Nivel ${level.id}`)
-  setText(el('h-blocks'), String(level.blocks))
-  setText(el('h-jog'), formatClock(plannedJogSec(level)))
+  setText(el('h-level'), dayRoutine?.name || (strengthOnly ? 'Fuerza' : `Nivel ${level.id}`))
+  setText(el('h-blocks'), cardio ? String(cardio.blocks) : '—')
+  setText(el('h-jog'), cardio ? formatClock(plannedJogSec(cardio)) : '—')
   const host = el('h-steps')
   host.replaceChildren()
-  const routine = {
-    warmupSec: level.warmupSec,
-    jogSec: level.jogSec,
-    walkSec: level.walkSec,
-    blocks: level.blocks,
-    cooldownSec: null,
-  }
-  renderSteps(host, buildTimeline(routine))
-  const strength = createStrengthState({ planSnapshot: plan, legsWeek: settings.legsWeek })
+  if (cardio) renderSteps(host, buildTimeline(dayRoutine))
   let n = host.children.length + 1
-  for (const exercise of strength.exercises) {
-    const group = exercise.group === 'upper' ? 'Sup.' : 'Inf.'
-    const reps = exercise.side === 'LR'
-      ? `${exercise.prescribedSets} × ${exercise.repsMin} por lado`
-      : `${exercise.prescribedSets} × ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''}`
-    host.append(stepRow(n, exercise.group !== 'upper', exercise.name, reps, group, {
-      exerciseId: exercise.id,
-    }))
-    n += 1
+  if (hasStrengthPart(dayRoutine)) {
+    const strength = createStrengthState({ planSnapshot: plan, legsWeek: settings.legsWeek })
+    for (const exercise of strength.exercises) {
+      const group = exercise.group === 'upper' ? 'Sup.' : 'Inf.'
+      const reps = exercise.side === 'LR'
+        ? `${exercise.prescribedSets} × ${exercise.repsMin} por lado`
+        : `${exercise.prescribedSets} × ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''}`
+      host.append(stepRow(n, exercise.group !== 'upper', exercise.name, reps, group, {
+        exerciseId: exercise.id,
+      }))
+      n += 1
+    }
   }
   const sessions = listSessions(localStorage, activeKeys)
   const suggestion = suggestNext({
@@ -2249,10 +2349,21 @@ function syncRoutineFiltersUi(minutes) {
     toggle.title = filterLabel
   }
   if (!chips) return
-  const allowed = new Set(['all', 'preset', 'custom', ...minutes.map((n) => `min-${n}`)])
+  const allowed = new Set([
+    'all',
+    'preset',
+    'custom',
+    'kind-cardio',
+    'kind-strength',
+    'kind-mixed',
+    ...minutes.map((n) => `min-${n}`),
+  ])
   if (!allowed.has(routineFilter)) routineFilter = 'all'
   chips.replaceChildren(
     routineFilterChip('all', 'Todas', routineFilter === 'all'),
+    routineFilterChip('kind-cardio', 'Cardio', routineFilter === 'kind-cardio'),
+    routineFilterChip('kind-strength', 'Fuerza', routineFilter === 'kind-strength'),
+    routineFilterChip('kind-mixed', 'Mixtas', routineFilter === 'kind-mixed'),
     routineFilterChip('preset', 'Predefinidas', routineFilter === 'preset'),
     routineFilterChip('custom', 'Personalizadas', routineFilter === 'custom'),
     ...minutes.map((duration) => (
@@ -2261,76 +2372,112 @@ function syncRoutineFiltersUi(minutes) {
   )
 }
 
+function matchesRoutineFilter(row) {
+  if (routineFilter === 'all') return true
+  if (routineFilter === 'preset') return row.preset
+  if (routineFilter === 'custom') return !row.preset
+  if (routineFilter.startsWith('kind-')) return row.kind === routineFilter.slice(5)
+  if (row.minutes != null && routineFilter === `min-${row.minutes}`) return true
+  return false
+}
+
+function routineListItem(row, defaultId) {
+  const { routine, kind } = row
+  const isDefault = routine.id === defaultId
+  const article = document.createElement('article')
+  article.className = isDefault ? 'r-item card is-active' : 'r-item card'
+  const link = document.createElement('a')
+  link.className = 'r-link'
+  link.href = `#editor/${encodeURIComponent(routine.id)}`
+  const head = document.createElement('div')
+  head.className = 'r-head'
+  const name = document.createElement('span')
+  name.className = 'r-name'
+  name.append(document.createTextNode(routine.name))
+  if (kind && KIND_LABEL[kind]) {
+    const kindBadge = document.createElement('span')
+    kindBadge.className = `r-badge kind-${kind}`
+    kindBadge.textContent = KIND_LABEL[kind]
+    name.append(kindBadge)
+  }
+  if (isDefault) {
+    const badge = document.createElement('span')
+    badge.className = 'r-badge default'
+    badge.textContent = 'Default'
+    name.append(badge)
+  }
+  const time = document.createElement('span')
+  time.className = 'muted num'
+  time.textContent = lengthLabel(routine)
+  head.append(name, time)
+  const sum = document.createElement('div')
+  sum.className = 'opt-sum'
+  sum.textContent = librarySummary(routine)
+  link.append(head, sum)
+  if (kind !== 'strength') {
+    const bar = document.createElement('div')
+    bar.className = 'tl'
+    fillBar(bar, cardioOf(routine) || routine, -1)
+    link.append(bar)
+  }
+  const actions = document.createElement('div')
+  actions.className = 'r-actions'
+  const markDefault = routineAction(
+    isDefault ? `Default: ${routine.name}` : `Marcar ${routine.name} como default`,
+    'i-check',
+    () => {
+      if (isDefault) return
+      if (activateManualRoutine(routine.id)) renderRoutines()
+    },
+  )
+  markDefault.title = isDefault
+    ? 'Default para días sin asignación'
+    : `Marcar ${routine.name} como default`
+  if (isDefault) markDefault.classList.add('ok')
+  const copy = routineAction(`Duplicar ${routine.name}`, 'i-copy', () => {
+    if (!isSignedInAccount()) {
+      openAccountGate()
+      return
+    }
+    store.duplicate(routine.id)
+    renderRoutines()
+  })
+  const remove = routineAction(`Eliminar ${routine.name}`, 'i-trash', () => askDelete(routine.id), { danger: true })
+  actions.append(markDefault, copy, remove)
+  article.append(link, actions)
+  return article
+}
+
 function renderRoutines() {
+  paintViewSeg()
   const settings = store.getSettings()
-  const config = readRoutineConfig()
-  const manual = activeManualRoutine(config, settings)
-  setText(el('rutina-prefs-name'), manual?.name || config.name || 'Mi rutina')
+  const defaultId = settings.selectedRoutineId
   const host = el('routine-list')
   const routines = store.list().map((routine) => ({
     routine,
+    kind: kindOf(routine),
     preset: SEED_ROUTINES.some((seed) => seed.id === routine.id),
-    minutes: Math.round(routineTotals(routine).fixedSec / 60),
+    minutes: routineMinutes(routine),
   }))
-  const minutes = [...new Set(routines.map((row) => row.minutes))].sort((a, b) => a - b)
-  syncRoutineFiltersUi(minutes)
+  syncRoutineFiltersUi(listRoutineDurations())
   host.replaceChildren()
-  for (const { routine, preset, minutes: duration } of routines) {
-    if (routineFilter !== 'all' && routineFilter !== (preset ? 'preset' : 'custom') && routineFilter !== `min-${duration}`) continue
-    const isActive = Boolean(manual && manual.id === routine.id)
-    const article = document.createElement('article')
-    article.className = isActive ? 'r-item card is-active' : 'r-item card'
-    const link = document.createElement('a')
-    link.className = 'r-link'
-    link.href = `#editor/${encodeURIComponent(routine.id)}`
-    const head = document.createElement('div')
-    head.className = 'r-head'
-    const name = document.createElement('span')
-    name.className = 'r-name'
-    name.append(document.createTextNode(routine.name))
-    if (isActive) {
-      const badge = document.createElement('span')
-      badge.className = 'r-badge'
-      badge.textContent = 'activa'
-      name.append(badge)
-    } else if (preset) {
-      const badge = document.createElement('span')
-      badge.className = 'r-badge'
-      badge.textContent = 'predefinida'
-      name.append(badge)
-    }
-    const time = document.createElement('span')
-    time.className = 'muted num'
-    time.textContent = lengthLabel(routine)
-    head.append(name, time)
-    const sum = document.createElement('div')
-    sum.className = 'opt-sum'
-    sum.textContent = routineSummary(routine)
-    const bar = document.createElement('div')
-    bar.className = 'tl'
-    fillBar(bar, routine, -1)
-    link.append(head, sum, bar)
-    const actions = document.createElement('div')
-    actions.className = 'r-actions'
-    if (!isActive) {
-      actions.append(routineAction(`Activar ${routine.name}`, 'i-check', () => {
-        if (activateManualRoutine(routine.id)) renderRoutines()
-      }))
-    }
-    const copy = routineAction(`Duplicar ${routine.name}`, 'i-copy', () => {
-      if (!isSignedInAccount()) {
-        openAccountGate()
-        return
-      }
-      store.duplicate(routine.id)
-      renderRoutines()
-    })
-    const remove = routineAction(`Eliminar ${routine.name}`, 'i-trash', () => askDelete(routine.id), { danger: true })
-    actions.append(copy, remove)
-    article.append(link, actions)
-    host.append(article)
+  let shown = 0
+  for (const group of LIBRARY_GROUPS) {
+    const rows = routines.filter((row) => row.kind === group.kind && matchesRoutineFilter(row))
+    if (!rows.length) continue
+    const heading = document.createElement('p')
+    heading.className = 'eyebrow section-label faint'
+    heading.id = `routine-group-${group.kind}`
+    heading.textContent = group.label
+    const wrap = document.createElement('div')
+    wrap.className = 'routine-group'
+    wrap.setAttribute('role', 'list')
+    wrap.setAttribute('aria-labelledby', heading.id)
+    for (const row of rows) wrap.append(routineListItem(row, defaultId))
+    host.append(heading, wrap)
+    shown += rows.length
   }
-  if (!host.childElementCount) {
+  if (!shown) {
     const empty = document.createElement('p')
     empty.className = 'muted'
     empty.textContent = 'No hay rutinas para este filtro.'
@@ -2370,14 +2517,40 @@ function confirmDelete() {
   else if (here.view === 'hoy') renderHome()
 }
 
+function editorHasCardio() {
+  return editorKind === 'cardio' || editorKind === 'mixed'
+}
+
+function editorHasStrength() {
+  return editorKind === 'strength' || editorKind === 'mixed'
+}
+
 function readDraft() {
+  const includeCardio = editorHasCardio()
+  const includeStrength = editorHasStrength()
+  const cardio = includeCardio
+    ? {
+      warmupSec: parseLoose(el('f-warm').value),
+      jogSec: parseLoose(el('f-jog').value),
+      walkSec: parseLoose(el('f-walk').value),
+      blocks: parseLoose(el('f-blocks').value),
+      cooldownSec: el('cool-libre').checked ? null : parseLoose(el('f-cool').value),
+    }
+    : null
+  const strength = includeStrength
+    ? {
+      venues: Array.from(
+        document.querySelectorAll('input[name="editor-strength-venue"]:checked'),
+        (input) => input.value,
+      ),
+      usePlan: true,
+    }
+    : null
   return {
     name: el('f-name').value,
-    warmupSec: parseLoose(el('f-warm').value),
-    jogSec: parseLoose(el('f-jog').value),
-    walkSec: parseLoose(el('f-walk').value),
-    blocks: parseLoose(el('f-blocks').value),
-    cooldownSec: el('cool-libre').checked ? null : parseLoose(el('f-cool').value),
+    cardio,
+    strength,
+    ...(cardio || {}),
   }
 }
 
@@ -2387,27 +2560,41 @@ function syncCoolField() {
   el('cool-hint').hidden = !libre
 }
 
-function showEditorErrors(errors) {
-  for (const [key, inputId, errId, hintId] of EDITOR_FIELDS) {
-    const input = el(inputId)
-    const err = el(errId)
-    const hint = hintId ? el(hintId) : null
-    const message = errors[key] || ''
-    if (message) {
-      err.hidden = false
-      if (hint) hint.hidden = true
-      err.replaceChildren(svgIcon('i-alert'), document.createTextNode(message))
+function paintFieldError(inputId, errId, hintId, message) {
+  const input = inputId ? el(inputId) : null
+  const err = el(errId)
+  const hint = hintId ? el(hintId) : null
+  if (!err) return
+  if (message) {
+    err.hidden = false
+    if (hint) hint.hidden = true
+    err.replaceChildren(svgIcon('i-alert'), document.createTextNode(message))
+    if (input) {
       input.setAttribute('aria-invalid', 'true')
       input.setAttribute('aria-describedby', errId)
-    } else {
-      err.hidden = true
-      err.replaceChildren()
-      if (hint) hint.hidden = false
+    }
+  } else {
+    err.hidden = true
+    err.replaceChildren()
+    if (hint) hint.hidden = false
+    if (input) {
       input.removeAttribute('aria-invalid')
       if (hint) input.setAttribute('aria-describedby', hintId)
       else input.removeAttribute('aria-describedby')
     }
   }
+}
+
+function showEditorErrors(errors) {
+  const skipCardio = !editorHasCardio()
+  for (const [key, inputId, errId, hintId] of EDITOR_FIELDS) {
+    if (skipCardio && key !== 'name') {
+      paintFieldError(inputId, errId, hintId, '')
+      continue
+    }
+    paintFieldError(inputId, errId, hintId, errors[key] || '')
+  }
+  paintFieldError(null, 'e-venues', null, errors.venues || errors.usePlan || '')
 }
 
 function updateHints(draft) {
@@ -2423,11 +2610,17 @@ function updateHints(draft) {
 
 function updateEditorPreview() {
   const draft = readDraft()
-  updateHints(draft)
+  if (editorHasCardio()) updateHints(draft)
   const result = store.validateRoutine(draft)
   showEditorErrors(result.ok ? {} : result.errors)
   const label = el('preview-label')
   const bar = el('preview-bar')
+  if (!label || !bar) return
+  if (!editorHasCardio()) {
+    setText(label, '')
+    bar.replaceChildren()
+    return
+  }
   if (!result.ok) {
     setText(label, 'Revisa los campos')
     bar.replaceChildren()
@@ -2435,30 +2628,51 @@ function updateEditorPreview() {
   }
   const routine = { ...draft, name: draft.name.trim() }
   setText(label, lengthLabel(routine))
-  fillBar(bar, routine, -1)
+  fillBar(bar, cardioOf(routine) || routine, -1)
+}
+
+function fillEditorVenues(venues) {
+  const selected = new Set(Array.isArray(venues) ? venues : [])
+  for (const input of document.querySelectorAll('input[name="editor-strength-venue"]')) {
+    input.checked = selected.has(input.value)
+  }
+}
+
+function syncEditorParts() {
+  const cardioHost = el('editor-cardio')
+  const strengthHost = el('editor-strength')
+  if (cardioHost) cardioHost.hidden = !editorHasCardio()
+  if (strengthHost) strengthHost.hidden = !editorHasStrength()
 }
 
 function renderEditor(id) {
-  editorId = id
-  const isNew = id === 'nueva'
+  const createKind = NEW_EDITOR_KIND[id]
+  const isNew = Boolean(createKind)
+  editorId = isNew ? 'nueva' : id
   const routine = isNew ? null : store.get(id)
   if (!isNew && !routine) {
     if (location.hash !== '#rutinas') location.hash = '#rutinas'
     else route()
     return
   }
-  const source = routine || SEED_ROUTINES[0]
+  editorKind = createKind || kindOf(routine) || 'cardio'
+  const fill = (isNew ? cardioOf(SEED_ROUTINES[0]) : cardioOf(routine)) || cardioOf(SEED_ROUTINES[0])
+  const strength = isNew
+    ? (editorKind === 'cardio' ? null : { venues: ['bars'], usePlan: true })
+    : routine.strength
   setText(el('editor-title'), isNew ? 'Nueva rutina' : 'Editar rutina')
   el('editor-delete').hidden = isNew
-  el('f-name').value = source.name
-  el('f-warm').value = String(source.warmupSec)
-  el('f-jog').value = String(source.jogSec)
-  el('f-walk').value = String(source.walkSec)
-  el('f-blocks').value = String(source.blocks)
-  const libre = source.cooldownSec == null
+  el('f-name').value = isNew ? (NEW_ROUTINE_NAME[editorKind] || '') : routine.name
+  el('f-warm').value = String(fill.warmupSec)
+  el('f-jog').value = String(fill.jogSec)
+  el('f-walk').value = String(fill.walkSec)
+  el('f-blocks').value = String(fill.blocks)
+  const libre = fill.cooldownSec == null
   el('cool-libre').checked = libre
   el('cool-fixed').checked = !libre
-  el('f-cool').value = String(source.cooldownSec ?? 120)
+  el('f-cool').value = String(fill.cooldownSec ?? 120)
+  fillEditorVenues(strength?.venues || (editorKind === 'cardio' ? [] : ['bars']))
+  syncEditorParts()
   syncCoolField()
   updateEditorPreview()
 }
@@ -2478,7 +2692,6 @@ function onEditorSubmit(event) {
     else route()
     return
   }
-  if (result.routine?.id) activateManualRoutine(result.routine.id)
   if (location.hash !== '#rutinas') location.hash = '#rutinas'
   else route()
 }
@@ -2767,18 +2980,10 @@ function selectedPrefs(name, previous) {
 
 function readPrefsFromUi() {
   const current = readRoutineConfig()
-  const daysRaw = Math.trunc(Number(el('pref-days')?.value))
   return sanitizeConfig({
-    name: el('pref-routine-name').value,
+    ...current,
     commute: document.querySelector('input[name="pref-commute"]:checked')?.value || current.commute,
     commuteModes: selectedPrefs('pref-cmode', current.commuteModes),
-    cardio: document.querySelector('input[name="pref-cardio"]:checked')?.value || current.cardio,
-    strengthVenues: selectedPrefs('pref-strength', current.strengthVenues),
-    order: document.querySelector('input[name="pref-order"]:checked')?.value || current.order,
-    timeBudgetMin: Number(document.querySelector('input[name="pref-time"]:checked')?.value || current.timeBudgetMin),
-    intensity: document.querySelector('input[name="pref-intensity"]:checked')?.value || current.intensity,
-    daysPerWeek: Number.isFinite(daysRaw) ? daysRaw : current.daysPerWeek,
-    source: current.source,
   })
 }
 
@@ -3551,39 +3756,95 @@ function activeManualRoutine(config, settings) {
   return config.source === 'manual' ? store.get(settings.selectedRoutineId) : null
 }
 
+function weekDayBits(week, routinesById) {
+  const bits = []
+  for (const day of WEEKDAY_ORDER) {
+    const id = week.assignments?.[day] ?? week.assignments?.[String(day)]
+    if (!id) continue
+    const name = routinesById.get(id)?.name || 'Rutina'
+    bits.push(`${WEEKDAY_SHORT[day]} ${name}`)
+  }
+  return bits
+}
+
+function weekListItem(week, activeId, routinesById) {
+  const isActive = week.id === activeId
+  const article = document.createElement('article')
+  article.className = isActive ? 'r-item card is-active' : 'r-item card'
+  const link = document.createElement('a')
+  link.className = 'r-link'
+  link.href = `#semana/${encodeURIComponent(week.id)}`
+  const head = document.createElement('div')
+  head.className = 'r-head'
+  const name = document.createElement('span')
+  name.className = 'r-name'
+  name.append(document.createTextNode(week.name))
+  if (isActive) {
+    const badge = document.createElement('span')
+    badge.className = 'r-badge default'
+    badge.textContent = 'Activa'
+    name.append(badge)
+  }
+  head.append(name)
+  const bits = weekDayBits(week, routinesById)
+  const sum = document.createElement('div')
+  sum.className = 'opt-sum'
+  const n = bits.length
+  const headLine = n === 1 ? '1 salida' : `${n} salidas`
+  sum.textContent = week.goal
+    ? `${headLine} · ${week.goal}`
+    : `${headLine}${bits.length ? ` · ${bits.join(' · ')}` : ''}`
+  link.append(head, sum)
+  const actions = document.createElement('div')
+  actions.className = 'r-actions'
+  const mark = routineAction(
+    isActive ? `Activa: ${week.name}` : `Activar ${week.name}`,
+    'i-check',
+    () => {
+      if (isActive) return
+      store.saveSettings({ activeWeekId: week.id })
+      applyReminderSync()
+      renderRutina()
+      if (parseHash().view === 'hoy') renderHome()
+    },
+  )
+  if (isActive) mark.classList.add('ok')
+  const remove = routineAction(`Eliminar ${week.name}`, 'i-trash', () => askDeleteWeek(week.id), { danger: true })
+  actions.append(mark, remove)
+  article.append(link, actions)
+  return article
+}
+
+function renderWeeksList() {
+  const settings = store.getSettings()
+  const host = el('weeks-list')
+  if (!host) return
+  const routinesById = new Map(store.list().map((routine) => [routine.id, routine]))
+  const weeks = Array.isArray(settings.weeks) ? settings.weeks : []
+  host.replaceChildren()
+  for (const week of weeks) host.append(weekListItem(week, settings.activeWeekId, routinesById))
+}
+
+function paintViewSeg() {
+  const view = parseHash().view
+  for (const link of document.querySelectorAll('[data-view-seg]')) {
+    const on = link.getAttribute('data-view-seg') === view
+    if (on) link.setAttribute('aria-current', 'page')
+    else link.removeAttribute('aria-current')
+  }
+}
+
 function renderRutina() {
   const settings = store.getSettings()
   const config = readRoutineConfig()
-  el('pref-routine-name').value = config.name
+  paintViewSeg()
+  renderWeeksList()
   setRadio('pref-commute', config.commute)
   for (const input of document.querySelectorAll('input[name="pref-cmode"]')) {
     input.checked = config.commuteModes.includes(input.value)
   }
-  setRadio('pref-cardio', config.cardio)
-  for (const input of document.querySelectorAll('input[name="pref-strength"]')) {
-    input.checked = config.strengthVenues.includes(input.value)
-  }
-  setRadio('pref-order', config.order)
-  setRadio('pref-time', String(config.timeBudgetMin))
-  setRadio('pref-intensity', config.intensity)
-  if (el('pref-days')) el('pref-days').value = String(config.daysPerWeek)
-  const pill = el('prefs-source-pill')
-  if (pill) {
-    pill.textContent = config.source === 'manual' ? 'Editor libre' : 'Desde las preferencias'
-    pill.classList.toggle('manual', config.source === 'manual')
-  }
-  const reset = el('prefs-reset-manual')
-  if (reset) reset.hidden = config.source !== 'manual'
-  el('prefs-manual').hidden = config.source !== 'manual'
   const commuteWrap = el('pref-commute-mode-wrap')
   if (commuteWrap) commuteWrap.hidden = config.commute === 'none'
-  const orderWrap = el('pref-order-wrap')
-  if (orderWrap) orderWrap.hidden = config.cardio === 'none' && config.strengthVenues.length === 0
-  const days = new Set(settings.scheduleDays)
-  for (const input of document.querySelectorAll('input[name="sched-day"]')) {
-    input.checked = days.has(Number(input.value))
-  }
-  fillTimeSelects(settings.scheduleTime)
   const rem = el('reminders-enabled')
   if (rem) rem.checked = settings.remindersEnabled === true
   const reminder = applyReminderSync()
@@ -3593,15 +3854,14 @@ function renderRutina() {
     else if (reminder.mode === 'manual') remStatus.textContent = 'Sin permiso: modo manual en Hoy.'
     else remStatus.textContent = `${reminder.scheduled.length} aviso(s) de horario programados (best-effort con la app abierta).`
   }
-  const plan = store.getPlan()
   const planBox = el('plan-active')
   if (planBox) {
-    const manual = activeManualRoutine(config, settings)
+    const dayRoutine = resolveStartRoutine()
     const title = document.createElement('div')
     title.className = 'set-title'
-    title.textContent = manual?.name || config.name || 'Mi rutina'
+    title.textContent = dayRoutine?.name || 'Rutina de hoy'
     const p = document.createElement('p')
-    const summary = manual ? routineSummary(manual) : routineStagesSummary(config, plan.levels) || 'Sin etapas seleccionadas'
+    const summary = dayRoutine ? librarySummary(dayRoutine) : 'Sin rutina asignada'
     p.textContent = `${summary} · Piernas semana ${settings.legsWeek}`
     planBox.replaceChildren(title, p)
   }
@@ -3616,6 +3876,168 @@ function renderRutina() {
   }
   renderSpoterSettings()
   renderStrengthEditor()
+}
+
+function fillWeekDaySelect(select, routines, selectedId) {
+  select.replaceChildren()
+  for (const routine of routines) {
+    const opt = document.createElement('option')
+    opt.value = routine.id
+    const kind = KIND_LABEL[kindOf(routine)] || ''
+    opt.textContent = kind ? `${routine.name} · ${kind.toLowerCase()}` : routine.name
+    select.append(opt)
+  }
+  if (selectedId && [...select.options].some((opt) => opt.value === selectedId)) select.value = selectedId
+  else if (select.options.length) select.selectedIndex = 0
+}
+
+function syncWeekDayRow(row) {
+  const toggle = row.querySelector('.day-toggle input')
+  const select = row.querySelector('select')
+  const on = toggle?.checked === true
+  row.classList.toggle('off', !on)
+  if (select) select.disabled = !on
+}
+
+function renderWeekDays(assignments, defaultId) {
+  const host = el('week-days')
+  if (!host) return
+  const routines = store.list()
+  host.replaceChildren()
+  for (const day of WEEKDAY_ORDER) {
+    const assigned = assignments?.[day] ?? assignments?.[String(day)] ?? null
+    const row = document.createElement('div')
+    row.className = assigned ? 'day-row' : 'day-row off'
+    row.dataset.day = String(day)
+    const top = document.createElement('div')
+    top.className = 'day-top'
+    const strong = document.createElement('strong')
+    strong.textContent = WEEKDAY_NAMES[day]
+    const toggleLabel = document.createElement('label')
+    toggleLabel.className = 'day-toggle'
+    const toggle = document.createElement('input')
+    toggle.type = 'checkbox'
+    toggle.checked = Boolean(assigned)
+    toggle.setAttribute('aria-label', `${WEEKDAY_NAMES[day]} sale`)
+    toggle.addEventListener('change', () => syncWeekDayRow(row))
+    toggleLabel.append(toggle, document.createTextNode(' Sale'))
+    top.append(strong, toggleLabel)
+    const fields = document.createElement('div')
+    fields.className = 'day-fields'
+    const select = document.createElement('select')
+    select.className = 'input'
+    select.setAttribute('aria-label', `Rutina del ${WEEKDAY_NAMES[day].toLowerCase()}`)
+    fillWeekDaySelect(select, routines, assigned || defaultId)
+    fields.append(select)
+    row.append(top, fields)
+    syncWeekDayRow(row)
+    host.append(row)
+  }
+}
+
+function readWeekDraft() {
+  const assignments = {}
+  for (const row of document.querySelectorAll('#week-days .day-row')) {
+    const day = Number(row.dataset.day)
+    const on = row.querySelector('.day-toggle input')?.checked === true
+    const routineId = row.querySelector('select')?.value
+    if (on && routineId) assignments[day] = routineId
+  }
+  return {
+    name: el('week-name')?.value || '',
+    goal: el('week-goal')?.value || '',
+    scheduleTime: el('week-time')?.value || '16:30',
+    assignments,
+  }
+}
+
+function showWeekErrors(errors) {
+  const map = { name: 'e-week-name', goal: 'e-week-goal', days: 'e-week-days' }
+  for (const [key, id] of Object.entries(map)) {
+    const node = el(id)
+    if (!node) continue
+    const msg = errors[key]
+    node.hidden = !msg
+    node.textContent = msg || ''
+  }
+}
+
+function openWeekEditor(id) {
+  const settings = store.getSettings()
+  const isNew = !id || id === 'nueva'
+  const week = isNew ? null : (settings.weeks || []).find((item) => item.id === id)
+  if (!isNew && !week) {
+    setHash('#rutina')
+    return
+  }
+  weekEditorId = isNew ? 'nueva' : id
+  showView('semana')
+  setText(el('week-title'), isNew ? 'Nueva semana' : 'Editar semana')
+  const del = el('week-delete')
+  if (del) del.hidden = isNew || (settings.weeks || []).length <= 1
+  el('week-name').value = week?.name || ''
+  el('week-goal').value = week?.goal || ''
+  el('week-time').value = week?.scheduleTime || settings.scheduleTime || '16:30'
+  showWeekErrors({})
+  renderWeekDays(week?.assignments || {}, settings.selectedRoutineId)
+  el('week-name')?.focus()
+}
+
+function saveWeekFromUi(event) {
+  event.preventDefault()
+  const draft = readWeekDraft()
+  const result = validateWeek(draft)
+  if (!result.ok) {
+    showWeekErrors(result.errors)
+    el('week-form')?.querySelector('[aria-invalid="true"], .err:not([hidden])')
+    return
+  }
+  const settings = store.getSettings()
+  const weeks = Array.isArray(settings.weeks) ? settings.weeks.map((item) => ({ ...item, assignments: { ...item.assignments } })) : []
+  if (weekEditorId === 'nueva') {
+    const id = `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    weeks.push({
+      id,
+      name: draft.name.trim(),
+      goal: draft.goal.trim(),
+      scheduleTime: draft.scheduleTime,
+      assignments: draft.assignments,
+    })
+    store.saveSettings({ weeks, activeWeekId: settings.activeWeekId || id })
+  } else {
+    const index = weeks.findIndex((item) => item.id === weekEditorId)
+    if (index < 0) {
+      setHash('#rutina')
+      return
+    }
+    weeks[index] = {
+      ...weeks[index],
+      name: draft.name.trim(),
+      goal: draft.goal.trim(),
+      scheduleTime: draft.scheduleTime,
+      assignments: draft.assignments,
+    }
+    store.saveSettings({ weeks, activeWeekId: settings.activeWeekId })
+  }
+  applyReminderSync()
+  setHash('#rutina')
+}
+
+function askDeleteWeek(id) {
+  const settings = store.getSettings()
+  const weeks = Array.isArray(settings.weeks) ? settings.weeks : []
+  if (weeks.length <= 1) return
+  const next = weeks.filter((week) => week.id !== id)
+  const activeWeekId = settings.activeWeekId === id ? next[0].id : settings.activeWeekId
+  store.saveSettings({ weeks: next, activeWeekId })
+  applyReminderSync()
+  const here = parseHash()
+  if (here.view === 'semana' && here.id === id) setHash('#rutina')
+  else if (here.view === 'rutina') renderRutina()
+}
+
+function goNewWeek() {
+  setHash('#semana/nueva')
 }
 
 function hasActiveProfile() {
@@ -3635,16 +4057,15 @@ function openJornadaDialog() {
   }
   if (!requireProfile()) return
   const settings = store.getSettings()
-  const snap = snapshotForRun()
-  const config = readRoutineConfig()
-  const strengthOnly = resolveRunMode(config, snap.levels) === 'strength-only'
+  const dayRoutine = resolveStartRoutine()
+  const snap = snapshotForRun(dayRoutine)
+  const strengthOnly = sessionModeOf(dayRoutine) === 'strength-only'
   const canStart = !strengthOnly || hasApplicableStrength(snap, settings.legsWeek)
   const levelId = snap.levelId || settings.activeLevelId
   const level = (snap.levels || []).find((row) => row.id === levelId) || activeLevelOf(snap, settings)
   const { slot: outing, todayDone } = nextOuting()
   const routineLabel = el('dlg-j-routine')
-  const manual = activeManualRoutine(config, settings)
-  const routineSummaryText = manual?.name || routineStagesSummary(config, snap.levels)
+  const routineSummaryText = dayRoutine?.name || ''
   const walk = el('dlg-walk')
   if (walk) walk.hidden = strengthOnly
   const startBtn = el('dlg-start')
@@ -3654,28 +4075,29 @@ function openJornadaDialog() {
     todayDoneNote.hidden = !todayDone
     todayDoneNote.textContent = todayDone ? 'Hoy ya registraste una salida' : ''
   }
+  const cardio = cardioOf(dayRoutine)
   if (strengthOnly) {
     setText(el('dlg-j-t'), 'Fuerza')
     setText(el('dlg-j-copy'), canStart
-      ? 'Sin cronómetro de cardio. Abrís la fuerza del perfil activo.'
+      ? 'Sin cronómetro de cardio. Abrís la fuerza del plan con la rutina del día.'
       : 'Agregá al menos un ejercicio de fuerza en Rutina para iniciar.')
     if (routineLabel) {
-      routineLabel.textContent = ''
-      routineLabel.hidden = true
+      routineLabel.textContent = routineSummaryText || ''
+      routineLabel.hidden = !routineSummaryText
     }
-    setText(el('dlg-j-level'), '—')
+    setText(el('dlg-j-level'), dayRoutine?.name || '—')
     setText(el('dlg-j-jog'), '—')
     setText(el('dlg-j-blocks'), '—')
   } else {
-    setText(el('dlg-j-t'), outing ? formatOuting(outing.atIso) : `Nivel ${level.id}`)
+    setText(el('dlg-j-t'), outing ? formatOuting(outing.atIso) : (dayRoutine?.name || `Nivel ${level.id}`))
     setText(el('dlg-j-copy'), OUTING_DISTANCE_COPY)
     if (routineLabel) {
       routineLabel.textContent = routineSummaryText || ''
       routineLabel.hidden = !routineSummaryText
     }
-    setText(el('dlg-j-level'), String(level.id))
-    setText(el('dlg-j-jog'), formatClock(plannedJogSec(level)))
-    setText(el('dlg-j-blocks'), String(level.blocks))
+    setText(el('dlg-j-level'), dayRoutine?.name || String(level.id))
+    setText(el('dlg-j-jog'), formatClock(plannedJogSec(cardio || level)))
+    setText(el('dlg-j-blocks'), String((cardio || level).blocks))
   }
   const resume = el('dlg-j-resume')
   if (resume) {
@@ -4251,10 +4673,11 @@ function scheduleNow() {
   scheduler.tick(fromMs)
 }
 
-function beginRun(mode) {
+function beginRun(mode, routine) {
   clearEditableHistory()
   const settings = store.getSettings()
-  const snap = snapshotForRun()
+  const dayRoutine = routine || resolveStartRoutine()
+  const snap = snapshotForRun(dayRoutine)
   const levelId = snap.levelId || settings.activeLevelId
   const now = Date.now()
   const plannedFor = plannedForStart({
@@ -4263,7 +4686,7 @@ function beginRun(mode) {
     now,
     skipped: settings.skippedSlots,
   })
-  sessionState = session.start(`level-${levelId}`, now, { mode, planSnapshot: snap, plannedFor })
+  sessionState = session.start(dayRoutine?.id || `level-${levelId}`, now, { mode, planSnapshot: snap, plannedFor })
   live.strength = createStrengthState({ planSnapshot: snap, legsWeek: settings.legsWeek })
   live.gapsRun = []
   live.rest = null
@@ -4305,17 +4728,18 @@ function beginRun(mode) {
 
 function startSession() {
   const settings = store.getSettings()
-  const snap = snapshotForRun()
-  const mode = resolveRunMode(readRoutineConfig(), snap.levels)
+  const routine = resolveStartRoutine()
+  const snap = snapshotForRun(routine)
+  const mode = sessionModeOf(routine)
   if (mode === 'strength-only') {
     if (!hasApplicableStrength(snap, settings.legsWeek)) {
       openJornadaDialog()
       return
     }
-    beginRun('strength-only')
+    beginRun('strength-only', routine)
     return
   }
-  beginRun('intervals')
+  beginRun('intervals', routine)
 }
 
 function startWalkOnly() {
@@ -4346,6 +4770,20 @@ function arriveSession() {
   writeSession(sessionState)
   clearTestTimers(true)
   const arrivedAt = sessionState.arrivedAt
+  const lib = store.get(sessionState.routineId)
+  if (!hasStrengthPart(lib)) {
+    live.strengthStartedAt = arrivedAt
+    live.setStartedAt = arrivedAt
+    live.pendingGap = null
+    writeLive()
+    stopLoops()
+    setLocked(false)
+    clearBanners()
+    clearAudioWatch()
+    Promise.resolve(releaseWakeLock()).catch(() => {})
+    openSessionView('resumen', { replace: true })
+    return
+  }
   const next = startGapRun(cardioGapForRun(), arrivedAt)
   if (next.pendingGap) {
     live.pendingGap = next.pendingGap
@@ -6216,13 +6654,13 @@ function profileLinkItem({ title, subtitle, href, onClick, current }) {
 
 function renderProfileTraining() {
   const settings = store.getSettings()
-  const config = readRoutineConfig()
-  const manual = activeManualRoutine(config, settings)
+  const week = activeWeekOf(settings)
+  const dayRoutine = resolveStartRoutine()
   const activeHost = el('profile-active-routine')
   if (activeHost) {
     fillActHost(activeHost, [profileLinkItem({
-      title: manual?.name || config.name || 'Mi rutina',
-      subtitle: 'Editar en Rutina',
+      title: week?.name || dayRoutine?.name || 'Semana activa',
+      subtitle: 'Editar semanas',
       href: '#rutina',
     })])
   }
@@ -6744,22 +7182,20 @@ function boot() {
     const offer = el('offer-card')
     if (offer) offer.hidden = true
   })
-  for (const input of document.querySelectorAll('input[name="sched-day"]')) {
-    input.addEventListener('change', saveScheduleFromUi)
-  }
-  el('hora-h')?.addEventListener('change', saveScheduleFromUi)
-  el('hora-m')?.addEventListener('change', saveScheduleFromUi)
   el('reminders-enabled')?.addEventListener('change', () => {
     toggleReminders(el('reminders-enabled').checked)
   })
-  for (const name of ['pref-commute', 'pref-cmode', 'pref-cardio', 'pref-strength', 'pref-order', 'pref-time', 'pref-intensity']) {
+  for (const name of ['pref-commute', 'pref-cmode']) {
     for (const input of document.querySelectorAll(`input[name="${name}"]`)) {
       input.addEventListener('change', savePrefsFromUi)
     }
   }
-  el('pref-days')?.addEventListener('change', savePrefsFromUi)
-  el('pref-routine-name')?.addEventListener('change', savePrefsFromUi)
-  el('prefs-reset-manual')?.addEventListener('click', resetToModelPlan)
+  el('new-week')?.addEventListener('click', goNewWeek)
+  el('new-week-cta')?.addEventListener('click', goNewWeek)
+  el('week-form')?.addEventListener('submit', saveWeekFromUi)
+  el('week-delete')?.addEventListener('click', () => {
+    if (weekEditorId && weekEditorId !== 'nueva') askDeleteWeek(weekEditorId)
+  })
   el('gap-add')?.addEventListener('click', addGapFromForm)
   for (const input of document.querySelectorAll('input[name="gap-new-mode"]')) {
     input.addEventListener('change', () => {
@@ -6782,6 +7218,21 @@ function boot() {
   el('restore-seeds').addEventListener('click', () => {
     store.resetSeeds()
     renderRoutines()
+  })
+  el('new-routine')?.addEventListener('click', () => {
+    if (!isSignedInAccount()) {
+      openAccountGate()
+      return
+    }
+    openDialog('dlg-kind')
+  })
+  el('dlg-kind')?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-new-kind]')
+    if (!button) return
+    const kind = button.dataset.newKind
+    if (!KIND_LABEL[kind]) return
+    closeModal(el('dlg-kind'))
+    location.hash = `#editor/nueva-${kind}`
   })
   el('editor-form').addEventListener('submit', onEditorSubmit)
   el('editor-form').addEventListener('input', () => {
@@ -6971,9 +7422,7 @@ function boot() {
   })
   el('routine-filters-toggle')?.addEventListener('click', () => {
     routineFiltersOpen = !routineFiltersOpen
-    syncRoutineFiltersUi(
-      [...new Set(store.list().map((routine) => Math.round(routineTotals(routine).fixedSec / 60)))].sort((a, b) => a - b),
-    )
+    syncRoutineFiltersUi(listRoutineDurations())
   })
   el('routine-filters')?.addEventListener('click', (event) => {
     const chip = event.target.closest('[data-routine-filter]')
