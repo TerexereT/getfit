@@ -42,7 +42,7 @@ test('tab-play con sesión abre la sesión, no el diálogo de jornada', () => {
   assert.match(appSrc, /if \(sessionState\) \{\s*openSessionView\(sessionTarget\(\)/)
 })
 
-test('Hoy con sesión oculta Empezar/Solo caminata y el FAB solo fuera de Hoy', () => {
+test('Hoy con sesión oculta Empezar/Solo caminata; el Play central cambia de ícono', () => {
   const startCtas = fnBody('paintHomeStartCtas')
   assert.match(startCtas, /sessionState/)
   assert.match(startCtas, /stack\.hidden\s*=\s*hide/)
@@ -50,12 +50,13 @@ test('Hoy con sesión oculta Empezar/Solo caminata y el FAB solo fuera de Hoy', 
   assert.match(startCtas, /el\('walk-only'\)/)
   assert.match(fnBody('paintResumeCard'), /paintHomeStartCtas\s*\(/)
 
-  const fab = fnBody('syncSessionFab')
-  assert.match(fab, /data-screen="hoy"/)
-  assert.match(fab, /!onHoy/)
-  assert.match(fab, /sessionState/)
-  assert.match(fab, /sessionFabIcon/)
-  assert.match(appSrc, /function sessionFabIcon/)
+  assert.match(fnBody('syncSessionFab'), /syncPlayFab\s*\(/)
+  assert.doesNotMatch(appSrc, /id="session-fab"/)
+  assert.doesNotMatch(fnBody('syncSessionFab'), /session-fab/)
+  const play = fnBody('syncPlayFab')
+  assert.match(play, /sessionFabIcon/)
+  assert.match(play, /i-play/)
+  assert.match(play, /is-session/)
   assert.match(fnBody('sessionFabIcon'), /i-bars/)
   assert.match(fnBody('sessionFabIcon'), /i-runner/)
 })

@@ -524,25 +524,8 @@ function sessionFabLabel() {
   return 'Volver a la sesión'
 }
 
-function syncSessionFab(show) {
-  const app = el('app')
-  const fab = el('session-fab')
-  if (!app) return
-  // En Hoy la card de progreso cubre el volver; el FAB solo en otras vistas.
-  const onHoy = Boolean(document.querySelector('[data-screen="hoy"]:not([hidden])'))
-  const visible = Boolean(show && sessionState && !onHoy)
-  app.dataset.sessionFab = visible ? '1' : '0'
-  if (fab) {
-    fab.hidden = !visible
-    if (visible) {
-      const icon = sessionFabIcon()
-      const label = sessionFabLabel()
-      fab.setAttribute('aria-label', label)
-      fab.title = label
-      const use = fab.querySelector('use')
-      if (use) use.setAttribute('href', `#${icon}`)
-    }
-  }
+function syncSessionFab() {
+  // El Play central vuelve a la sesión; no hay FAB flotante.
   syncPlayFab()
 }
 
@@ -6380,10 +6363,11 @@ function syncPlayFab() {
   if (!play) return
   const liveSession = Boolean(sessionState)
   play.classList.toggle('is-session', liveSession)
-  play.setAttribute(
-    'aria-label',
-    liveSession ? 'Ir a la sesión en curso' : 'Play, jornada de hoy',
-  )
+  const label = liveSession ? sessionFabLabel() : 'Play, jornada de hoy'
+  play.setAttribute('aria-label', label)
+  play.title = liveSession ? label : 'Play, jornada de hoy'
+  const use = play.querySelector('use')
+  if (use) use.setAttribute('href', liveSession ? `#${sessionFabIcon()}` : '#i-play')
 }
 
 function paintOtherSessionBanner() {
@@ -6655,10 +6639,6 @@ function boot() {
   el('resume-open')?.addEventListener('click', () => {
     if (!sessionState) return
     if (sessionState.pausedAt != null) resumeSession()
-    openSessionView(sessionTarget(), { replace: true })
-  })
-  el('session-fab')?.addEventListener('click', () => {
-    if (!sessionState) return
     openSessionView(sessionTarget(), { replace: true })
   })
   el('curso-back')?.addEventListener('click', leaveSessionToTabs)
