@@ -120,6 +120,7 @@ test('Agregar partner: #spoter-add sobre #spoter-live y #dlg-spoter-pick', () =>
 
 test('Calendario, Señales, Partner, Plan activo y Editor libre viven en Rutina', () => {
   const rutina = section('rutina')
+  assert.match(rutina, /class="back" href="#rutinas"/)
   assert.match(rutina, />Calendario</)
   assert.match(rutina, />Señales</)
   assert.match(rutina, />Partner</)
@@ -165,6 +166,7 @@ test('Tabbar de 5 y diálogo de jornada', () => {
   assert.match(html, /data-tab="historial"/)
   assert.match(html, /data-tab="rutina"/)
   assert.match(html, /data-tab="perfil"/)
+  assert.match(html, /<a href="#rutinas" data-tab="rutina"/)
   assert.doesNotMatch(html, /data-tab="ajustes"/)
   assert.match(html, /href="#perfil"/)
   assert.match(html, /href="#ajustes"/)
@@ -195,6 +197,12 @@ test('Tabbar de 5 y diálogo de jornada', () => {
   assert.match(jornada, /id="dlg-start"/)
   assert.match(jornada, /id="dlg-walk"/)
   assert.match(jornada, /data-close/)
+})
+
+test('Lista de rutinas tiene tarjeta a preferencias y no enlace atrás', () => {
+  const rutinas = section('rutinas')
+  assert.match(rutinas, /id="rutina-prefs-link"[^>]*href="#rutina"/)
+  assert.doesNotMatch(rutinas, /class="back"/)
 })
 
 test('Perfil tiene cuenta, perfiles, rutinas, historial y datos al pie', () => {

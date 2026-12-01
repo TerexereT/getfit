@@ -415,8 +415,12 @@
   </section>
 
   <section class="screen scroll has-tabs" data-screen="rutinas" aria-label="Rutinas avanzadas" hidden>
-    <div class="page-top">
-      <a class="back" href="#rutina"><svg aria-hidden="true"><use href="#i-back"/></svg>Rutina</a>
+    <div class="set-card card glass nopad" style="margin-top:6px">
+      <a class="row-link" id="rutina-prefs-link" href="#rutina">
+        <svg class="lead-i" aria-hidden="true"><use href="#i-cal"/></svg>
+        <div><b>Rutina activa</b><small id="rutina-prefs-name">Mi rutina</small></div>
+        <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+      </a>
     </div>
     <h1 class="h1" style="margin-top:6px">Rutinas</h1>
     <div class="chips routine-filters" id="routine-filters" role="radiogroup" aria-label="Filtrar rutinas">
@@ -515,6 +519,9 @@
   </section>
 
   <section class="screen scroll has-tabs" data-screen="rutina" aria-label="Rutina" hidden>
+    <div class="page-top">
+      <a class="back" href="#rutinas"><svg aria-hidden="true"><use href="#i-back"/></svg>Rutinas</a>
+    </div>
     <h1 class="h1" style="margin-top:6px">Rutina</h1>
     <p class="lead muted" style="margin:0 0 16px;font-size:15px">Organizá tu rutina diaria de traslado, cardio y fuerza.</p>
 
@@ -981,7 +988,7 @@
     <button class="fab-play" type="button" id="tab-play" aria-label="Play, jornada de hoy">
       <svg aria-hidden="true"><use href="#i-play"/></svg>
     </button>
-    <a href="#rutina" data-tab="rutina"><svg aria-hidden="true"><use href="#i-cal"/></svg>Rutina</a>
+    <a href="#rutinas" data-tab="rutina"><svg aria-hidden="true"><use href="#i-cal"/></svg>Rutina</a>
     <a href="#perfil" data-tab="perfil"><svg aria-hidden="true"><use href="#i-user"/></svg>Perfil</a>
   </nav>
   <button class="session-fab" type="button" id="session-fab" hidden aria-label="Volver a la sesión">

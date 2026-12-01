@@ -2234,6 +2234,10 @@ function routineAction(label, icon, onClick) {
 }
 
 function renderRoutines() {
+  const settings = store.getSettings()
+  const config = readRoutineConfig()
+  const manual = activeManualRoutine(config, settings)
+  setText(el('rutina-prefs-name'), manual?.name || config.name || 'Mi rutina')
   const host = el('routine-list')
   const filters = el('routine-filters')
   const routines = store.list().map((routine) => ({
