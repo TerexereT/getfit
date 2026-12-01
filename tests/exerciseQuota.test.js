@@ -230,6 +230,11 @@ test('email titular no tiene tope ni consume usos', () => {
   assert.equal(status.exhausted, false)
   assert.equal(status.limit, Number.POSITIVE_INFINITY)
   assert.equal(status.chip, '∞')
+  assert.equal(quotaBarHtml(status), '')
+  const host = { innerHTML: 'x', hidden: false }
+  renderQuotaBar(host, status)
+  assert.equal(host.innerHTML, '')
+  assert.equal(host.hidden, true)
   for (let i = 0; i < 10; i += 1) {
     assert.equal(q.consume({ quotaCounts: true }), true)
   }

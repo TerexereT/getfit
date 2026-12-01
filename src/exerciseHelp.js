@@ -444,6 +444,15 @@ function filterChipsHtml(key, values, current) {
   }).join('')
 }
 
+function activeFilterCount(filters = {}) {
+  let n = 0
+  for (const key of ['category', 'level', 'muscle', 'equipment']) {
+    const value = filters[key]
+    if (value && value !== 'all') n += 1
+  }
+  return n
+}
+
 export function searchPanelHtml({
   local,
   q = '',
@@ -451,44 +460,52 @@ export function searchPanelHtml({
   rows = [],
   status,
   message = '',
+  filtersOpen = false,
 } = {}) {
   const localName = nonEmptyString(local?.name) || 'ejercicio'
   const linked = hasExerciseLink(local?.exerciseRef)
   const linkedName = linkedProviderName(local?.exerciseRef)
   const count = rows.length
+  const activeFilters = activeFilterCount(filters)
+  const quotaHtml = status ? quotaBarHtml(status) : ''
+  const filterLabel = activeFilters > 0 ? `Filtros · ${activeFilters}` : 'Filtros'
   return `<div class="sheet-handle" aria-hidden="true"></div>
     <div class="sheet-head">
       <div>
-        <p class="eyebrow">Biblioteca</p>
         <h2 id="dlg-exercise-search-t">Buscar ejercicio</h2>
+        <p class="local-inline" id="exercise-search-local">
+          <span class="ex-chip ${linked ? 'ok' : 'warn'}">${linked ? `Vinculado · ${escapeHelpHtml(linkedName)}` : 'Sin match'}</span>
+          <b>${escapeHelpHtml(localName)}</b>
+        </p>
       </div>
       <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar">×</button>
     </div>
     <div class="sheet-body" id="exercise-search-body">
-      <div id="exercise-search-quota">${status ? quotaBarHtml(status) : ''}</div>
-      <div class="local-pill">
-        <span class="ex-chip ${linked ? 'ok' : 'warn'}">${linked ? `Vinculado · ${escapeHelpHtml(linkedName)}` : 'Sin match'}</span>
-        <span>Local · <b>${escapeHelpHtml(localName)}</b></span>
+      ${quotaHtml ? `<div id="exercise-search-quota">${quotaHtml}</div>` : '<div id="exercise-search-quota" hidden></div>'}
+      <div class="search-toolbar">
+        <div class="field search-field">
+          <label class="sr-only" for="exercise-search-q">Buscar</label>
+          <input class="input" id="exercise-search-q" value="${escapeHelpHtml(q)}" placeholder="pullup, bench, squat…" autocomplete="off" enterkeyhint="search">
+        </div>
+        <button class="btn search-filters-btn" type="button" id="exercise-search-filters-toggle" data-toggle-filters aria-expanded="${filtersOpen ? 'true' : 'false'}" aria-controls="exercise-search-filters">${escapeHelpHtml(filterLabel)}</button>
       </div>
-      <div class="field" style="margin-bottom:10px">
-        <label for="exercise-search-q">Buscar</label>
-        <input class="input" id="exercise-search-q" value="${escapeHelpHtml(q)}" placeholder="pullup, bench, squat…" autocomplete="off" enterkeyhint="search">
-      </div>
-      <div class="filter-row">
-        <label>Categoría</label>
-        <div class="ex-filters">${filterChipsHtml('category', SEARCH_FILTERS.category, filters.category)}</div>
-      </div>
-      <div class="filter-row">
-        <label>Nivel</label>
-        <div class="ex-filters">${filterChipsHtml('level', SEARCH_FILTERS.level, filters.level)}</div>
-      </div>
-      <div class="filter-row">
-        <label>Músculo</label>
-        <div class="ex-filters">${filterChipsHtml('muscle', SEARCH_FILTERS.muscle, filters.muscle)}</div>
-      </div>
-      <div class="filter-row">
-        <label>Equipo</label>
-        <div class="ex-filters">${filterChipsHtml('equipment', SEARCH_FILTERS.equipment, filters.equipment)}</div>
+      <div id="exercise-search-filters" class="search-filters" ${filtersOpen ? '' : 'hidden'}>
+        <div class="filter-row">
+          <label>Categoría</label>
+          <div class="ex-filters">${filterChipsHtml('category', SEARCH_FILTERS.category, filters.category)}</div>
+        </div>
+        <div class="filter-row">
+          <label>Nivel</label>
+          <div class="ex-filters">${filterChipsHtml('level', SEARCH_FILTERS.level, filters.level)}</div>
+        </div>
+        <div class="filter-row">
+          <label>Músculo</label>
+          <div class="ex-filters">${filterChipsHtml('muscle', SEARCH_FILTERS.muscle, filters.muscle)}</div>
+        </div>
+        <div class="filter-row">
+          <label>Equipo</label>
+          <div class="ex-filters">${filterChipsHtml('equipment', SEARCH_FILTERS.equipment, filters.equipment)}</div>
+        </div>
       </div>
       <p class="muted" id="exercise-search-count" style="margin:0 0 6px;font-size:13px">${message || `${count} resultado${count === 1 ? '' : 's'}`}</p>
       <div class="result-list" id="exercise-search-results">

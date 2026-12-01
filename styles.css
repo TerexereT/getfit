@@ -1316,6 +1316,21 @@ button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16
   background: var(--surface-2); border: 1px solid var(--line);
   font-size: 13px;
 }
+.local-inline {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 4px 0 0; font-size: 13px; color: var(--muted); font-weight: 500;
+}
+.local-inline b { color: var(--fg); font-weight: 700; }
+.local-inline .ex-chip { flex: none; }
+.search-toolbar {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px;
+  align-items: center; margin: 0 0 10px;
+}
+.search-toolbar .search-field { margin: 0; }
+.search-filters-btn {
+  min-height: var(--tap); padding: 0 14px; white-space: nowrap; flex: none;
+}
+.search-filters { margin: 0 0 8px; }
 .ex-filters {
   display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto;
   padding: 2px 0 10px; margin: 0 0 4px;
