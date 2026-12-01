@@ -18,6 +18,7 @@ import {
   REST_TAIL_MS,
   restClosedAt,
   restNextSetAt,
+  restNextUp,
 } from '../src/strength.js'
 
 function exercise(state, id) {
@@ -222,6 +223,92 @@ test('descanso completo dura endsAt-startedAt; skip a 20s no guarda 90; cola 500
   const fullSet = countedStrength(full).find((item) => item.exerciseId === 'pushup').sets[0]
   assert.equal(fullSet.rest.endedAt - fullSet.rest.startedAt, 90_000)
   assert.equal(exercise(state, 'pushup').sets[0].rest, undefined)
+})
+
+test('restNextUp: 2 de 3 series hechas → siguiente serie', () => {
+  const state = {
+    legsWeek: 1,
+    exercises: [
+      {
+        id: 'a',
+        name: 'Flexiones',
+        prescribedSets: 3,
+        omitted: false,
+        sets: [{ setIndex: 1, reps: 8 }, { setIndex: 2, reps: 8 }],
+      },
+      { id: 'b', name: 'Dominada negativa', prescribedSets: 3, omitted: false, sets: [] },
+    ],
+  }
+  assert.deepEqual(restNextUp(state, 'a'), {
+    kind: 'set',
+    name: 'Flexiones',
+    setNumber: 3,
+    totalSets: 3,
+  })
+})
+
+test('restNextUp: ejercicio completo → siguiente pendiente', () => {
+  const state = {
+    legsWeek: 1,
+    exercises: [
+      {
+        id: 'a',
+        name: 'Flexiones',
+        prescribedSets: 2,
+        omitted: false,
+        sets: [{ setIndex: 1, reps: 8 }, { setIndex: 2, reps: 8 }],
+      },
+      { id: 'b', name: 'Dominada negativa', prescribedSets: 3, omitted: false, sets: [] },
+    ],
+  }
+  assert.deepEqual(restNextUp(state, 'a'), {
+    kind: 'exercise',
+    name: 'Dominada negativa',
+    totalSets: 3,
+  })
+})
+
+test('restNextUp: L/R usa el mínimo de lados + 1', () => {
+  const state = {
+    legsWeek: 1,
+    exercises: [
+      {
+        id: 'lunge',
+        name: 'Zancada',
+        side: 'LR',
+        prescribedSets: 3,
+        omitted: false,
+        sets: [
+          { setIndex: 1, reps: 5, side: 'L' },
+          { setIndex: 2, reps: 5, side: 'L' },
+          { setIndex: 3, reps: 5, side: 'R' },
+        ],
+      },
+    ],
+  }
+  assert.deepEqual(restNextUp(state, 'lunge'), {
+    kind: 'set',
+    name: 'Zancada',
+    setNumber: 2,
+    totalSets: 3,
+  })
+})
+
+test('restNextUp: último ejercicio terminado → resumen', () => {
+  const state = {
+    legsWeek: 1,
+    exercises: [
+      {
+        id: 'a',
+        name: 'Flexiones',
+        prescribedSets: 1,
+        omitted: false,
+        sets: [{ setIndex: 1, reps: 8 }],
+      },
+    ],
+  }
+  assert.equal(currentExerciseIndex(state), -1)
+  assert.deepEqual(restNextUp(state, 'a'), { kind: 'summary' })
 })
 
 test('dominada negativa confirma variant y eccentricsSec opcionales', () => {

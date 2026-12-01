@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { ARMANDO_PLAN, GENERIC_PLAN, SEED_PLAN, snapshotPlan, plannedJogSec, replaceStrengthList, blankStrengthExercise, isGenericPlan } from '../src/plan.js'
 import { EXERCISE_REF_SCHEMA, EXERCISEAPI_PROVIDER, buildExerciseRef } from '../src/exerciseMatch.js'
 import { HELP_SUMMARY_SCHEMA, compactHelpSummary } from '../src/exerciseHelp.js'
+import { createStrengthState } from '../src/strength.js'
 
 test('nivel 1 suma 120 s de trote planeado', () => {
   const level1 = SEED_PLAN.levels.find((level) => level.id === 1)
@@ -178,7 +179,11 @@ test('helpSummary sobrevive replaceStrengthList y viaja en el plan', () => {
   const flex = saved.plan.strength.upper.find((item) => item.id === 'demo-flexion-suelo')
   assert.equal(flex.helpSummary.schema, HELP_SUMMARY_SCHEMA)
   assert.deepEqual(flex.helpSummary, summary)
+  assert.equal(flex.helpSummary.videoUrl, 'https://cdn.example/x.mp4')
   assert.equal('videos' in flex.helpSummary, false)
+  const live = createStrengthState({ planSnapshot: snapshotPlan(saved.plan), legsWeek: 1 })
+    .exercises.find((item) => item.id === 'demo-flexion-suelo')
+  assert.equal(live.helpSummary.videoUrl, 'https://cdn.example/x.mp4')
 
   const renamed = replaceStrengthList(saved.plan, 'upper', saved.plan.strength.upper.map((item) => (
     item.id === 'demo-flexion-suelo' ? { ...item, name: 'Flexiones casa' } : item

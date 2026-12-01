@@ -17,6 +17,7 @@ test('Configuración conserva ids de Sonido, Testeo, Reportar bug e instalación
   const ids = [
     'mode-seg',
     'engine-seg',
+    'bg-beeps',
     'vol',
     'test-sound',
     'grant',
@@ -34,6 +35,8 @@ test('Configuración conserva ids de Sonido, Testeo, Reportar bug e instalación
   for (const id of ids) {
     assert.ok(ajustes.includes(`id="${id}"`), id)
   }
+  assert.match(ajustes, /<input type="checkbox" id="bg-beeps" role="switch"/)
+  assert.match(ajustes, /iOS pausa tu música durante el trote/)
   assert.match(ajustes, />Configuración</)
   assert.match(ajustes, />Tema</)
   assert.match(ajustes, />Sonido</)
@@ -60,6 +63,47 @@ test('Configuración conserva ids de Sonido, Testeo, Reportar bug e instalación
   assert.ok(html.includes('id="bug-submit"'))
   assert.ok(html.includes('id="dlg-bug"'))
   assert.match(ajustes, /href="#perfil"/)
+})
+
+test('Descanso no modal: barra antes de #fuerza-list y sin aria-modal', () => {
+  const fuerza = section('fuerza')
+  const addAt = fuerza.indexOf('id="spoter-add"')
+  const spoterAt = fuerza.indexOf('id="spoter-live"')
+  const overlayAt = fuerza.indexOf('id="rest-overlay"')
+  const listAt = fuerza.indexOf('id="fuerza-list"')
+  assert.ok(addAt >= 0 && spoterAt >= 0 && overlayAt >= 0 && listAt >= 0)
+  assert.ok(addAt < spoterAt && spoterAt < overlayAt && overlayAt < listAt, 'rest-overlay entre spoter-live y fuerza-list')
+  const overlayTag = fuerza.slice(fuerza.lastIndexOf('<', overlayAt), fuerza.indexOf('>', overlayAt) + 1)
+  assert.doesNotMatch(overlayTag, /aria-modal/)
+  assert.doesNotMatch(overlayTag, /role="dialog"/)
+  assert.doesNotMatch(overlayTag, /aria-labelledby/)
+  assert.ok(fuerza.includes('id="rest-time"'))
+  assert.ok(fuerza.includes('id="rest-cue"'))
+  assert.ok(fuerza.includes('id="rest-hint"'))
+  assert.ok(fuerza.includes('id="rest-skip"'))
+  assert.match(fuerza, /id="rest-time"[^>]*role="timer"/)
+})
+
+test('Agregar partner: #spoter-add sobre #spoter-live y #dlg-spoter-pick', () => {
+  const fuerza = section('fuerza')
+  assert.ok(fuerza.includes('id="spoter-add"'))
+  assert.ok(fuerza.includes('id="spoter-add-btn"'))
+  assert.ok(fuerza.includes('id="spoter-add-empty"'))
+  assert.match(fuerza, /Creá otro perfil en Perfil para sumar un partner/)
+  const addAt = fuerza.indexOf('id="spoter-add"')
+  const liveAt = fuerza.indexOf('id="spoter-live"')
+  assert.ok(addAt < liveAt)
+  const pickStart = html.indexOf('id="dlg-spoter-pick"')
+  const pickEnd = html.indexOf('id="dlg-outing-delete"')
+  assert.ok(pickStart >= 0 && pickStart < pickEnd)
+  const pick = html.slice(pickStart, pickEnd)
+  assert.ok(pick.includes('id="dlg-spoter-pick-t"'))
+  assert.ok(pick.includes('id="spoter-pick-list"'))
+  assert.ok(pick.includes('id="spoter-pick-save"'))
+  assert.ok(pick.includes('id="spoter-pick-confirm"'))
+  assert.match(pick, /id="spoter-pick-save"[^>]*checked/)
+  assert.match(pick, /Guardar sus series en su perfil/)
+  assert.match(pick, /role="radiogroup"/)
 })
 
 test('Calendario, Señales, Partner, Plan activo y Editor libre viven en Rutina', () => {
@@ -125,7 +169,14 @@ test('Tabbar de 5 y diálogo de jornada', () => {
   assert.match(html, /id="gate-login"/)
   assert.match(html, /id="new-routine"/)
   assert.match(html, /id="start"/)
+  assert.match(html, /id="start-label"/)
+  assert.match(html, /id="start-another"/)
+  assert.match(html, /id="today-done-note"/)
   assert.match(html, /id="walk-only"/)
+  assert.match(html, /id="dlg-outing-delete"/)
+  assert.match(html, /id="dlg-outing-del-t"/)
+  assert.match(html, /id="outing-delete-confirm"/)
+  assert.match(html, /id="dlg-j-today-done"/)
   const start = html.indexOf('id="dlg-jornada"')
   const end = html.indexOf('id="dlg-end"')
   const jornada = html.slice(start, end)

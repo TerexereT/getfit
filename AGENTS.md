@@ -79,20 +79,30 @@ El script temprano de `index.html` pone `data-android="1"` si el UA es Android. 
 
 Dos motores en Ajustes › Sonido:
 
-- **Estándar** (`webaudio`): `AudioContext` + `audioSession` (`ambient` = Mezclar, `transient` = Bajar música). `ambient` mezcla con Spotify y obedece el interruptor de silencio (límite de iOS: no hay modo que ignore el silencio y a la vez mezcle). `playback` se probó y corta la música; no se usa en la UI. En iOS, `transient` a veces deja el audio sin sonido; preferir Mezclar si falla. Ajustes viejos con `playback` se sanean a `ambient`.
+- **Estándar** (`webaudio`): `AudioContext` + `audioSession` (`ambient` = Mezclar, `transient` = Bajar música). `ambient` mezcla con Spotify y obedece el interruptor de silencio (límite de iOS: no hay modo que ignore el silencio y a la vez mezcle). `playback` corta la música: no es opción de Ajustes; lo usa solo la pista de pitidos (`bgBeeps`). En iOS, `transient` a veces deja el audio sin sonido; preferir Mezclar si falla. Ajustes viejos con `playback` se sanean a `ambient`.
 - **Alternativo** (`media`): `<audio>` con WAV generados en código (`src/wav.js`). Útil si el contexto Web Audio no arranca.
+
+**Pitidos con pantalla apagada** (`#bg-beeps`, `settings.bgBeeps`, default `false`): pista WAV PCM 8 bit (`src/cueTrack.js`) en un `<audio>` propio (`trackEl`, distinto de `mediaEl`) con `audioSession.type='playback'`. Cubre el cardio (cuenta 4-3-2-1 y cambio de tramo) hasta el tope de 60 min. Con el interruptor activo, iOS pausa la música durante el trote. Si `play()` falla, sigue el motor de Ajustes. `scheduler.tick` no reproduce mientras la pista está activa; `cancelAll` la detiene.
+
+**Pantalla encendida** (cardio y fuerza): `requestWakeLock` pide `navigator.wakeLock` y, en iOS `standalone` o si el lock falta/rechaza, un `<video playsinline muted loop>` oculto (técnica NoSleep.js, atribución en `src/device.js`). No se suelta al pasar a barras; se libera al abrir el resumen y al abortar. Arranca en el gesto de «Empezar».
 
 Paleta de pitidos (`src/cues.js`): `count` (4, 3 y 2), `start` (el «1» hacia trote/caminata, misma duración que `finish`), `finish` (el «1» al cerrar un trote o al cerrar hacia enfriamiento/fin, grave). En cardio, el «1» de un segmento `jog` es siempre `finish`; en el resto mira el siguiente (`jog`/`walk` → `start`, si no → `finish`). La secuencia arranca a −4 s. Sin cue extra en el límite del segmento. Ajustes › **Testeo** reproduce tipos unitarios, Demo 4-3-2-1 y los ciclos de inicio/fin (`test-cycle-start`, `test-cycle-finish`) sin crear sesión.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v29`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v43`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
 
 ## Ajustes permanentes (no borrar)
 
-Sonido, Permisos, Instalación, **Testeo** (`test-count`, `test-start`, `test-finish`, `test-demo`, `test-cycle-start`, `test-cycle-finish`), Pitidos, Este dispositivo, **Reportar bug** (`report-bug`, `dlg-bug`, `bug-text`, `bug-submit`, `diag` oculto para el informe, `check-update`) y acento de perfil son secciones permanentes de **Configuración** (`#ajustes`). Cuenta, selector de perfiles, rutinas recientes e historial viven en **Perfil**. Calendario, Señales, Plan, prefs, tramos y el editor libre viven en Rutina (mismos `id`). Conservar los `id` de controles: `mode-seg`, `engine-seg`, `vol`, `test-sound`, `grant`, `reopen-install`. Keepalive GitHub Actions: **1×/semana** (`15 12 * * 1`) + `workflow_dispatch`.
+Sonido, Permisos, Instalación, **Testeo** (`test-count`, `test-start`, `test-finish`, `test-demo`, `test-cycle-start`, `test-cycle-finish`), Pitidos, Este dispositivo, **Reportar bug** (`report-bug`, `dlg-bug`, `bug-text`, `bug-submit`, `diag` oculto para el informe, `check-update`) y acento de perfil son secciones permanentes de **Configuración** (`#ajustes`). Cuenta, selector de perfiles, rutinas recientes e historial viven en **Perfil**. Calendario, Señales, Plan, prefs, tramos, Partner y el editor libre viven en Rutina (mismos `id`). Conservar los `id` de controles: `mode-seg`, `engine-seg`, `bg-beeps`, `vol`, `test-sound`, `grant`, `reopen-install`. Keepalive GitHub Actions: **1×/semana** (`15 12 * * 1`) + `workflow_dispatch`.
+
+## Partner
+
+Rutina › Partner (`#spoter-on`, `#spoter-bro`, `#spoter-save`): cada persona lleva sus series (reps, variante, segundos de bajada) sobre el mismo plan. El turno y el `n/N` son por persona y por ejercicio. Con «Guardar sus series en su perfil» (`broCanSave`), al guardar se escribe una fila `strength-only` en el historial del partner (`spaceKeys(broId)`); no altera su progresión de nivel. Sin esa casilla, las series se ven en el resumen y no se guardan.
+
+Con la jornada de fuerza ya abierta, `#spoter-add` suma un partner (`#dlg-spoter-pick`). El partner arranca en el ejercicio actual del dueño. Quitar al partner se sigue haciendo en Rutina.
 
 ## Avisos
 
-Cambios de fase en sesión: pitido + texto + color + wake lock / bloqueo táctil. No se prometen con la pantalla apagada. Recordatorios de horario (Rutina › Señales) son opcionales, off por defecto, best-effort en PWA y no disparan fases de la sesión. Sin permiso de `Notification` → modo manual en Hoy.
+Cambios de fase en sesión: pitido + texto + color + wake lock / bloqueo táctil. La pantalla se mantiene encendida en cardio y en fuerza (wake lock + video). Con «Pitidos con pantalla apagada» activo, los pitidos de cardio suenan con el teléfono bloqueado; el camino Web Audio (interruptor apagado) y los pitidos de descanso de fuerza con la pantalla apagada a mano no se prometen. Recordatorios de horario (Rutina › Señales) son opcionales, off por defecto, best-effort en PWA y no disparan fases de la sesión. Sin permiso de `Notification` → modo manual en Hoy.
 
 ## Instalación
 
@@ -101,8 +111,9 @@ En iOS/Android sin instalar, la pantalla `instalar` ofrece la guía. «Entrar de
 ## Exercise API (asistencia fuerza)
 
 - Proxy Edge Function `exercise-api` → `https://api.exerciseapi.dev/v1`. Secret `EXERCISEAPI_KEY` solo en Supabase (nunca en el cliente). Cliente: `src/exerciseApi.js` + cache 24h `src/exerciseCache.js`. Match: `getfit.exerciseRef.v1` (`src/exerciseMatch.js`).
+- El resumen de ayuda (`helpSummary`) guarda `videoUrl` opcional (`https:`, ≤ 500 caracteres). `compactHelpSummary` / `cloneHelpSummary` lo conservan; `helpSummaryFor` lo completa desde la caché 24h si el resumen guardado no lo trae. La hoja breve muestra «Ver video» solo con ejercicio vinculado y URL válida.
 - Auth redirect: código usa `GETFIT_PROD_URL` (`https://terexeret.github.io/getfit/`). En Dashboard: Site URL y Redirect URLs = esa URL (+ localhost solo en dev).
 
 ## Cupos biblioteca (desarrollo)
 
-`src/exerciseQuota.js`: invitado 0, prueba 1, registrado 3. Un signup nuevo es **registered** salvo marca de prueba (`#gate-trial` → `pendingKind` solo en `signUp` / `signupMetadataForKind`, o `user.user_metadata.getfit_account_kind=trial`). Login sin marca Auth/persistida = registered. Usos en `getfit.exerciseQuota.v1` por uid. `consume()` solo si `quotaCounts` (red); cache hit 24h no suma. Al agotar: aviso «Estamos en desarrollo», no paywall.
+`src/exerciseQuota.js`: invitado 0, prueba 1, registrado 3. Un signup nuevo es **registered** salvo marca de prueba (`#gate-trial` → `pendingKind` solo en `signUp` / `signupMetadataForKind`, o `user.user_metadata.getfit_account_kind=trial`). Login sin marca Auth/persistida = registered. Usos en `getfit.exerciseQuota.v1` por uid. `consume()` solo si `quotaCounts` (red); cache hit 24h no suma. Al agotar: aviso «Estamos en desarrollo», no paywall. El `videoUrl` del resumen viaja con `helpSummary` (Exercise API); un cache hit 24h no consume cupo.

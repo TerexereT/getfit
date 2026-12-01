@@ -131,6 +131,14 @@ export function peekFreshExerciseDetail(cache, local) {
 }
 
 const NAME_MAX_HELP = 80
+const VIDEO_URL_MAX = 500
+
+function safeVideoUrl(value) {
+  const url = nonEmptyString(value)
+  if (!url || url.length > VIDEO_URL_MAX) return ''
+  if (!url.startsWith('https:')) return ''
+  return url
+}
 
 export function isHelpSummary(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
@@ -156,6 +164,8 @@ export function cloneHelpSummary(value) {
   }
   const providerId = nonEmptyString(value.providerId)
   if (providerId) summary.providerId = providerId
+  const videoUrl = safeVideoUrl(value.videoUrl)
+  if (videoUrl) summary.videoUrl = videoUrl
   return summary
 }
 
@@ -169,7 +179,7 @@ function isoFrom(value) {
   return new Date().toISOString()
 }
 
-/** Compacta un detail de API: sin video ni listas largas. */
+/** Compacta un detail de API: howTo corto y videoUrl https opcional. */
 export function compactHelpSummary(detail, extras = {}) {
   if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return undefined
   const name = nonEmptyString(detail.name) || nonEmptyString(extras.name)
@@ -186,13 +196,23 @@ export function compactHelpSummary(detail, extras = {}) {
   }
   const providerId = nonEmptyString(extras.providerId) || nonEmptyString(detail.id)
   if (providerId) summary.providerId = providerId
+  const videoUrl = firstVideo(detail)?.url
+  if (videoUrl) summary.videoUrl = videoUrl
   return cloneHelpSummary(summary)
+}
+
+function fillVideoUrl(summary, local, cache) {
+  if (!summary || summary.videoUrl) return summary
+  const peek = peekFreshExerciseDetail(cache, local)
+  const videoUrl = safeVideoUrl(firstVideo(peek?.detail)?.url)
+  if (videoUrl) summary.videoUrl = videoUrl
+  return summary
 }
 
 /** Resumen persistido, o derivado de caché fresca. No pega a la red. */
 export function helpSummaryFor(local, cache) {
   const stored = cloneHelpSummary(local?.helpSummary)
-  if (stored) return stored
+  if (stored) return fillVideoUrl(stored, local, cache)
   const peek = peekFreshExerciseDetail(cache, local)
   if (!peek) return null
   const providerId = nonEmptyString(local?.exerciseRef?.providers?.[EXERCISEAPI_PROVIDER]?.id)
@@ -369,12 +389,17 @@ export function sheetBriefHtml({ local, summary } = {}) {
   const howTo = asStringList(summary?.howTo).slice(0, HELP_HOW_TO_MAX)
   const dose = localDoseLine(local)
   const showDose = dose && dose !== overview
+  const videoUrl = hasExerciseLink(local?.exerciseRef) ? safeVideoUrl(summary?.videoUrl) : ''
+  const videoLink = videoUrl
+    ? `<a class="btn" data-ex-video href="${escapeHelpHtml(videoUrl)}" rel="noopener noreferrer" target="_blank">Ver video</a>`
+    : ''
   return `${sheetChrome(title, `<p class="muted" style="margin:4px 0 0;font-size:13px">${escapeHelpHtml(HELP_TIP)}</p>`)}
     <div class="sheet-body" id="exercise-help-body">
       ${showDose ? `<p class="muscle" id="exercise-help-dose">${escapeHelpHtml(dose)}</p>` : ''}
       ${overview ? `<p class="overview" id="exercise-help-overview">${escapeHelpHtml(overview)}</p>` : ''}
       ${howTo.length ? `<p class="section-title">Cómo hacerlo</p><ol class="ex-help-steps" id="exercise-help-howto">${howTo.map((step) => `<li>${escapeHelpHtml(step)}</li>`).join('')}</ol>` : ''}
       <div class="stack" style="margin-top:8px">
+        ${videoLink}
         <button class="btn primary block" type="button" data-ex-help-more id="exercise-help-more">${escapeHelpHtml(HELP_BRIEF_CTA)}</button>
       </div>
     </div>`

@@ -206,6 +206,10 @@
       </div>
     </div>
     <div class="hero card glow" id="next-card">
+      <div class="note" id="today-done-note" hidden>
+        <svg aria-hidden="true"><use href="#i-info"/></svg>
+        <span>Hoy ya registraste una salida · <button type="button" class="note-action" id="start-another">Empezar otra</button></span>
+      </div>
       <span class="eyebrow">Próxima salida</span>
       <h2 id="h-title"></h2>
       <p id="h-desc"></p>
@@ -215,7 +219,7 @@
         <div class="stat"><svg aria-hidden="true"><use href="#i-grid"/></svg><b class="num" id="h-blocks"></b><span>Bloques</span></div>
       </div>
       <div class="cta-stack">
-        <button class="btn primary xl block" type="button" id="start"><svg class="solid" aria-hidden="true"><use href="#i-play"/></svg>Empezar salida</button>
+        <button class="btn primary xl block" type="button" id="start"><svg class="solid" aria-hidden="true"><use href="#i-play"/></svg><span id="start-label">Empezar salida</span></button>
         <button class="btn block" type="button" id="walk-only"><svg aria-hidden="true"><use href="#i-walk"/></svg>Solo caminata</button>
       </div>
     </div>
@@ -299,16 +303,20 @@
     </div>
     <h1 class="h1">Fuerza</h1>
     <p class="muted" style="margin:0 0 8px;font-size:15px">Un ejercicio a la vez. Las reps reales van al historial.</p>
+    <div id="spoter-add" hidden>
+      <button class="btn block add-partner" type="button" id="spoter-add-btn">Agregar partner</button>
+      <p class="muted" id="spoter-add-empty" hidden>Creá otro perfil en Perfil para sumar un partner</p>
+    </div>
     <div class="duo-board" id="spoter-live" hidden></div>
+    <div class="rest-overlay" id="rest-overlay" hidden>
+      <p class="eyebrow" id="rest-title">Descanso</p>
+      <p class="rest-time num" id="rest-time" role="timer">0:00</p>
+      <p class="rest-cue num" id="rest-cue" aria-hidden="true"></p>
+      <p class="muted" id="rest-hint">Sigue: …</p>
+      <button class="btn block" type="button" id="rest-skip">Saltar descanso</button>
+    </div>
     <div id="fuerza-list"></div>
     <button class="btn primary xl block" type="button" id="fuerza-done" style="margin:8px 0 12px"><svg aria-hidden="true"><use href="#i-check"/></svg>Ir al resumen</button>
-    <div class="rest-overlay" id="rest-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="rest-title">
-      <p class="eyebrow" id="rest-title">Descanso</p>
-      <p class="rest-time num" id="rest-time">0:00</p>
-      <p class="rest-cue num" id="rest-cue" aria-hidden="true"></p>
-      <p class="muted" id="rest-hint" style="margin:0 0 18px;text-align:center">Siguiente serie</p>
-      <button class="btn primary xl block" type="button" id="rest-skip">Saltar descanso</button>
-    </div>
   </section>
 
   <section class="screen scroll" data-screen="resumen" aria-label="Resumen" hidden>
@@ -331,7 +339,7 @@
     </div>
     <div class="field" style="margin-top:12px">
       <label for="hurt-note">Nota (opcional)</label>
-      <input class="input" id="hurt-note" placeholder="Pisada, hombro, nada médico" autocomplete="off">
+      <input class="input" id="hurt-note" placeholder="Pisada, hombro, nada médico" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
     </div>
     <div class="next card glow">
       <span class="eyebrow">Siguiente paso</span>
@@ -887,6 +895,16 @@
         </div>
         <p class="set-help">Si no oyes nada, prueba <b>Alternativo</b>.</p>
       </div>
+      <div class="switch-row" style="margin-top:16px">
+        <div>
+          <div class="set-title" id="l-bg-beeps">Pitidos con pantalla apagada</div>
+          <p class="set-help" style="margin:4px 0 0">iOS pausa tu música durante el trote.</p>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="bg-beeps" role="switch" aria-labelledby="l-bg-beeps">
+          <span></span>
+        </label>
+      </div>
       <div style="margin-top:16px">
         <label class="set-title" for="vol">Volumen de los pitidos</label>
         <div class="vol">
@@ -1000,6 +1018,7 @@
   <div class="modal-card glass glow">
     <span class="eyebrow">Jornada de hoy</span>
     <h2 id="dlg-j-t">Empezar salida</h2>
+    <p class="jor-row" id="dlg-j-today-done" hidden></p>
     <p class="jor-row" id="dlg-j-resume" hidden></p>
     <p id="dlg-j-copy">Confirmá para arrancar la salida del perfil activo.</p>
     <p class="set-help" id="dlg-j-routine" hidden></p>
@@ -1056,6 +1075,30 @@
     <div class="dlg-actions">
       <button class="btn" type="button" data-close>Cancelar</button>
       <button class="btn danger-fill" type="button" id="delete-confirm">Eliminar</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="dlg-spoter-pick" role="dialog" aria-modal="true" aria-labelledby="dlg-spoter-pick-t" hidden>
+  <div class="modal-card">
+    <h2 id="dlg-spoter-pick-t">Elegir partner</h2>
+    <div class="pick-list" id="spoter-pick-list" role="radiogroup" aria-labelledby="dlg-spoter-pick-t"></div>
+    <label class="check-row" for="spoter-pick-save">
+      <input type="checkbox" id="spoter-pick-save" checked>
+      <span>Guardar sus series en su perfil</span>
+    </label>
+    <div class="dlg-actions">
+      <button class="btn" type="button" data-close>Cancelar</button>
+      <button class="btn primary" type="button" id="spoter-pick-confirm">Sumar</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="dlg-outing-delete" role="dialog" aria-modal="true" aria-labelledby="dlg-outing-del-t" hidden>
+  <div class="modal-card">
+    <h2 id="dlg-outing-del-t">¿Eliminar la jornada?</h2>
+    <p>No se puede deshacer. Se borra del historial de este perfil.</p>
+    <div class="dlg-actions">
+      <button class="btn" type="button" data-close>Cancelar</button>
+      <button class="btn danger-fill" type="button" id="outing-delete-confirm">Eliminar</button>
     </div>
   </div>
 </div>
@@ -1122,7 +1165,7 @@
     <p>Escribí qué pasó. Al enviar se arma un ticket en GitHub (repo getfit) con el informe técnico del dispositivo.</p>
     <label class="field" for="bug-text" style="display:block;margin:0 0 16px">
       <span class="sr-only">Qué pasó</span>
-      <textarea class="input" id="bug-text" rows="5" maxlength="4000" placeholder="Ej: al tocar Llegué no pasó a fuerza…" style="width:100%;min-height:120px;resize:vertical"></textarea>
+      <textarea class="input" id="bug-text" rows="5" maxlength="4000" placeholder="Ej: al tocar Llegué no pasó a fuerza…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;min-height:120px;resize:vertical"></textarea>
     </label>
     <div class="dlg-actions">
       <button class="btn" type="button" data-close>Cancelar</button>

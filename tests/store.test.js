@@ -210,6 +210,7 @@ test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
     levelPinned: false,
     historyGrain: 'week',
     skippedSlots: [],
+    bgBeeps: false,
   })
 
   const transient = store.saveSettings({ audioMode: 'transient', volume: -0.2 })
@@ -390,6 +391,25 @@ test('editar plan no toca history ni la sesión abierta', () => {
   assert.equal(store.getPlan().levels[0].jogSec, 99)
   assert.equal(JSON.parse(storage.getItem(STORAGE_KEYS.history))[0].planSnapshot.jogSec, 30)
   assert.equal(store.getPlan().version, GENERIC_PLAN.version)
+})
+
+test('bgBeeps se sanea a boolean y default false', () => {
+  const fresh = createStore(memory())
+  assert.equal(fresh.getSettings().bgBeeps, false)
+  const storage = memory()
+  const store = createStore(storage)
+  assert.equal(store.saveSettings({ bgBeeps: true }).bgBeeps, true)
+  assert.equal(JSON.parse(storage.getItem(STORAGE_KEYS.settings)).bgBeeps, true)
+  assert.equal(store.saveSettings({ bgBeeps: 'sí' }).bgBeeps, false)
+  assert.equal(store.saveSettings({ volume: 0.4 }).bgBeeps, false)
+  const fromTrue = memory({
+    [STORAGE_KEYS.settings]: JSON.stringify({ bgBeeps: true }),
+  })
+  assert.equal(createStore(fromTrue).getSettings().bgBeeps, true)
+  const absent = memory({
+    [STORAGE_KEYS.settings]: JSON.stringify({ volume: 0.5 }),
+  })
+  assert.equal(createStore(absent).getSettings().bgBeeps, false)
 })
 
 test('E2 skippedSlots se sanea a ids únicos y el default es []', () => {

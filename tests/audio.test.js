@@ -92,7 +92,18 @@ function installFakes({ hang = false, rejectPlay = false, rejectAfter = null } =
   class FakeAudio {
     constructor() {
       this.src = ''
+      this.currentTime = 0
+      this.listeners = {}
       audios.push(this)
+    }
+
+    addEventListener(type, cb) {
+      if (!this.listeners[type]) this.listeners[type] = []
+      this.listeners[type].push(cb)
+    }
+
+    dispatch(type) {
+      for (const cb of this.listeners[type] || []) cb()
     }
 
     play() {
@@ -349,6 +360,188 @@ test('X11 playCue de un tipo desconocido no lanza', async () => {
     await audio.unlockAudio({ mode: 'playback' })
     assert.doesNotThrow(() => audio.playCue('nope'))
     assert.equal(fakes.started.length, 0)
+  } finally {
+    fakes.restore()
+  }
+})
+
+test('startCueTrack usa playback, silencia el tick y stopCueTrack restaura el modo', async () => {
+  const audio = await loadAudio()
+  const fakes = installFakes()
+  const metadata = []
+  Object.defineProperty(globalThis, 'navigator', {
+    value: {
+      audioSession: fakes.session,
+      mediaSession: {
+        set metadata(value) { metadata.push(value) },
+        get metadata() { return metadata.at(-1) ?? null },
+      },
+    },
+    configurable: true,
+    writable: true,
+  })
+  globalThis.MediaMetadata = class {
+    constructor(init) { Object.assign(this, init) }
+  }
+  try {
+    await audio.unlockAudio({ mode: 'ambient' })
+    assert.equal(audio.getAudioStatus().sessionType, 'ambient')
+    const ok = await audio.startCueTrack({
+      cues: [{ id: 'a', atMs: 1000, type: 'tick' }],
+      fromMs: 0,
+      toMs: 2000,
+      volume: 1,
+    })
+    assert.equal(ok, true)
+    assert.equal(audio.isCueTrackActive(), true)
+    assert.equal(audio.getAudioStatus().sessionType, 'playback')
+    assert.equal(fakes.session.type, 'playback')
+    assert.equal(metadata.at(-1)?.title, 'getFit · jornada')
+    const before = fakes.started.length
+    audio.scheduler.setCues([{ id: 'a', atMs: 0, type: 'tick' }])
+    audio.scheduler.tick(0)
+    assert.equal(fakes.started.length, before)
+    audio.stopCueTrack()
+    assert.equal(audio.isCueTrackActive(), false)
+    assert.equal(audio.getAudioStatus().sessionType, 'ambient')
+    assert.equal(fakes.session.type, 'ambient')
+    assert.equal(metadata.at(-1), null)
+  } finally {
+    delete globalThis.MediaMetadata
+    fakes.restore()
+  }
+})
+
+test('startCueTrack sin Audio devuelve false y el tick sigue el camino actual', async () => {
+  const audio = await loadAudio()
+  const fakes = installFakes()
+  try {
+    await audio.unlockAudio({ mode: 'ambient' })
+    delete globalThis.Audio
+    let result
+    assert.doesNotThrow(() => {
+      result = audio.startCueTrack({
+        cues: [{ id: 'a', atMs: 0, type: 'tick' }],
+        fromMs: 0,
+        toMs: 1000,
+        volume: 1,
+      })
+    })
+    assert.equal(await result, false)
+    assert.equal(audio.isCueTrackActive(), false)
+    audio.scheduler.setCues([{ id: 't', atMs: 0, type: 'tick' }])
+    audio.scheduler.tick(0)
+    assert.deepEqual(fakes.started.map((item) => item.freq), [880])
+  } finally {
+    fakes.restore()
+  }
+})
+
+test('startCueTrack con play rechazado devuelve false y no lanza', async () => {
+  const audio = await loadAudio()
+  const fakes = installFakes({ rejectPlay: true })
+  try {
+    await audio.unlockAudio({ mode: 'ambient', engine: 'webaudio' })
+    const ok = await audio.startCueTrack({
+      cues: [{ id: 'a', atMs: 0, type: 'tick' }],
+      fromMs: 0,
+      toMs: 1000,
+      volume: 1,
+    })
+    assert.equal(ok, false)
+    assert.equal(audio.isCueTrackActive(), false)
+    assert.equal(audio.getAudioStatus().sessionType, 'ambient')
+  } finally {
+    fakes.restore()
+  }
+})
+
+test('cancelAll detiene la pista de pitidos', async () => {
+  const audio = await loadAudio()
+  const fakes = installFakes()
+  try {
+    await audio.unlockAudio({ mode: 'transient' })
+    const ok = await audio.startCueTrack({
+      cues: [{ id: 'a', atMs: 0, type: 'tick' }],
+      fromMs: 0,
+      toMs: 1000,
+      volume: 1,
+    })
+    assert.equal(ok, true)
+    audio.cancelAll()
+    assert.equal(audio.isCueTrackActive(), false)
+    assert.equal(audio.getAudioStatus().sessionType, 'transient')
+  } finally {
+    fakes.restore()
+  }
+})
+
+test('ended de la pista restaura el modo y el tick puede retomar', async () => {
+  const audio = await loadAudio()
+  const fakes = installFakes()
+  try {
+    await audio.unlockAudio({ mode: 'ambient' })
+    const ok = await audio.startCueTrack({
+      cues: [{ id: 'a', atMs: 0, type: 'tick' }],
+      fromMs: 0,
+      toMs: 1000,
+      volume: 1,
+    })
+    assert.equal(ok, true)
+    const track = fakes.audios.at(-1)
+    track.dispatch('ended')
+    assert.equal(audio.isCueTrackActive(), false)
+    assert.equal(audio.getAudioStatus().sessionType, 'ambient')
+    audio.scheduler.setCues([{ id: 't', atMs: 0, type: 'tick' }])
+    audio.scheduler.tick(0)
+    assert.deepEqual(fakes.started.map((item) => item.freq), [880])
+  } finally {
+    fakes.restore()
+  }
+})
+
+test('error tras stopCueTrack no restaura dos veces', async () => {
+  const audio = await loadAudio()
+  const fakes = installFakes()
+  try {
+    await audio.unlockAudio({ mode: 'transient' })
+    await audio.startCueTrack({
+      cues: [{ id: 'a', atMs: 0, type: 'tick' }],
+      fromMs: 0,
+      toMs: 1000,
+      volume: 1,
+    })
+    audio.stopCueTrack()
+    assert.equal(audio.getAudioStatus().sessionType, 'transient')
+    fakes.session.type = 'playback'
+    fakes.audios.at(-1).dispatch('error')
+    assert.equal(audio.isCueTrackActive(), false)
+    assert.equal(fakes.session.type, 'playback')
+  } finally {
+    fakes.restore()
+  }
+})
+
+test('unlockAudio no baja playback mientras la pista está activa', async () => {
+  const audio = await loadAudio()
+  const fakes = installFakes()
+  try {
+    await audio.unlockAudio({ mode: 'ambient' })
+    const ok = await audio.startCueTrack({
+      cues: [{ id: 'a', atMs: 0, type: 'tick' }],
+      fromMs: 0,
+      toMs: 1000,
+      volume: 1,
+    })
+    assert.equal(ok, true)
+    const again = await audio.unlockAudio({ mode: 'ambient' })
+    assert.equal(again.ok, true)
+    assert.equal(audio.isCueTrackActive(), true)
+    assert.equal(audio.getAudioStatus().sessionType, 'playback')
+    assert.equal(fakes.session.type, 'playback')
+    audio.stopCueTrack()
+    await audio.unlockAudio({ mode: 'ambient' })
+    assert.equal(audio.getAudioStatus().sessionType, 'ambient')
   } finally {
     fakes.restore()
   }

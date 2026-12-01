@@ -10,6 +10,7 @@ import {
   plannedSlots,
   pendingSlot,
   plannedForStart,
+  nextOutingSlot,
 } from '../src/calendar.js'
 
 function partsOf(iso, timeZone = TIME_ZONE) {
@@ -325,4 +326,66 @@ test('B8 hoy sin cubrir gana a la pendiente de ayer, también antes de la hora',
   const pending = pendingSlot({ slots: [yesterday, today], sessions, now })
   assert.equal(pending.id, yesterday.id)
   assert.equal(plannedForStart({ slots: [yesterday, today], sessions, now }), today.atIso)
+})
+
+test('S1 nextOutingSlot con hora pasada y hoy libre queda el lunes', () => {
+  const monday = softSlot(2026, 11, 30)
+  const thursday = softSlot(2026, 12, 3)
+  const slots = [monday, thursday]
+  const sessions = []
+  const now = Date.parse(zonedIso(2026, 11, 30, 18, 0))
+  assert.ok(Date.parse(monday.atIso) < now)
+  const result = nextOutingSlot({ slots, sessions, now })
+  assert.equal(result.todayDone, false)
+  assert.equal(result.slot.id, monday.id)
+  assert.equal(result.slot.atIso, monday.atIso)
+  assert.equal(slots.length, 2)
+  assert.equal(sessions.length, 0)
+})
+
+test('S2 nextOutingSlot con hoy cubierto queda el jueves', () => {
+  const monday = softSlot(2026, 11, 30)
+  const thursday = softSlot(2026, 12, 3)
+  const now = Date.parse(zonedIso(2026, 11, 30, 18, 0))
+  const sessions = [{ startedAt: Date.parse(zonedIso(2026, 11, 30, 17, 0)) }]
+  const result = nextOutingSlot({ slots: [monday, thursday], sessions, now })
+  assert.equal(result.todayDone, true)
+  assert.equal(result.slot.id, thursday.id)
+  assert.equal(result.slot.atIso, thursday.atIso)
+})
+
+test('S3 plannedForStart con el slot de hoy omitido igual devuelve el ISO de hoy', () => {
+  const today = softSlot(2026, 11, 30)
+  const now = Date.parse(zonedIso(2026, 11, 30, 18, 0))
+  const skipped = [today.id]
+  assert.equal(plannedForStart({ slots: [today], sessions: [], now, skipped }), today.atIso)
+})
+
+test('E5 plannedForStart omitido de ayer y hoy sin slot es null', () => {
+  const yesterday = softSlot(2026, 11, 30)
+  const now = Date.parse(zonedIso(2026, 12, 1, 8, 0))
+  const skipped = [yesterday.id]
+  const sessions = [{ startedAt: Date.parse(zonedIso(2026, 11, 20, 8, 0)) }]
+  assert.equal(pendingSlot({ slots: [yesterday], sessions, now, skipped }), null)
+  assert.equal(plannedForStart({ slots: [yesterday], sessions, now, skipped }), null)
+})
+
+test('B1 nextOutingSlot a las 23:30 del día del slot sigue siendo hoy', () => {
+  const today = softSlot(2026, 11, 30)
+  const utcDay = softSlot(2026, 12, 1)
+  const now = Date.parse('2026-12-01T02:30:00.000Z')
+  assert.equal(localYmd(new Date(now).toISOString()), '2026-11-30')
+  const result = nextOutingSlot({ slots: [utcDay, today], sessions: [], now })
+  assert.equal(result.todayDone, false)
+  assert.equal(result.slot.id, today.id)
+  assert.notEqual(result.slot.id, utcDay.id)
+})
+
+test('B2 nextOutingSlot sin slot hoy y con sesión libre hoy queda la próxima', () => {
+  const thursday = softSlot(2026, 12, 3)
+  const now = Date.parse(zonedIso(2026, 12, 1, 8, 0))
+  const sessions = [{ startedAt: Date.parse(zonedIso(2026, 12, 1, 7, 0)) }]
+  const result = nextOutingSlot({ slots: [thursday], sessions, now })
+  assert.equal(result.todayDone, true)
+  assert.equal(result.slot.id, thursday.id)
 })

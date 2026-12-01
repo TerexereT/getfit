@@ -252,6 +252,24 @@ export function currentExerciseIndex(state) {
   return state.exercises.findIndex((exercise) => !isExerciseComplete(exercise))
 }
 
+/** Qué viene después del descanso: misma serie, siguiente ejercicio o resumen. */
+export function restNextUp(state, exerciseId) {
+  const current = findExercise(state, exerciseId)
+  if (current && !isExerciseComplete(current)) {
+    const totalSets = current.prescribedSets || 0
+    const setNumber = current.side === 'LR'
+      ? Math.min(setsDone(current, 'L'), setsDone(current, 'R')) + 1
+      : setsDone(current) + 1
+    return { kind: 'set', name: current.name, setNumber, totalSets }
+  }
+  const index = currentExerciseIndex(state)
+  if (index >= 0) {
+    const next = state.exercises[index]
+    return { kind: 'exercise', name: next.name, totalSets: next.prescribedSets || 0 }
+  }
+  return { kind: 'summary' }
+}
+
 /** Hay ≥1 ejercicio con ID y nombre para la semana vigente. */
 export function hasApplicableStrength(plan, legsWeek) {
   const state = createStrengthState({
