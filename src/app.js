@@ -1054,7 +1054,16 @@ function ensureLiveSpoter() {
 
 function whoseTurn(now) {
   if (!spoterOn()) return activeUserId
-  return live.spoter?.focusId || playTargetId(now) || activeUserId
+  const at = Number.isFinite(now) ? now : Date.now()
+  const running = spoterRunningIds()
+  if (running.length) {
+    if (live.spoter?.focusId && running.includes(live.spoter.focusId)) return live.spoter.focusId
+    return running[0]
+  }
+  // Sin serie en curso: el turno es quien debe dar Play (no el último que confirmó).
+  const target = playTargetId(at)
+  if (target) return target
+  return live.spoter?.focusId || activeUserId
 }
 
 function stateOf(who) {
@@ -1221,9 +1230,11 @@ function paintSpoterBoard() {
     host.hidden = true
     host.replaceChildren()
     delete host.dataset.pair
+    host.classList.remove('await-play')
     if (screen) {
       delete screen.dataset.duo
       delete screen.dataset.live
+      delete screen.dataset.awaitPlay
     }
     clearSpoterTick()
     return
@@ -1266,7 +1277,14 @@ function paintSpoterBoard() {
     const showPlay = target === id
     const { n, total } = personBoardProgress(id)
     const focused = live.spoter.focusId === id && running.length === 2
-    article.className = `duo-person${inSetNow ? ' active' : ''}${focused ? ' focused' : ''}${running.length === 2 && inSetNow ? ' switchable' : ''}`
+    const awaitTarget = Boolean(showPlay && !running.length)
+    article.className = [
+      'duo-person',
+      inSetNow ? 'active' : '',
+      focused ? 'focused' : '',
+      running.length === 2 && inSetNow ? 'switchable' : '',
+      awaitTarget ? 'await-target' : '',
+    ].filter(Boolean).join(' ')
     article.dataset.who = slot
     article.dataset.spoterFocus = id
     const restText = cue?.label || restLabel
@@ -1357,14 +1375,19 @@ function paintSpoterBoard() {
   const deadNum = deadBox.querySelector('b')
   if (deadNum) deadNum.textContent = formatClock(deadSec)
 
+  const awaiting = Boolean(target && !running.length)
+  host.classList.toggle('await-play', awaiting)
+
   if (screen) {
     const focusId = (live.spoter.focusId && inSpoterSet(live.spoter.focusId))
       ? live.spoter.focusId
-      : (running[0] || live.spoter.nextId || ownerId)
+      : (running[0] || target || live.spoter.nextId || ownerId)
     const slot = focusId === ownerId ? 'a' : 'b'
     screen.dataset.duo = slot
     if (inSpoterSet(focusId)) screen.dataset.live = slot
     else delete screen.dataset.live
+    if (awaiting) screen.dataset.awaitPlay = target === ownerId ? 'a' : 'b'
+    else delete screen.dataset.awaitPlay
   }
 }
 
@@ -4637,8 +4660,13 @@ function renderStrength() {
   label.textContent = exercise.group === 'upper'
     ? 'Tren superior'
     : `Tren inferior · semana ${whoState.legsWeek ?? live.strength.legsWeek}`
+  const awaitingPlay = spoterOn() && confirmLocked()
   host.append(label)
-  host.append(strengthCard(exercise, { focus: true, resting: rest.active && !spoterOn(), who }))
+  host.append(strengthCard(exercise, {
+    focus: true,
+    resting: (rest.active && !spoterOn()) || awaitingPlay,
+    who,
+  }))
   prefetchFocusHelp(exercise)
   paintSpoterBoard()
   if (spoterOn()) ensureSpoterTick()

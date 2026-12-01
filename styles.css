@@ -1054,26 +1054,25 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   width: 100%; max-width: 420px; margin: 0 0 12px;
   position: sticky; top: 0; z-index: 15;
   padding: 8px 0 10px;
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
-  backdrop-filter: blur(8px);
+  background: var(--bg);
 }
 .spoter-confirm-tip { margin: 0 0 10px; font-size: 14px; line-height: 1.4; }
 .screen.fuerza-focus[data-duo="a"] { --duo: var(--accent); }
 .screen.fuerza-focus[data-duo="b"] { --duo: var(--walk); }
+/* Tinte suave solo en vivo; el tablero es opaco para no mancharse con el gradiente. */
 .screen.fuerza-focus[data-live="a"],
 .screen.fuerza-focus[data-live="b"] {
   background:
-    radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--duo) 46%, transparent), transparent 62%),
-    color-mix(in srgb, var(--duo) 10%, var(--bg));
+    radial-gradient(90% 42% at 50% 0%, color-mix(in srgb, var(--duo) 18%, transparent), transparent 70%),
+    var(--bg);
 }
 .screen.fuerza-focus[data-duo] .btn.primary {
   background: var(--duo);
   color: var(--on-accent);
   box-shadow: 0 8px 28px color-mix(in srgb, var(--duo) 35%, transparent);
 }
-.screen.fuerza-focus[data-duo] .eyebrow,
-.screen.fuerza-focus[data-duo] .field > label,
-.screen.fuerza-focus[data-duo] .duo-person .role,
+.screen.fuerza-focus[data-duo] .ex .eyebrow,
+.screen.fuerza-focus[data-duo] .ex .field > label,
 .screen.fuerza-focus[data-duo] .ex-meta {
   color: var(--duo);
 }
@@ -1081,15 +1080,54 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   background: var(--duo);
   color: var(--on-accent);
 }
+.screen.fuerza-focus[data-await-play] #fuerza-list,
+.screen.fuerza-focus[data-await-play] #fuerza-done,
+.screen.fuerza-focus[data-await-play] #spoter-add {
+  opacity: .42;
+  pointer-events: none;
+  transition: opacity .25s ease;
+}
+.duo-board.await-play .duo-person:not(.await-target),
+.duo-board.await-play .duo-dead {
+  opacity: .38;
+  filter: saturate(.55);
+  transition: opacity .25s ease, filter .25s ease, box-shadow .25s ease, transform .25s ease;
+}
+.duo-board.await-play .duo-person.await-target {
+  opacity: 1;
+  filter: none;
+  box-shadow: 0 0 0 2px var(--p), 0 10px 28px color-mix(in srgb, var(--p) 28%, transparent);
+  transform: translateY(-1px);
+  animation: duo-await-glow 1.4s ease-in-out infinite;
+}
+.duo-board.await-play button.duo-play:not(.is-off) {
+  animation: duo-play-pulse 1.15s ease-in-out infinite;
+}
+@keyframes duo-await-glow {
+  50% { box-shadow: 0 0 0 2px var(--p), 0 14px 34px color-mix(in srgb, var(--p) 40%, transparent); }
+}
+@keyframes duo-play-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .duo-board.await-play .duo-person.await-target,
+  .duo-board.await-play button.duo-play:not(.is-off) { animation: none; }
+}
 .duo-person {
   border-radius: 16px; padding: 10px; border: 1px solid var(--line);
-  background: rgba(255,255,255,.03); text-align: left; min-width: 0;
+  background: var(--surface-2); text-align: left; min-width: 0;
   display: flex; flex-direction: column;
+  transition: opacity .25s ease, filter .25s ease, box-shadow .25s ease, transform .25s ease;
 }
 .duo-person[data-who="a"] { --p: var(--accent); }
 .duo-person[data-who="b"] { --p: var(--walk); }
 .duo-person.switchable { cursor: pointer; }
 .duo-person.focused { box-shadow: 0 0 0 2px var(--p); }
+.duo-person.active {
+  border-color: color-mix(in srgb, var(--p) 55%, var(--line));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--p) 35%, transparent);
+}
 .duo-person .who { display: flex; align-items: center; gap: 8px; }
 .duo-times {
   display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: end;
