@@ -616,33 +616,33 @@ export function matchConfirmHtml({ local, pick, detail, linked, loading = false 
         <div class="bone" style="width:85%"></div>
       </div>`
     : matchPreviewBody(local, pick, detail)
+  const foot = loading
+    ? ''
+    : already
+      ? `<div class="sheet-foot" id="exercise-match-foot">
+           <span class="ex-chip ok">Vinculado · ${escapeHelpHtml(linkedName)}</span>
+           <button class="btn primary block" type="button" data-close id="exercise-match-done">Listo</button>
+           <button class="btn ghost block" type="button" data-clear-ref id="exercise-match-clear">Quitar match</button>
+         </div>`
+      : `<div class="sheet-foot" id="exercise-match-foot">
+           <button class="btn primary xl block" type="button" data-confirm-match id="exercise-match-save">Confirmar y guardar</button>
+         </div>`
   return `<div class="sheet-handle" aria-hidden="true"></div>
-    <div class="sheet-head">
-      <div>
+    <div class="sheet-head sheet-head-nav">
+      <button class="back" type="button" data-back-search id="exercise-match-back" aria-label="Volver a la lista">
+        <svg aria-hidden="true"><use href="#i-back"/></svg>Lista
+      </button>
+      <div class="sheet-head-main">
         <p class="eyebrow">Biblioteca</p>
-        <h2 id="dlg-exercise-search-t">${loading ? 'Cargando…' : 'Confirmar match'}</h2>
+        <h2 id="dlg-exercise-search-t">${loading ? 'Cargando…' : pickName}</h2>
       </div>
       <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar">×</button>
     </div>
     <div class="sheet-body" id="exercise-search-body">
-      <p class="muted" style="margin:0 0 12px;font-size:14px;line-height:1.45">Revisá el video y la ficha. Si es el movimiento correcto, confirmá el vínculo.</p>
+      <p class="muted" style="margin:0 0 12px;font-size:14px;line-height:1.45">Revisá el video y la ficha. Volvé a la lista con «Lista» arriba a la izquierda.</p>
       ${preview}
-      ${loading
-        ? `<div class="stack" style="margin-top:12px">
-             <button class="btn ghost block" type="button" data-back-search id="exercise-match-other">Buscar otro</button>
-           </div>`
-        : already
-          ? `<span class="ex-chip ok">Vinculado · ${escapeHelpHtml(linkedName)}</span>
-           <div class="stack" style="margin-top:12px">
-             <button class="btn primary block" type="button" data-close id="exercise-match-done">Listo</button>
-             <button class="btn ghost block" type="button" data-back-search id="exercise-match-other">Buscar otro</button>
-             <button class="btn ghost block" type="button" data-clear-ref id="exercise-match-clear">Quitar match</button>
-           </div>`
-          : `<div class="stack" style="margin-top:12px">
-             <button class="btn primary block" type="button" data-confirm-match id="exercise-match-save">Confirmar y guardar</button>
-             <button class="btn ghost block" type="button" data-back-search id="exercise-match-other">Buscar otro</button>
-           </div>`}
-    </div>`
+    </div>
+    ${foot}`
 }
 
 export function searchLoadingHtml(local) {

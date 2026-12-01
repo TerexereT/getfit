@@ -188,6 +188,7 @@ test('match con detail muestra video y ficha antes de confirmar', () => {
   const loading = matchConfirmHtml({ local, pick: { id: 'Push_Up', name: 'Push Up' }, loading: true })
   assert.match(loading, /exercise-match-skel/)
   assert.match(loading, /Cargando/)
+  assert.match(loading, /exercise-match-back/)
   assert.doesNotMatch(loading, /exercise-match-save/)
   const preview = matchConfirmHtml({
     local,
@@ -199,7 +200,10 @@ test('match con detail muestra video y ficha antes de confirmar', () => {
   assert.match(preview, /Empuje de pecho/)
   assert.match(preview, /Manos al ancho/)
   assert.match(preview, /exercise-match-save/)
+  assert.match(preview, /exercise-match-back/)
+  assert.match(preview, /sheet-foot/)
   assert.doesNotMatch(preview, /match-pair/)
+  assert.doesNotMatch(preview, /exercise-match-other/)
 })
 
 test('prefetch cold: sin cache fresco; listKey según grupo', () => {
