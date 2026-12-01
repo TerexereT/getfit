@@ -1309,6 +1309,7 @@ function paintSpoterBoard() {
       focused ? 'focused' : '',
       running.length === 2 && inSetNow ? 'switchable' : '',
       awaitTarget ? 'await-target' : '',
+      showPlay ? 'play-ready' : '',
     ].filter(Boolean).join(' ')
     article.dataset.who = slot
     article.dataset.spoterFocus = id
@@ -1319,8 +1320,10 @@ function paintSpoterBoard() {
     if (av) av.textContent = avatarLetter(profileName(id))
     if (nameEl) nameEl.textContent = profileName(id)
     if (roleEl) roleEl.textContent = role
+    const times = article.querySelector('.duo-times')
+    if (times) times.hidden = showPlay
     const clockEl = article.querySelector('.clock')
-    if (clockEl) {
+    if (clockEl && !showPlay) {
       let main = clockEl.childNodes[0]
       if (!main || main.nodeType !== 3) {
         clockEl.replaceChildren()
@@ -1333,7 +1336,7 @@ function paintSpoterBoard() {
       }
     }
     const restEl = article.querySelector('.restline')
-    if (restEl) {
+    if (restEl && !showPlay) {
       restEl.classList.toggle('over', settled)
       let main = restEl.childNodes[0]
       if (!main || main.nodeType !== 3) {
@@ -1364,6 +1367,7 @@ function paintSpoterBoard() {
     play.setAttribute('aria-hidden', showPlay ? 'false' : 'true')
     play.setAttribute('aria-label', `Play serie ${n} de ${total}`)
     setEl.textContent = `${n}/${total}`
+    setEl.hidden = false
   }
 
   const makeCard = (id, slot) => {
@@ -4714,7 +4718,8 @@ function renderStrength() {
   host.append(label)
   host.append(strengthCard(exercise, {
     focus: true,
-    resting: (rest.active && !spoterOn()) || awaitingPlay,
+    resting: rest.active && !spoterOn(),
+    awaiting: awaitingPlay,
     who,
   }))
   prefetchFocusHelp(exercise)
@@ -4724,11 +4729,14 @@ function renderStrength() {
 
 function strengthCard(exercise, options = {}) {
   const resting = Boolean(options.resting)
+  const awaiting = Boolean(options.awaiting)
+  const locked = resting || awaiting
   const who = options.who || activeUserId
   const article = document.createElement('article')
   article.className = exercise.omitted ? 'ex card omitted' : 'ex card'
   if (options.focus) article.classList.add('focus')
   if (resting) article.classList.add('is-resting')
+  if (awaiting) article.classList.add('is-await')
   article.dataset.ex = exercise.id
   article.dataset.who = who || ''
   if (spoterOn() && who) {
@@ -4763,7 +4771,7 @@ function strengthCard(exercise, options = {}) {
       input.name = `v-${exercise.id}`
       input.value = variant
       input.checked = exercise.variant === variant
-      input.disabled = resting
+      input.disabled = locked
       input.addEventListener('change', () => {
         if (!input.checked) return
         setStateOf(who, setVariant(stateOf(who), exercise.id, variant))
@@ -4786,15 +4794,15 @@ function strengthCard(exercise, options = {}) {
   const body = document.createElement('div')
   body.className = 'ex-body'
   if (exercise.side === 'LR') {
-    body.append(sideStepper(exercise, 'L', 'Izquierda', resting, who))
-    body.append(sideStepper(exercise, 'R', 'Derecha', resting, who))
+    body.append(sideStepper(exercise, 'L', 'Izquierda', locked, who))
+    body.append(sideStepper(exercise, 'R', 'Derecha', locked, who))
   } else {
     const done = setsDone(exercise)
     const meta = document.createElement('p')
     meta.className = 'ex-meta'
     meta.textContent = `Serie actual ${Math.min(done + 1, exercise.prescribedSets)} / ${exercise.prescribedSets} · prescrito ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''} · descanso ${formatClock(exercise.restSec || 90)}`
     body.append(meta)
-    body.append(repStepper(exercise, null, resting, who))
+    body.append(repStepper(exercise, null, locked, who))
     if (exercise.variant === 'negative') {
       const field = document.createElement('div')
       field.className = 'field'
@@ -4807,7 +4815,7 @@ function strengthCard(exercise, options = {}) {
       input.id = fid
       input.inputMode = 'numeric'
       lockEditAssist(input)
-      input.disabled = resting
+      input.disabled = locked
       input.value = exercise.currentEccentricsSec != null ? String(exercise.currentEccentricsSec) : ''
       input.addEventListener('change', () => {
         const n = Number(input.value)
@@ -4818,7 +4826,7 @@ function strengthCard(exercise, options = {}) {
       body.append(field)
     }
     if (!isExerciseComplete(exercise)) {
-      if (spoterOn() && (confirmLocked() || resting)) {
+      if (spoterOn() && locked) {
         const tip = document.createElement('p')
         tip.className = 'muted spoter-confirm-tip'
         const target = playTargetId()
@@ -4837,7 +4845,7 @@ function strengthCard(exercise, options = {}) {
       confirm.textContent = spoterOn() && who
         ? `Confirmar · ${profileName(who)}`
         : 'Confirmar serie'
-      confirm.disabled = confirmLocked() || resting
+      confirm.disabled = confirmLocked() || locked
       confirm.addEventListener('click', () => {
         if (spoterOn()) {
           const actor = live.spoter?.focusId
@@ -4862,14 +4870,14 @@ function strengthCard(exercise, options = {}) {
       body.append(confirm)
     }
   }
-  body.append(setsList(exercise, resting, who))
+  body.append(setsList(exercise, locked, who))
   article.append(body)
   const omit = document.createElement('button')
   omit.type = 'button'
   omit.className = 'btn ghost block'
   omit.style.marginTop = '8px'
   omit.textContent = exercise.omitted ? 'Deshacer omitir' : 'Omitir'
-  omit.disabled = omitLocked() || resting
+  omit.disabled = omitLocked() || locked
   omit.addEventListener('click', () => {
     setStateOf(who, omitExercise(stateOf(who), exercise.id))
     if (who === activeUserId) ensureStrengthFocus()
@@ -4884,16 +4892,16 @@ function strengthCard(exercise, options = {}) {
   return article
 }
 
-function sideStepper(exercise, side, title, resting = false, who = null) {
+function sideStepper(exercise, side, title, locked = false, who = null) {
   const wrap = document.createElement('div')
   const done = setsDone(exercise, side)
   const complete = done >= exercise.prescribedSets
   const meta = document.createElement('p')
   meta.className = 'ex-meta'
   meta.textContent = `${title} · serie ${Math.min(done + 1, exercise.prescribedSets)} / ${exercise.prescribedSets} · prescrito ${exercise.repsMin}`
-  wrap.append(meta, repStepper(exercise, side, resting, who))
+  wrap.append(meta, repStepper(exercise, side, locked, who))
   if (!complete) {
-    if (spoterOn() && (confirmLocked() || resting)) {
+    if (spoterOn() && locked) {
       const tip = document.createElement('p')
       tip.className = 'muted spoter-confirm-tip'
       const target = playTargetId()
@@ -4912,7 +4920,7 @@ function sideStepper(exercise, side, title, resting = false, who = null) {
     confirm.textContent = spoterOn() && who
       ? `Confirmar · ${profileName(who)}`
       : `Confirmar ${title.toLowerCase()}`
-    confirm.disabled = confirmLocked() || resting
+    confirm.disabled = confirmLocked() || locked
     confirm.addEventListener('click', () => {
       if (spoterOn()) {
         const actor = live.spoter?.focusId

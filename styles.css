@@ -776,6 +776,23 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 .ex.is-resting > *:not(.ex-title) { opacity: .45; }
 .ex.is-resting .ex-title,
 .ex.is-resting .help-q { opacity: 1; }
+/* Esperando Play: turno, nombre y ? legibles; controles atenuados y compactos. */
+.ex.is-await .eyebrow { opacity: 1; }
+.ex.is-await .ex-title,
+.ex.is-await .help-q { opacity: 1; }
+.ex.is-await .seg,
+.ex.is-await .tech,
+.ex.is-await .ex-body,
+.ex.is-await > .btn.ghost { opacity: .48; }
+.ex.is-await .help-q { pointer-events: auto; }
+.ex.is-await .ex-meta { margin: 6px 0 4px; font-size: 13px; }
+.ex.is-await .rep-stepper { margin: 4px 0 8px; gap: 8px; }
+.ex.is-await .rep-stepper .rep { font-size: 36px; }
+.ex.is-await .rep-stepper .icon-btn { min-height: 44px; width: 44px; }
+.ex.is-await .btn.primary { min-height: 44px; font-size: 15px; }
+.ex.is-await .spoter-confirm-tip { opacity: .85; margin-bottom: 6px; font-size: 13px; }
+.ex.is-await .sets { margin-top: 8px; gap: 6px; }
+.ex.is-await .sets li { min-height: 44px; }
 .ex h2 { margin: 4px 0 8px; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
 .tech { margin: 10px 0 0; font-size: 15px; line-height: 1.45; color: var(--fg); }
 .ex-meta { margin: 12px 0 8px; font-size: 15px; color: var(--muted); font-weight: 600; }
@@ -1088,7 +1105,6 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   background: var(--duo);
   color: var(--on-accent);
 }
-.screen.fuerza-focus[data-await-play] #fuerza-list,
 .screen.fuerza-focus[data-await-play] #fuerza-done,
 .screen.fuerza-focus[data-await-play] #spoter-add {
   opacity: .42;
@@ -1141,17 +1157,17 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: end;
   margin-top: 8px; min-height: 48px;
 }
+.duo-person.play-ready .duo-times { display: none; }
 .duo-person .clock { margin: 0; font-size: 15px; font-weight: 700; }
 .duo-person .restline { margin: 0; font-size: 26px; font-weight: 800; color: var(--cool); text-align: right; }
 .duo-person .restline.over { color: var(--warn); }
 .duo-foot {
-  margin-top: auto; padding-top: 10px; min-height: 84px;
+  margin-top: auto; padding-top: 8px; min-height: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px;
 }
+.duo-person.play-ready .duo-foot { padding-top: 12px; }
 button.duo-play.is-off {
-  visibility: hidden;
-  pointer-events: none;
-  box-shadow: none;
+  display: none;
 }
 button.duo-play {
   width: 56px; height: 56px; min-width: 56px; min-height: 56px; padding: 0;
