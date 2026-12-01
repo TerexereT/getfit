@@ -89,7 +89,8 @@ test('Descanso no modal: barra antes de #fuerza-list y sin aria-modal', () => {
 test('Agregar partner: #spoter-add sobre #spoter-live y #dlg-spoter-pick', () => {
   const fuerza = section('fuerza')
   assert.ok(fuerza.includes('id="spoter-add"'))
-  assert.ok(fuerza.includes('id="spoter-add-btn"'))
+  assert.doesNotMatch(fuerza, /id="spoter-add-btn"/)
+  assert.doesNotMatch(fuerza, /Agregar partner/)
   assert.ok(fuerza.includes('id="fuerza-spoter-btn"'))
   assert.ok(fuerza.includes('id="spoter-add-empty"'))
   assert.ok(fuerza.includes('href="#i-duo"'))

@@ -2624,19 +2624,19 @@ function addSpoterNow(broId, canSave) {
 function paintSpoterAdd() {
   const inFuerza = Boolean(sessionState && live.view === 'fuerza')
   const on = spoterOn()
+  const others = otherProfiles()
+  const showEmpty = inFuerza && !on && others.length === 0
   const host = el('spoter-add')
-  if (host) {
-    host.hidden = !inFuerza
-    if (inFuerza) {
-      const others = otherProfiles()
-      const empty = el('spoter-add-empty')
-      const btn = el('spoter-add-btn')
-      if (empty) empty.hidden = on || others.length > 0
-      if (btn) btn.hidden = on || others.length === 0
-    }
+  if (host) host.hidden = !showEmpty
+  const empty = el('spoter-add-empty')
+  if (empty) empty.hidden = !showEmpty
+  const top = el('fuerza-spoter-btn')
+  if (top) {
+    top.hidden = !inFuerza
+    const label = on ? 'Partner de la rutina' : 'Agregar partner'
+    top.setAttribute('aria-label', label)
+    top.title = label
   }
-  const manage = el('fuerza-spoter-btn')
-  if (manage) manage.hidden = !(inFuerza && on)
 }
 
 function removeSpoterNow() {
@@ -6695,8 +6695,10 @@ function boot() {
   el('spoter-on')?.addEventListener('change', persistSpoterFromUi)
   el('spoter-save')?.addEventListener('change', persistSpoterFromUi)
   el('spoter-bro')?.addEventListener('change', persistSpoterFromUi)
-  el('spoter-add-btn')?.addEventListener('click', openSpoterPick)
-  el('fuerza-spoter-btn')?.addEventListener('click', openSpoterManage)
+  el('fuerza-spoter-btn')?.addEventListener('click', () => {
+    if (spoterOn()) openSpoterManage()
+    else openSpoterPick()
+  })
   el('spoter-pick-confirm')?.addEventListener('click', confirmSpoterPick)
   el('spoter-manage-save-btn')?.addEventListener('click', confirmSpoterManage)
   el('spoter-manage-remove')?.addEventListener('click', removeSpoterFromManage)
