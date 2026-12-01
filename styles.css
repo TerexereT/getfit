@@ -1179,12 +1179,32 @@ button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16
   gap: 12px; padding: 14px 16px 8px; flex: none;
 }
 .sheet-head h2 { margin: 4px 0 0; font-size: 20px; letter-spacing: -.01em; }
+.sheet-head-nav {
+  align-items: center; gap: 8px;
+}
+.sheet-head-nav .back {
+  flex: none; min-width: var(--tap); padding-right: 4px;
+}
+.sheet-head-nav .sheet-head-main {
+  flex: 1; min-width: 0;
+}
+.sheet-head-nav .sheet-head-main h2 {
+  margin: 2px 0 0; font-size: 18px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sheet-head-nav .icon-btn { flex: none; }
 .sheet-body {
   overflow: auto; padding: 0 16px calc(18px + var(--sab));
   overscroll-behavior: contain; min-height: 0; flex: 1;
   scrollbar-width: none;
 }
 .sheet-body::-webkit-scrollbar { display: none; }
+.sheet-foot {
+  flex: none; display: grid; gap: 8px;
+  padding: 10px 16px calc(12px + var(--sab));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
 
 .demo-video {
   position: relative; width: 100%;
