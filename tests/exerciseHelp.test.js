@@ -165,6 +165,34 @@ test('Cambiar match: linked solo si el pick es el mismo provider id', () => {
   assert.match(same, /Vinculado · Assisted Pull-up/)
 })
 
+test('match con detail muestra video y ficha antes de confirmar', () => {
+  const local = { id: 'pushup', name: 'Flexiones', cue: 'Cuerpo recto' }
+  const detail = {
+    name: 'Push Up',
+    category: 'calisthenics',
+    level: 'beginner',
+    overview: 'Empuje de pecho.',
+    instructions: ['Manos al ancho', 'Bajá controlado', 'Empujá'],
+    primaryMuscles: ['chest'],
+    videos: [{ url: 'https://cdn.example/push.mp4', aspectRatio: '16:9' }],
+  }
+  const loading = matchConfirmHtml({ local, pick: { id: 'Push_Up', name: 'Push Up' }, loading: true })
+  assert.match(loading, /exercise-match-skel/)
+  assert.match(loading, /Cargando/)
+  assert.doesNotMatch(loading, /exercise-match-save/)
+  const preview = matchConfirmHtml({
+    local,
+    pick: { id: 'Push_Up', name: 'Push Up' },
+    detail,
+  })
+  assert.match(preview, /demo-video/)
+  assert.match(preview, /cdn\.example\/push\.mp4/)
+  assert.match(preview, /Empuje de pecho/)
+  assert.match(preview, /Manos al ancho/)
+  assert.match(preview, /exercise-match-save/)
+  assert.doesNotMatch(preview, /match-pair/)
+})
+
 test('prefetch cold: sin cache fresco; listKey según grupo', () => {
   const cache = createExerciseCache({ storage: { getItem() { return null }, setItem() {} } })
   const local = {

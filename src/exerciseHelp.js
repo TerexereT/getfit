@@ -552,24 +552,14 @@ export function searchQuotaHtml(status) {
     </div>`
 }
 
-export function matchConfirmHtml({ local, pick, linked } = {}) {
-  const already = linked !== undefined ? Boolean(linked) : isPickLinked(local?.exerciseRef, pick)
-  const localName = nonEmptyString(local?.name) || 'Tu ejercicio'
-  const cue = nonEmptyString(local?.cue)
-  const pickName = nonEmptyString(pick?.name) || nonEmptyString(pick?.id)
-  const meta = [pick?.category, pick?.level, pick?.equipment].filter((value) => nonEmptyString(value)).join(' · ')
-  const linkedName = (already && linkedProviderName(local?.exerciseRef)) || pickName
-  return `<div class="sheet-handle" aria-hidden="true"></div>
-    <div class="sheet-head">
-      <div>
-        <p class="eyebrow">Biblioteca</p>
-        <h2 id="dlg-exercise-search-t">Confirmar match</h2>
-      </div>
-      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar">×</button>
-    </div>
-    <div class="sheet-body" id="exercise-search-body">
-      <p class="muted" style="margin:0 0 4px;font-size:14px;line-height:1.45">Revisá que el de la biblioteca sea el movimiento correcto. Al confirmar se guarda el vínculo en tu plan.</p>
-      <div class="match-pair">
+function matchPreviewBody(local, pick, detail) {
+  const data = detail && typeof detail === 'object' ? detail : null
+  if (!data) {
+    const localName = nonEmptyString(local?.name) || 'Tu ejercicio'
+    const cue = nonEmptyString(local?.cue)
+    const pickName = nonEmptyString(pick?.name) || nonEmptyString(pick?.id)
+    const meta = [pick?.category, pick?.level, pick?.equipment].filter((value) => nonEmptyString(value)).join(' · ')
+    return `<div class="match-pair">
         <div class="match-card">
           <p class="who">Tu rutina (local)</p>
           <h3>${escapeHelpHtml(localName)}</h3>
@@ -581,15 +571,57 @@ export function matchConfirmHtml({ local, pick, linked } = {}) {
           <h3>${escapeHelpHtml(pickName)}</h3>
           ${meta ? `<p>${escapeHelpHtml(meta)}</p>` : ''}
         </div>
+      </div>`
+  }
+  const chips = [data.category, data.level, data.equipment].filter((value) => nonEmptyString(value))
+  const overview = nonEmptyString(data.overview)
+  const instructions = asStringList(data.instructions).slice(0, HELP_HOW_TO_MAX)
+  const primary = joinList(data.primaryMuscles || data.primary)
+  const secondary = joinList(data.secondaryMuscles || data.secondary)
+  return `${matchBannerHtml(local, data)}
+      ${videoBlockHtml(data)}
+      ${chips.length ? `<div class="meta-row">${chips.map((chip) => `<span class="ex-chip">${escapeHelpHtml(chip)}</span>`).join('')}</div>` : ''}
+      ${overview ? `<p class="overview">${escapeHelpHtml(overview)}</p>` : ''}
+      ${primary || secondary ? `<p class="muscle">${primary ? `<strong>Primarios:</strong> ${escapeHelpHtml(primary)}` : ''}${primary && secondary ? '<br>' : ''}${secondary ? `<strong>Secundarios:</strong> ${escapeHelpHtml(secondary)}` : ''}</p>` : ''}
+      ${instructions.length ? `<p class="section-title">Cómo hacerlo</p><ol class="ex-help-steps">${instructions.map((step) => `<li>${escapeHelpHtml(step)}</li>`).join('')}</ol>` : ''}`
+}
+
+export function matchConfirmHtml({ local, pick, detail, linked, loading = false } = {}) {
+  const already = linked !== undefined ? Boolean(linked) : isPickLinked(local?.exerciseRef, pick)
+  const pickName = nonEmptyString(detail?.name) || nonEmptyString(pick?.name) || nonEmptyString(pick?.id) || 'Ejercicio'
+  const linkedName = (already && linkedProviderName(local?.exerciseRef)) || pickName
+  const preview = loading
+    ? `<div class="skel" id="exercise-match-skel" aria-busy="true" aria-label="Cargando detalle">
+        <div class="bone video"></div>
+        <div class="bone lg"></div>
+        <div class="bone" style="width:40%"></div>
+        <div class="bone"></div>
+        <div class="bone" style="width:85%"></div>
+      </div>`
+    : matchPreviewBody(local, pick, detail)
+  return `<div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <p class="eyebrow">Biblioteca</p>
+        <h2 id="dlg-exercise-search-t">${loading ? 'Cargando…' : 'Confirmar match'}</h2>
       </div>
-      ${already
-        ? `<span class="ex-chip ok">Vinculado · ${escapeHelpHtml(linkedName)}</span>
+      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar">×</button>
+    </div>
+    <div class="sheet-body" id="exercise-search-body">
+      <p class="muted" style="margin:0 0 12px;font-size:14px;line-height:1.45">Revisá el video y la ficha. Si es el movimiento correcto, confirmá el vínculo.</p>
+      ${preview}
+      ${loading
+        ? `<div class="stack" style="margin-top:12px">
+             <button class="btn ghost block" type="button" data-back-search id="exercise-match-other">Buscar otro</button>
+           </div>`
+        : already
+          ? `<span class="ex-chip ok">Vinculado · ${escapeHelpHtml(linkedName)}</span>
            <div class="stack" style="margin-top:12px">
              <button class="btn primary block" type="button" data-close id="exercise-match-done">Listo</button>
              <button class="btn ghost block" type="button" data-back-search id="exercise-match-other">Buscar otro</button>
              <button class="btn ghost block" type="button" data-clear-ref id="exercise-match-clear">Quitar match</button>
            </div>`
-        : `<div class="stack">
+          : `<div class="stack" style="margin-top:12px">
              <button class="btn primary block" type="button" data-confirm-match id="exercise-match-save">Confirmar y guardar</button>
              <button class="btn ghost block" type="button" data-back-search id="exercise-match-other">Buscar otro</button>
            </div>`}
