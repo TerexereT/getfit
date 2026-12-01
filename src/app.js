@@ -116,7 +116,7 @@ import {
 } from './exerciseQuota.js'
 import { getExerciseApi, normalizeSearchParams } from './exerciseApi.js'
 import { buildExerciseRef, EXERCISEAPI_PROVIDER, resolveLookup } from './exerciseMatch.js'
-import { cacheKeySearch } from './exerciseCache.js'
+import { cacheKeyDetail, cacheKeySearch } from './exerciseCache.js'
 import {
   HELP_TIP,
   SEARCH_DEBOUNCE_MS,
@@ -2981,14 +2981,51 @@ function persistExerciseRef(exerciseId, listKey, nextRef) {
   return true
 }
 
-function showMatchConfirm() {
+function paintMatchConfirm({ loading = false } = {}) {
   if (!searchCtx?.local || !searchCtx.pick) return
   searchCtx.view = 'match'
   fillSheetModal('dlg-exercise-search', matchConfirmHtml({
     local: searchCtx.local,
     pick: searchCtx.pick,
+    detail: loading ? null : searchCtx.detail,
     linked: isPickLinked(searchCtx.local.exerciseRef, searchCtx.pick),
+    loading,
   }))
+  if (!loading) wireVideoFallback(el('dlg-exercise-search'))
+}
+
+function showMatchConfirm() {
+  paintMatchConfirm()
+}
+
+async function openPickPreview(pick) {
+  if (!searchCtx?.local || !pick?.id) return
+  searchCtx.pick = pick
+  searchCtx.detail = null
+  paintMatchConfirm({ loading: true })
+  const gen = ++searchGen
+  const status = exerciseQuotaStatus()
+  const cached = getExerciseApi().cache.get(cacheKeyDetail(pick.id))
+  if (!status.canConsume && !cached?.fresh) {
+    if (gen !== searchGen || searchCtx?.pick?.id !== pick.id) return
+    fillSheetModal('dlg-exercise-search', searchQuotaHtml(status))
+    return
+  }
+  const result = await getExerciseApi().getExercise(pick.id)
+  if (gen !== searchGen || searchCtx?.pick?.id !== pick.id) return
+  consumeExerciseQuota(result)
+  paintQuotaBar(el('exercise-search-quota'))
+  if (result?.ok && result.data) {
+    searchCtx.detail = result.data
+    searchCtx.pick = {
+      ...pick,
+      name: result.data.name || pick.name,
+      category: result.data.category || pick.category,
+      level: result.data.level || pick.level,
+      equipment: result.data.equipment || pick.equipment,
+    }
+  }
+  paintMatchConfirm()
 }
 
 function confirmExerciseMatch() {
@@ -6503,8 +6540,9 @@ function boot() {
     const pick = event.target.closest('[data-pick-id]')
     if (pick) {
       const rows = searchCtx.rows || searchHits(peekSearchCache(searchParamsFromFilters()))
-      searchCtx.pick = rows.find((row) => row.id === pick.dataset.pickId) || { id: pick.dataset.pickId, name: pick.querySelector('b')?.textContent }
-      showMatchConfirm()
+      const row = rows.find((item) => item.id === pick.dataset.pickId)
+        || { id: pick.dataset.pickId, name: pick.querySelector('b')?.textContent }
+      void withBusy(pick, () => openPickPreview(row))
       return
     }
     if (event.target.closest('[data-confirm-match]')) {
