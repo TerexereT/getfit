@@ -247,15 +247,13 @@ test('syncControls free: Llegué arriba, Bloquear y Parar juntos abajo', () => {
   assert.match(free, /controls-row duo/)
 })
 
-test('scheduleNow no arma scheduler si el play llega tarde fuera de cardio', () => {
+test('scheduleNow arma el scheduler de pitidos sin pista de fondo', () => {
   const sched = fnBody('scheduleNow')
-  const thenAt = sched.indexOf('.then')
-  assert.ok(thenAt >= 0, 'startCueTrack es async')
-  assert.match(sched.slice(thenAt), /inCardioPhase\s*\(\)/)
+  assert.doesNotMatch(sched, /startCueTrack/)
+  assert.doesNotMatch(sched, /bgBeeps/)
   assert.match(sched, /scheduler\.setCues\(cues\)/)
+  assert.match(sched, /scheduler\.tick\(fromMs\)/)
   assert.doesNotMatch(sched, /scheduler\.setCues\(\[\]\)/)
-  assert.match(fnBody('goToStrength'), /cueTrackArmGen\s*\+=\s*1/)
-  assert.match(fnBody('arriveSession'), /cueTrackArmGen\s*\+=\s*1/)
   assert.match(fnBody('onVisible'), /inCardioPhase\(\)\s*\)\s*scheduleNow\(\)/)
 })
 

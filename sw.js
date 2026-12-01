@@ -1,4 +1,4 @@
-const CACHE = 'getfit-v59'
+const CACHE = 'getfit-v60'
 
 const APP_SHELL = [
   './',
@@ -11,7 +11,6 @@ const APP_SHELL = [
   './src/calendar.js',
   './src/config.js',
   './src/cues.js',
-  './src/cueTrack.js',
   './src/device.js',
   './src/diag.js',
   './src/bugReport.js',

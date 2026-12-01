@@ -17,7 +17,6 @@ test('Configuración conserva ids de Sonido, Testeo, Reportar bug e instalación
   const ids = [
     'mode-seg',
     'engine-seg',
-    'bg-beeps',
     'vol',
     'test-sound',
     'grant',
@@ -36,8 +35,8 @@ test('Configuración conserva ids de Sonido, Testeo, Reportar bug e instalación
   for (const id of ids) {
     assert.ok(ajustes.includes(`id="${id}"`), id)
   }
-  assert.match(ajustes, /<input type="checkbox" id="bg-beeps" role="switch"/)
-  assert.match(ajustes, /iOS puede pausar la música durante el trote/)
+  assert.doesNotMatch(ajustes, /id="bg-beeps"/)
+  assert.doesNotMatch(ajustes, /Pitidos con pantalla apagada/)
   assert.match(ajustes, />Configuración</)
   assert.match(ajustes, />Tema</)
   assert.match(ajustes, />Sonido</)

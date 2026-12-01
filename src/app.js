@@ -12,10 +12,10 @@ import { parseCacheName, remoteIsNewer, withTimeout } from './update.js'
 import { withBusy } from './busy.js'
 import { createStore } from './store.js'
 import { formatClock, routineSummary, routineTotals } from './format.js'
-import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor, totalFixedMs } from './routine.js'
+import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor } from './routine.js'
 import { countdownCue } from './cues.js'
 import * as session from './session.js'
-import { unlockAudio, playCue, setVolume, onStateChange, cancelAll, testSound, getAudioStatus, scheduler, startCueTrack, stopCueTrack, isCueTrackActive } from './audio.js'
+import { unlockAudio, playCue, setVolume, onStateChange, cancelAll, testSound, getAudioStatus, scheduler } from './audio.js'
 import { requestWakeLock, releaseWakeLock, vibrate, capabilities, probeWakeLock } from './device.js'
 import { applyViewport, measureCssViewportHeights, measureEnvTopPx } from './viewport.js'
 import { buildReport } from './diag.js'
@@ -220,7 +220,6 @@ let wakeBanner = null
 let updateWorker = null
 let updateBanner = null
 let testGen = 0
-let cueTrackArmGen = 0
 const testTimers = []
 let updateArmed = false
 let installGate = false
@@ -2445,8 +2444,6 @@ function renderSettings() {
     engineMedia.checked = settings.engine === 'media'
   }
   el('vol').value = String(Math.round(settings.volume * 100))
-  const bgBeeps = el('bg-beeps')
-  if (bgBeeps) bgBeeps.checked = settings.bgBeeps === true
   setVolume(settings.volume)
   renderCap('cap-mix', caps.audioSession, 'Disponible', 'No disponible')
   renderCap('cap-wake', caps.wakeLock, 'Disponible', 'No disponible')
@@ -4164,23 +4161,6 @@ function scheduleNow() {
   const timeline = buildTimeline(routine)
   const cues = cuesFor(timeline)
   const fromMs = session.elapsed(sessionState, Date.now())
-  const settings = store.getSettings()
-  const toMs = totalFixedMs(timeline)
-  const wantTrack = Boolean(settings.bgBeeps) && inCardioPhase() && fromMs < toMs
-  const gen = ++cueTrackArmGen
-  if (wantTrack) {
-    cancelAll()
-    // Dejamos los cues cargados: si iOS pausa la pista, el tick retoma sin rearmar.
-    scheduler.setCues(cues)
-    Promise.resolve(startCueTrack({ cues, fromMs, toMs, volume: settings.volume })).then((ok) => {
-      if (gen !== cueTrackArmGen) return
-      if (ok) return
-      if (!inCardioPhase()) return
-      scheduler.tick(session.elapsed(sessionState, Date.now()))
-    })
-    return
-  }
-  if (isCueTrackActive()) stopCueTrack()
   scheduler.setCues(cues)
   scheduler.tick(fromMs)
 }
@@ -4279,7 +4259,6 @@ function arriveSession() {
   sessionState = session.arrive(sessionState, timeline, Date.now())
   writeSession(sessionState)
   clearTestTimers(true)
-  cueTrackArmGen += 1
   const arrivedAt = sessionState.arrivedAt
   const next = startGapRun(cardioGapForRun(), arrivedAt)
   if (next.pendingGap) {
@@ -4396,7 +4375,6 @@ function goToStrength() {
   clearRest()
   clearGapClock()
   clearTestTimers(true)
-  cueTrackArmGen += 1
   ensureStrengthFocus()
   if (spoterOn()) {
     ensureLiveSpoter()
@@ -6592,16 +6570,6 @@ function boot() {
       void armAudio(store.getSettings().audioMode)
     })
   }
-  el('bg-beeps')?.addEventListener('change', () => {
-    const bgBeeps = el('bg-beeps').checked === true
-    store.saveSettings({ bgBeeps })
-    renderSettings()
-    if (!bgBeeps) {
-      try { cancelAll() } catch { /* ok */ }
-    }
-    void armAudio(store.getSettings().audioMode)
-    if (inCardioPhase()) scheduleNow()
-  })
   el('vol').addEventListener('input', () => {
     const volume = Number(el('vol').value) / 100
     store.saveSettings({ volume })

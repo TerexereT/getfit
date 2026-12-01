@@ -1,7 +1,6 @@
 import { planCues } from './schedule.js'
 import { cueTones } from './cues.js'
 import { cueWav } from './wav.js'
-import { renderCueTrack } from './cueTrack.js'
 
 const ATTACK_S = 0.008
 const RELEASE_S = 0.02
@@ -23,11 +22,6 @@ const mediaTimers = new Set()
 const blobCache = new Map()
 let cueList = []
 const scheduledIds = new Set()
-let trackEl = null
-let trackUrl = null
-let trackActive = false
-let trackGen = 0
-let sessionBeforeTrack = null
 
 function isSessionMode(mode) {
   return mode === 'playback' || mode === 'ambient' || mode === 'transient'
@@ -203,8 +197,7 @@ function statusResult(ok, error) {
 export async function unlockAudio({ mode, engine: requested } = {}) {
   if (requested !== undefined) engine = requested === 'media' ? 'media' : 'webaudio'
   try {
-    if (trackActive) applySessionType('playback')
-    else applySessionType(mode)
+    applySessionType(mode)
     const AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext
     const hasCtx = typeof AudioCtx === 'function'
     const hasAudio = typeof globalThis.Audio === 'function' || mediaEl != null
@@ -317,176 +310,6 @@ export function onStateChange(cb) {
   return () => stateListeners.delete(cb)
 }
 
-function captureSession() {
-  if (isSessionMode(appliedSession)) return appliedSession
-  const live = currentSessionType()
-  if (isSessionMode(live)) return live
-  return 'ambient'
-}
-
-function restoreTrackSession() {
-  const prev = sessionBeforeTrack
-  sessionBeforeTrack = null
-  if (isSessionMode(prev)) applySessionType(prev)
-}
-
-function clearTrackMetadata() {
-  const session = globalThis.navigator?.mediaSession
-  if (!session) return
-  try { session.metadata = null } catch { /* metadata opcional */ }
-}
-
-function haltCueTrack() {
-  trackActive = false
-  if (trackEl) {
-    try { trackEl.pause() } catch { /* ya estaba parado */ }
-    if (typeof trackEl.removeAttribute === 'function') {
-      try { trackEl.removeAttribute('src') } catch { /* sin src */ }
-    }
-    try { trackEl.src = '' } catch { /* sin src */ }
-    if (typeof trackEl.load === 'function') {
-      try { trackEl.load() } catch { /* sin load */ }
-    }
-  }
-  if (trackUrl) {
-    try {
-      if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-        URL.revokeObjectURL(trackUrl)
-      }
-    } catch { /* url ya revocada */ }
-    trackUrl = null
-  }
-}
-
-function onTrackFinished() {
-  if (!trackActive) return
-  trackGen += 1
-  haltCueTrack()
-  restoreTrackSession()
-  clearTrackMetadata()
-}
-
-/** iOS puede pausar el <audio> (música, ruta de audio) sin ended/error; sin esto el tick queda mudo. */
-function onTrackPause() {
-  if (!trackActive) return
-  if (trackEl && trackEl.paused !== true) return
-  onTrackFinished()
-}
-
-function recoverStalledCueTrack() {
-  if (!trackActive) return false
-  if (trackEl && trackEl.paused !== true) return false
-  onTrackFinished()
-  return true
-}
-
-function bindTrackEvents(el) {
-  if (!el || el._cueTrackBound) return
-  el._cueTrackBound = true
-  if (typeof el.addEventListener === 'function') {
-    el.addEventListener('ended', onTrackFinished)
-    el.addEventListener('error', onTrackFinished)
-    el.addEventListener('pause', onTrackPause)
-  }
-}
-
-function ensureTrack() {
-  if (trackEl) return true
-  if (typeof globalThis.Audio !== 'function') return false
-  try {
-    trackEl = new globalThis.Audio()
-  } catch {
-    trackEl = null
-    return false
-  }
-  bindTrackEvents(trackEl)
-  return true
-}
-
-function applyTrackMetadata() {
-  const session = globalThis.navigator?.mediaSession
-  if (!session) return
-  try {
-    const Meta = globalThis.MediaMetadata
-    const data = { title: 'getFit · jornada' }
-    session.metadata = typeof Meta === 'function' ? new Meta(data) : data
-  } catch { /* metadata opcional */ }
-}
-
-function nowMs() {
-  if (typeof performance !== 'undefined' && typeof performance.now === 'function') return performance.now()
-  return Date.now()
-}
-
-export function isCueTrackActive() {
-  return trackActive
-}
-
-export function stopCueTrack() {
-  trackGen += 1
-  const shouldRestore = trackActive || sessionBeforeTrack != null
-  haltCueTrack()
-  if (shouldRestore) restoreTrackSession()
-  clearTrackMetadata()
-}
-
-/**
- * Pista WAV de pitidos en un <audio> propio (no pisa el motor Alternativo).
- * Si play() rechaza o no hay Audio, devuelve false y el scheduler sigue.
- */
-export async function startCueTrack({ cues, fromMs, toMs, volume } = {}) {
-  if (typeof globalThis.Audio !== 'function') return false
-  const prev = sessionBeforeTrack ?? captureSession()
-  haltCueTrack()
-  sessionBeforeTrack = prev
-  applySessionType('playback')
-  if (!ensureTrack()) {
-    restoreTrackSession()
-    return false
-  }
-  let bytes
-  try {
-    bytes = renderCueTrack(cues, { fromMs, toMs, volume })
-  } catch {
-    restoreTrackSession()
-    return false
-  }
-  let url
-  try {
-    if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
-      restoreTrackSession()
-      bytes = null
-      return false
-    }
-    url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }))
-  } catch {
-    restoreTrackSession()
-    bytes = null
-    return false
-  }
-  bytes = null
-  trackUrl = url
-  trackEl.src = url
-  applyTrackMetadata()
-  const gen = ++trackGen
-  const originMs = nowMs()
-  try {
-    const pending = trackEl.play()
-    await Promise.resolve(pending)
-    if (gen !== trackGen) return false
-    const lagSec = Math.max(0, (nowMs() - originMs) / 1000)
-    try { trackEl.currentTime = lagSec } catch { /* sin posición */ }
-    trackActive = true
-    return true
-  } catch {
-    if (gen === trackGen) {
-      haltCueTrack()
-      restoreTrackSession()
-    }
-    return false
-  }
-}
-
 export function cancelAll() {
   for (const osc of activeNodes) {
     try { osc.stop() } catch { /* ya estaba parado */ }
@@ -499,7 +322,6 @@ export function cancelAll() {
     try { mediaEl.pause() } catch { /* ya estaba parado */ }
     try { mediaEl.currentTime = 0 } catch { /* sin posición */ }
   }
-  stopCueTrack()
 }
 
 export async function testSound(options) {
@@ -542,10 +364,6 @@ export const scheduler = {
     scheduledIds.clear()
   },
   tick(elapsedMs) {
-    if (trackActive) {
-      recoverStalledCueTrack()
-      if (trackActive) return
-    }
     const { toSchedule, expired } = planCues(cueList, elapsedMs, scheduledIds, {
       windowMs: WINDOW_MS,
       lateMs: LATE_MS,
