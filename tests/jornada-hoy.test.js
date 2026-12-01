@@ -43,7 +43,28 @@ test('renderHome pinta el slot y el aviso todayDone', () => {
   assert.match(body, /Empezar otra/)
   assert.match(body, /formatOuting\(outing\.atIso\)/)
   assert.match(body, /OUTING_DISTANCE_COPY/)
+  assert.match(body, /resolveStartRoutine\(\)/)
+  assert.match(body, /cardioOf\(dayRoutine\)/)
+  assert.match(body, /hasStrengthPart\(dayRoutine\)/)
   assert.doesNotMatch(body, /TIME_ZONE/)
+})
+
+test('startSession resuelve rutina del slot del día y mode por cardio null', () => {
+  assert.match(appSrc, /resolveRoutineIdForDay/)
+  assert.match(appSrc, /function resolveStartRoutine/)
+  const resolve = fnBody('resolveStartRoutine')
+  assert.match(resolve, /localWeekday/)
+  assert.match(resolve, /plannedForStart/)
+  const start = fnBody('startSession')
+  assert.match(start, /resolveStartRoutine\(\)/)
+  assert.match(start, /sessionModeOf\(routine\)/)
+  assert.match(start, /beginRun\('strength-only', routine\)/)
+  assert.match(start, /beginRun\('intervals', routine\)/)
+  const begin = fnBody('beginRun')
+  assert.match(begin, /dayRoutine\?\.id/)
+  const arrive = fnBody('arriveSession')
+  assert.match(arrive, /hasStrengthPart/)
+  assert.match(arrive, /openSessionView\('resumen'/)
 })
 
 test('openJornadaDialog usa el slot de nextOuting y avisa si hoy ya está cubierto', () => {
@@ -54,6 +75,9 @@ test('openJornadaDialog usa el slot de nextOuting y avisa si hoy ya está cubier
   assert.match(body, /formatOuting\(outing\.atIso\)/)
   assert.match(body, /plannedForStart\(/)
   assert.match(body, /OUTING_DISTANCE_COPY/)
+  assert.match(body, /resolveStartRoutine\(\)/)
+  assert.match(body, /cardioOf\(dayRoutine\)/)
+  assert.match(body, /plannedJogSec\(cardio \|\| level\)/)
   assert.doesNotMatch(body, /TIME_ZONE/)
 })
 

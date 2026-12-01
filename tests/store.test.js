@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { STORAGE_KEYS } from '../src/config.js'
 import { localYmd } from '../src/calendar.js'
 import { GENERIC_PLAN } from '../src/plan.js'
-import { SEED_ROUTINES } from '../src/routine.js'
-import { createStore } from '../src/store.js'
+import { SEED_ROUTINES, kindOf } from '../src/routine.js'
+import { createStore, validateRoutine, resolveRoutineIdForDay, activeWeekOf, validateWeek } from '../src/store.js'
 
 function memory(initial = {}) {
   const data = new Map(Object.entries(initial))
@@ -197,20 +197,24 @@ test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
   })
   const store = createStore(storage)
   const settings = store.getSettings()
-  assert.deepEqual(settings, {
-    audioMode: 'ambient',
-    volume: 1,
-    selectedRoutineId: 's1',
-    engine: 'webaudio',
-    scheduleDays: [1, 4],
-    scheduleTime: '16:30',
-    remindersEnabled: false,
-    activeLevelId: 1,
-    legsWeek: 1,
-    levelPinned: false,
-    historyGrain: 'week',
-    skippedSlots: [],
-  })
+  assert.equal(settings.audioMode, 'ambient')
+  assert.equal(settings.volume, 1)
+  assert.equal(settings.selectedRoutineId, 's1')
+  assert.equal(settings.engine, 'webaudio')
+  assert.deepEqual(settings.scheduleDays, [1, 4])
+  assert.equal(settings.scheduleTime, '16:30')
+  assert.equal(settings.remindersEnabled, false)
+  assert.equal(settings.activeLevelId, 1)
+  assert.equal(settings.legsWeek, 1)
+  assert.equal(settings.levelPinned, false)
+  assert.equal(settings.historyGrain, 'week')
+  assert.deepEqual(settings.skippedSlots, [])
+  assert.equal(settings.activeWeekId, 'w-seed')
+  assert.equal(settings.weeks.length, 1)
+  assert.equal(settings.weeks[0].id, 'w-seed')
+  assert.equal(settings.weeks[0].name, 'Semana 1')
+  assert.equal(settings.weeks[0].assignments[1], 's1')
+  assert.equal(settings.weeks[0].assignments[4], 's1')
 
   const transient = store.saveSettings({ audioMode: 'transient', volume: -0.2 })
   assert.equal(transient.audioMode, 'transient')
@@ -437,5 +441,199 @@ test('history vacío se puede guardar y el plan semilla no lo pisa', () => {
   store.saveSettings({ activeLevelId: 3 })
   assert.equal(store.listHistory().length, 1)
   assert.equal(store.listHistory()[0].id, 'h2')
+})
+
+test('kindOf de s1 migrada es cardio y strength es null', () => {
+  const s1 = createStore(memory()).get('s1')
+  assert.equal(kindOf(s1), 'cardio')
+  assert.equal(s1.strength, null)
+  assert.deepEqual(s1.cardio, {
+    warmupSec: 300,
+    jogSec: 30,
+    walkSec: 90,
+    blocks: 4,
+    cooldownSec: null,
+  })
+  assert.equal(s1.jogSec, 30)
+})
+
+test('kindOf mixed si hay cardio y strength venues', () => {
+  const store = createStore(memory())
+  const created = store.create({
+    name: 'Mixta',
+    cardio: { warmupSec: 10, jogSec: 10, walkSec: 20, blocks: 2, cooldownSec: null },
+    strength: { venues: ['bars', 'gym'], usePlan: true },
+  })
+  assert.equal(created.ok, true)
+  assert.equal(kindOf(created.routine), 'mixed')
+  assert.deepEqual(created.routine.strength, { venues: ['bars', 'gym'], usePlan: true })
+  assert.equal(created.routine.jogSec, 10)
+})
+
+test('validateRoutine sin partes es ok:false', () => {
+  const empty = validateRoutine({ name: 'Sin partes' })
+  assert.equal(empty.ok, false)
+  assert.equal(empty.errors.parts, 'Al menos cardio o fuerza')
+  const bothNull = validateRoutine({ name: 'Sin partes', cardio: null, strength: null })
+  assert.equal(bothNull.ok, false)
+  assert.equal(bothNull.errors.parts, 'Al menos cardio o fuerza')
+  assert.equal(createStore(memory()).create({ name: 'Sin partes' }).ok, false)
+})
+
+test('legacy plana migra a nested cardio-only sin perder tiempos', () => {
+  const legacy = [{
+    id: 'r-old',
+    name: 'Vieja',
+    warmupSec: 10,
+    jogSec: 20,
+    walkSec: 30,
+    blocks: 2,
+    cooldownSec: 60,
+  }]
+  const storage = memory({ [STORAGE_KEYS.routines]: JSON.stringify(legacy) })
+  const store = createStore(storage)
+  const listed = store.list()
+  assert.equal(listed.length, 1)
+  assert.equal(listed[0].id, 'r-old')
+  assert.equal(listed[0].name, 'Vieja')
+  assert.deepEqual(listed[0].cardio, {
+    warmupSec: 10,
+    jogSec: 20,
+    walkSec: 30,
+    blocks: 2,
+    cooldownSec: 60,
+  })
+  assert.equal(listed[0].strength, null)
+  assert.equal(listed[0].warmupSec, 10)
+  assert.equal(listed[0].jogSec, 20)
+  assert.equal(listed[0].walkSec, 30)
+  assert.equal(listed[0].blocks, 2)
+  assert.equal(listed[0].cooldownSec, 60)
+  assert.equal(kindOf(listed[0]), 'cardio')
+  const persisted = JSON.parse(storage.getItem(STORAGE_KEYS.routines))
+  assert.deepEqual(persisted[0].cardio, listed[0].cardio)
+  assert.equal(persisted[0].strength, null)
+  assert.equal(persisted[0].jogSec, 20)
+  const again = createStore(storage).list()
+  assert.deepEqual(again[0].cardio, listed[0].cardio)
+  assert.equal(again[0].jogSec, 20)
+})
+
+test('list siembra s1 y s2 cardio-only', () => {
+  const listed = createStore(memory()).list()
+  assert.equal(listed.length, 2)
+  assert.equal(listed[0].id, 's1')
+  assert.equal(listed[1].id, 's2')
+  assert.equal(kindOf(listed[0]), 'cardio')
+  assert.equal(kindOf(listed[1]), 'cardio')
+  assert.equal(listed[0].strength, null)
+  assert.equal(listed[1].strength, null)
+  assert.deepEqual(listed[0], SEED_ROUTINES[0])
+  assert.deepEqual(listed[1], SEED_ROUTINES[1])
+})
+
+test('migra scheduleDays a Semana 1 activa con assignments 0–6', () => {
+  const store = createStore(memory())
+  const settings = store.getSettings()
+  assert.equal(settings.activeWeekId, 'w-seed')
+  assert.deepEqual(settings.scheduleDays, [1, 4])
+  assert.equal(resolveRoutineIdForDay(settings, 1), 's1')
+  assert.equal(resolveRoutineIdForDay(settings, 4), 's1')
+  assert.equal(resolveRoutineIdForDay(settings, 2), 's1')
+  assert.equal(activeWeekOf(settings).name, 'Semana 1')
+})
+
+test('día con assignment Lun≠Jue resuelve esa rutina', () => {
+  const store = createStore(memory())
+  store.create({
+    name: 'Jueves cardio',
+    cardio: { warmupSec: 10, jogSec: 10, walkSec: 20, blocks: 2, cooldownSec: null },
+    strength: null,
+  })
+  const jueves = store.list().find((routine) => routine.name === 'Jueves cardio')
+  const settings = store.saveSettings({
+    weeks: [{
+      id: 'w-mix',
+      name: 'Mix',
+      goal: 'Lun mixta Jue cardio',
+      scheduleTime: '07:30',
+      assignments: { 1: 's1', 4: jueves.id },
+    }],
+    activeWeekId: 'w-mix',
+  })
+  assert.equal(resolveRoutineIdForDay(settings, 1), 's1')
+  assert.equal(resolveRoutineIdForDay(settings, 4), jueves.id)
+  assert.equal(resolveRoutineIdForDay(settings, 0), settings.selectedRoutineId)
+  assert.deepEqual(settings.scheduleDays, [1, 4])
+  assert.equal(settings.scheduleTime, '07:30')
+})
+
+test('assignment a id borrado cae a default o null el día', () => {
+  const store = createStore(memory())
+  const created = store.create({
+    name: 'Temporal',
+    cardio: { warmupSec: 10, jogSec: 10, walkSec: 20, blocks: 2, cooldownSec: null },
+  })
+  store.saveSettings({
+    selectedRoutineId: 's1',
+    weeks: [{
+      id: 'w-gone',
+      name: 'Con borrada',
+      goal: '',
+      scheduleTime: '16:30',
+      assignments: { 1: created.routine.id, 4: 'no-existe' },
+    }],
+    activeWeekId: 'w-gone',
+  })
+  assert.equal(store.remove(created.routine.id).ok, true)
+  const settings = store.getSettings()
+  assert.equal(settings.weeks[0].assignments[1], 's1')
+  assert.equal(settings.weeks[0].assignments[4], 's1')
+  assert.equal(resolveRoutineIdForDay(settings, 1), 's1')
+})
+
+test('validateWeek exige nombre y al menos un día; goal ≤60', () => {
+  const empty = validateWeek({ name: '', goal: '', assignments: {} })
+  assert.equal(empty.ok, false)
+  assert.equal(empty.errors.name, '1 a 40 caracteres')
+  assert.equal(empty.errors.days, 'Elegí al menos un día')
+  const long = validateWeek({ name: 'Ok', goal: 'x'.repeat(61), assignments: { 1: 's1' } })
+  assert.equal(long.ok, false)
+  assert.equal(long.errors.goal, 'Hasta 60 caracteres')
+  const ok = validateWeek({ name: 'Semana 2', goal: 'Cuatro salidas', assignments: { 1: 's1' } })
+  assert.equal(ok.ok, true)
+})
+
+test('create fuerza-sola y update plano conserva strength', () => {
+  const store = createStore(memory())
+  const created = store.create({
+    name: 'Mixta',
+    cardio: { warmupSec: 10, jogSec: 10, walkSec: 20, blocks: 2, cooldownSec: null },
+    strength: { venues: ['bars'], usePlan: true },
+  })
+  assert.equal(created.ok, true)
+  const onlyStrength = store.create({
+    name: 'Solo fuerza',
+    cardio: null,
+    strength: { venues: ['gym'], usePlan: true },
+  })
+  assert.equal(onlyStrength.ok, true)
+  assert.equal(kindOf(onlyStrength.routine), 'strength')
+  assert.equal(onlyStrength.routine.cardio, null)
+  assert.equal(onlyStrength.routine.jogSec, undefined)
+
+  const updated = store.update(created.routine.id, {
+    name: 'Mixta',
+    warmupSec: 15,
+    jogSec: 12,
+    walkSec: 20,
+    blocks: 2,
+    cooldownSec: null,
+  })
+  assert.equal(updated.ok, true)
+  assert.equal(kindOf(updated.routine), 'mixed')
+  assert.deepEqual(updated.routine.strength, { venues: ['bars'], usePlan: true })
+  assert.equal(updated.routine.warmupSec, 15)
+  assert.equal(updated.routine.jogSec, 12)
 })
 

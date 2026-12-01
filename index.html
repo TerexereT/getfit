@@ -414,19 +414,18 @@
     <input type="file" id="outing-cover-file" accept="image/*" hidden>
   </section>
 
-  <section class="screen scroll has-tabs" data-screen="rutinas" aria-label="Rutinas avanzadas" hidden>
-    <div class="set-card card glass nopad" style="margin-top:6px">
-      <a class="row-link" id="rutina-prefs-link" href="#rutina">
-        <svg class="lead-i" aria-hidden="true"><use href="#i-cal"/></svg>
-        <div><b>Rutina activa</b><small id="rutina-prefs-name">Mi rutina</small></div>
-        <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
-      </a>
-    </div>
+  <section class="screen scroll has-tabs" data-screen="rutinas" aria-label="Biblioteca de rutinas" hidden>
+    <p class="eyebrow" id="library-eyebrow">Rutina</p>
     <div class="page-head">
-      <h1 class="h1">Rutinas</h1>
+      <h1 class="h1">Biblioteca</h1>
       <button class="icon-btn" type="button" id="routine-filters-toggle" aria-label="Filtros" aria-controls="routine-filters" aria-expanded="false" title="Filtros">
         <svg aria-hidden="true"><use href="#i-filter"/></svg>
       </button>
+    </div>
+    <p class="set-help" id="library-help">Rutinas hechas: cardio, fuerza o ambas. Después las combinás en una semana.</p>
+    <div class="seg view-seg" id="library-view-seg" role="tablist" aria-label="Vista">
+      <a href="#rutinas" data-view-seg="rutinas" aria-current="page">Biblioteca</a>
+      <a href="#rutina" data-view-seg="rutina">Semanas</a>
     </div>
     <div id="routine-filters" class="search-filters" hidden>
       <div class="filter-row">
@@ -436,14 +435,15 @@
     </div>
     <div id="routine-list"></div>
     <div class="list-foot">
-      <a class="btn primary block" id="new-routine" href="#editor/nueva"><svg aria-hidden="true"><use href="#i-plus"/></svg>Nueva rutina</a>
+      <button class="btn primary block" type="button" id="new-routine"><svg aria-hidden="true"><use href="#i-plus"/></svg>Nueva rutina</button>
       <button class="btn ghost block" type="button" id="restore-seeds">Restaurar predefinidas</button>
     </div>
+    <p class="set-help" id="library-foot-help">Al crear elegís solo cardio / solo fuerza / ambas. El ✓ es default para días sin asignación; la semana activa manda.</p>
   </section>
 
   <section class="screen scroll has-tabs" data-screen="editor" aria-label="Editor de rutina" hidden>
     <div class="page-top">
-      <a class="back" href="#rutinas"><svg aria-hidden="true"><use href="#i-back"/></svg>Rutinas</a>
+      <a class="back" href="#rutinas"><svg aria-hidden="true"><use href="#i-back"/></svg>Biblioteca</a>
       <span style="flex:1"></span>
       <button class="btn danger" type="button" id="editor-delete"><svg aria-hidden="true"><use href="#i-trash"/></svg>Eliminar</button>
     </div>
@@ -454,6 +454,7 @@
         <input class="input" id="f-name" maxlength="40" autocomplete="off">
         <p class="err" id="e-name" hidden></p>
       </div>
+      <div id="editor-cardio">
       <div class="field">
         <label for="f-warm">Calentamiento caminando (s)</label>
         <div class="stepper">
@@ -517,6 +518,20 @@
         <div class="r-head"><span class="muted">Vista previa</span><span class="num" id="preview-label"></span></div>
         <div class="tl" id="preview-bar"></div>
       </div>
+      </div>
+      <div id="editor-strength" hidden>
+        <p class="eyebrow section-label" id="l-editor-strength">Fuerza</p>
+        <p class="set-help" id="editor-strength-help">Los ejercicios del plan. Esta rutina elige si hay fuerza y en qué venues.</p>
+        <div class="field">
+          <span class="flabel" id="l-editor-venues">Venues</span>
+          <div class="seg rows multi" id="editor-venues" role="group" aria-labelledby="l-editor-venues">
+            <label><input type="checkbox" name="editor-strength-venue" value="bars">Barras</label>
+            <label><input type="checkbox" name="editor-strength-venue" value="gym">Gym</label>
+            <label><input type="checkbox" name="editor-strength-venue" value="bodyweight">Peso corporal</label>
+          </div>
+          <p class="err" id="e-venues" hidden></p>
+        </div>
+      </div>
       <div class="sticky-actions">
         <a class="btn" href="#rutinas">Cancelar</a>
         <button class="btn primary" type="submit">Guardar</button>
@@ -524,24 +539,29 @@
     </form>
   </section>
 
-  <section class="screen scroll has-tabs" data-screen="rutina" aria-label="Rutina" hidden>
-    <div class="page-top">
-      <a class="back" href="#rutinas"><svg aria-hidden="true"><use href="#i-back"/></svg>Rutinas</a>
+  <section class="screen scroll has-tabs" data-screen="rutina" aria-label="Semanas" hidden>
+    <p class="eyebrow" id="weeks-eyebrow">Rutina</p>
+    <div class="page-head">
+      <h1 class="h1">Semanas</h1>
+      <button class="icon-btn" type="button" id="new-week" aria-label="Nueva semana" title="Nueva">
+        <svg aria-hidden="true"><use href="#i-plus"/></svg>
+      </button>
     </div>
-    <h1 class="h1" style="margin-top:6px">Rutina</h1>
-    <p class="lead muted" style="margin:0 0 16px;font-size:15px">Organizá tu rutina diaria de traslado, cardio y fuerza.</p>
+    <p class="set-help" id="weeks-help">Combiná rutinas de la biblioteca hacia un objetivo. Activá una para Hoy y el calendario.</p>
+    <div class="seg view-seg" id="weeks-view-seg" role="tablist" aria-label="Vista">
+      <a href="#rutinas" data-view-seg="rutinas">Biblioteca</a>
+      <a href="#rutina" data-view-seg="rutina" aria-current="page">Semanas</a>
+    </div>
+    <p class="eyebrow section-label faint">Configuradas</p>
+    <div class="set-card card glass nopad" id="weeks-list"></div>
+    <div class="list-foot">
+      <button class="btn primary block" type="button" id="new-week-cta"><svg aria-hidden="true"><use href="#i-plus"/></svg>Nueva semana</button>
+    </div>
 
-    <div class="cust glass glow" id="prefs-card">
-      <div class="prefs-head">
-        <span class="eyebrow" style="margin:0">Rutina</span>
-        <span class="source-pill" id="prefs-source-pill">Desde las preferencias</span>
-      </div>
-      <div class="pref-block">
-        <label class="set-title" for="pref-routine-name">Rutina:</label>
-        <input class="input" id="pref-routine-name" aria-label="Nombre de la rutina" maxlength="40" placeholder="Mi rutina" autocomplete="off">
-      </div>
-
-      <div class="pref-block">
+    <div class="eyebrow section-label">Desplazamiento</div>
+    <p class="set-help section-help">Setting de perfil, no parte de la rutina de biblioteca.</p>
+    <div class="cust glass" id="prefs-card">
+      <div class="pref-block" style="margin-top:0">
         <span class="set-title" id="l-pref-commute">Desplazamiento</span>
         <p class="set-help">Elegí entre qué lugares te movés.</p>
         <div class="seg rows" role="radiogroup" aria-labelledby="l-pref-commute">
@@ -558,91 +578,6 @@
         <div class="seg multi" role="group" aria-labelledby="l-pref-cmode">
           <label><input type="checkbox" name="pref-cmode" value="walk">Caminata</label>
           <label><input type="checkbox" name="pref-cmode" value="jog">Trote suave</label>
-        </div>
-      </div>
-      <div class="pref-block">
-        <span class="set-title" id="l-pref-cardio">Cardio</span>
-        <p class="set-help">Elegí una opción para el bloque de cardio de tu jornada.</p>
-        <div class="seg rows" role="radiogroup" aria-labelledby="l-pref-cardio">
-          <label><input type="radio" name="pref-cardio" value="none">Sin cardio</label>
-          <label><input type="radio" name="pref-cardio" value="outdoor_intervals">Intervalos al aire libre</label>
-          <label><input type="radio" name="pref-cardio" value="outdoor_steady">Continuo al aire libre</label>
-          <label><input type="radio" name="pref-cardio" value="machine">Cinta / máquina</label>
-        </div>
-      </div>
-      <div class="pref-block">
-        <span class="set-title" id="l-pref-strength">Fuerza</span>
-        <p class="set-help">Marcá dónde o cómo entrenás. Las opciones forman un solo bloque de fuerza.</p>
-        <div class="seg rows multi" role="group" aria-labelledby="l-pref-strength">
-          <label><input type="checkbox" name="pref-strength" value="bars">Barras</label>
-          <label><input type="checkbox" name="pref-strength" value="gym">Gym</label>
-          <label><input type="checkbox" name="pref-strength" value="bodyweight">Peso corporal</label>
-        </div>
-      </div>
-      <div class="pref-block" id="pref-order-wrap">
-        <span class="set-title" id="l-pref-order">Orden de bloques</span>
-        <p class="set-help">Elegí qué bloque va primero o hacé uno solo.</p>
-        <div class="seg rows" role="radiogroup" aria-labelledby="l-pref-order">
-          <label><input type="radio" name="pref-order" value="cardio_then_strength">Cardio ↔ fuerza</label>
-          <label><input type="radio" name="pref-order" value="strength_then_cardio">Fuerza ↔ cardio</label>
-          <label><input type="radio" name="pref-order" value="commute_only">Solo desplazamiento</label>
-          <label><input type="radio" name="pref-order" value="strength_only">Solo fuerza</label>
-          <label><input type="radio" name="pref-order" value="cardio_only">Solo cardio</label>
-        </div>
-      </div>
-      <div class="pref-block">
-        <span class="set-title" id="l-pref-time">Tiempo total</span>
-        <div class="seg" role="radiogroup" aria-labelledby="l-pref-time">
-          <label><input type="radio" name="pref-time" value="20">20</label>
-          <label><input type="radio" name="pref-time" value="30">30</label>
-          <label><input type="radio" name="pref-time" value="45">45</label>
-          <label><input type="radio" name="pref-time" value="60">60</label>
-        </div>
-      </div>
-      <div class="pref-block">
-        <span class="set-title" id="l-pref-intensity">Dificultad</span>
-        <p class="set-help">Elegí el nivel general del entrenamiento.</p>
-        <div class="seg difficulty" role="radiogroup" aria-labelledby="l-pref-intensity">
-          <label><input type="radio" name="pref-intensity" value="easy"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><path d="M12 8v6m-4 7 4-7 4 7M7 12h10"/></svg>Base</label>
-          <label><input type="radio" name="pref-intensity" value="firm"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10v4m3-6v8m12-8v8m3-6v4M6 12h12"/></svg>Media</label>
-          <label><input type="radio" name="pref-intensity" value="hard"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="15" cy="4" r="2"/><path d="m7 9 5-1 3 4 5 1m-8-5-3 6 5 2-2 5m-3-7-3 4H3"/></svg>Alta</label>
-        </div>
-      </div>
-      <div class="pref-block">
-        <label class="set-title" for="pref-days">Días por semana</label>
-        <div class="field" style="margin:8px 0 0">
-          <input class="input num" id="pref-days" inputmode="numeric" min="1" max="7" value="3" aria-describedby="pref-days-help">
-          <p class="set-help" id="pref-days-help">Elegí de 1 a 7 días. Podés ajustar cada día en Calendario.</p>
-        </div>
-      </div>
-      <div class="outing-card" id="prefs-manual" hidden>
-        <p class="set-help" id="outing-status" style="margin:0">Estás usando una rutina del editor libre.</p>
-        <button class="btn ghost block" type="button" id="prefs-reset-manual" hidden style="margin-top:10px;min-height:44px">Volver a las preferencias</button>
-      </div>
-    </div>
-
-    <div class="eyebrow section-label">Calendario</div>
-    <p class="set-help section-help">Elegí los días y la hora de tus salidas.</p>
-    <div class="set-card card glass">
-      <span class="set-title" id="l-days">Días de salida</span>
-      <div class="days" role="group" aria-labelledby="l-days" style="margin-top:10px">
-        <label><input type="checkbox" name="sched-day" value="1">Lun</label>
-        <label><input type="checkbox" name="sched-day" value="2">Mar</label>
-        <label><input type="checkbox" name="sched-day" value="3">Mié</label>
-        <label><input type="checkbox" name="sched-day" value="4">Jue</label>
-        <label><input type="checkbox" name="sched-day" value="5">Vie</label>
-        <label><input type="checkbox" name="sched-day" value="6">Sáb</label>
-        <label><input type="checkbox" name="sched-day" value="0">Dom</label>
-      </div>
-      <p class="hint set-help">Dejar un día sin trote entre salidas. Un tercer día suave no alarga intervalos ni piernas.</p>
-    </div>
-    <div class="set-card card glass" style="margin-top:10px">
-      <div class="field time-field" style="margin:0">
-        <span class="set-title" id="l-hora">Hora (America/Montevideo)</span>
-        <div class="time-row" role="group" aria-labelledby="l-hora">
-          <select id="hora-h" aria-label="Hora"></select>
-          <span class="time-sep" aria-hidden="true">:</span>
-          <select id="hora-m" aria-label="Minutos"></select>
         </div>
       </div>
     </div>
@@ -757,15 +692,50 @@
     <div class="set-card card glass nopad">
       <a class="row-link" href="#rutinas">
         <svg class="lead-i" aria-hidden="true"><use href="#i-list"/></svg>
-        <div><b>Ver rutinas</b><small>Editá los intervalos y bloques de tus rutinas guardadas.</small></div>
+        <div><b>Ver biblioteca</b><small>Rutinas hechas: cardio, fuerza o ambas.</small></div>
         <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
       </a>
       <a class="row-link" href="#editor/nueva">
         <svg class="lead-i" aria-hidden="true"><use href="#i-plus"/></svg>
-        <div><b>Nueva rutina</b><small>Creá tus propios intervalos y bloques.</small></div>
+        <div><b>Nueva rutina</b><small>Elegí solo cardio, solo fuerza o ambas.</small></div>
         <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
       </a>
     </div>
+  </section>
+
+  <section class="screen scroll has-tabs" data-screen="semana" aria-label="Editor de semana" hidden>
+    <div class="page-top">
+      <a class="back" href="#rutina" id="week-back"><svg aria-hidden="true"><use href="#i-back"/></svg>Semanas</a>
+      <span style="flex:1"></span>
+      <button class="btn danger" type="button" id="week-delete"><svg aria-hidden="true"><use href="#i-trash"/></svg>Eliminar</button>
+    </div>
+    <h1 class="h1 editor-title" id="week-title">Nueva semana</h1>
+    <p class="set-help" id="week-edit-help" style="margin-bottom:16px">Elegí rutinas ya hechas de la biblioteca para cada día de salida.</p>
+    <form id="week-form">
+      <div class="field">
+        <label for="week-name">Nombre</label>
+        <input class="input" id="week-name" maxlength="40" autocomplete="off">
+        <p class="err" id="e-week-name" hidden></p>
+      </div>
+      <div class="field">
+        <label for="week-goal">Objetivo</label>
+        <textarea class="input" id="week-goal" maxlength="60" rows="2"></textarea>
+        <p class="hint" id="week-goal-hint">Texto corto (≤60). No es coaching ni meta cuantitativa.</p>
+        <p class="err" id="e-week-goal" hidden></p>
+      </div>
+      <div class="field">
+        <label for="week-time">Hora de salida</label>
+        <input class="input" id="week-time" type="time" value="16:30">
+        <p class="hint">Compartida para los días activos de esta semana. America/Montevideo.</p>
+      </div>
+      <p class="eyebrow section-label faint">Días → rutina de biblioteca</p>
+      <p class="err" id="e-week-days" hidden></p>
+      <div id="week-days"></div>
+      <div class="sticky-actions">
+        <a class="btn" href="#rutina">Cancelar</a>
+        <button class="btn primary" type="submit" id="week-save">Guardar semana</button>
+      </div>
+    </form>
   </section>
 
   <section class="screen scroll has-tabs" data-screen="perfil" aria-label="Perfil" hidden>
@@ -880,7 +850,7 @@
         <svg aria-hidden="true"><use href="#i-back"/></svg>
       </a>
     </div>
-    <p class="muted" style="margin:0 0 8px;font-size:15px">Tema, sonido, permisos y este dispositivo. Calendario y plan están en Rutina.</p>
+    <p class="muted" style="margin:0 0 8px;font-size:15px">Tema, sonido, permisos y este dispositivo. Semanas y plan están en Rutina.</p>
 
     <div class="eyebrow section-label">Tema</div>
     <fieldset class="set-card card glass" id="profile-theme" aria-labelledby="theme-title">
@@ -1158,6 +1128,18 @@
     <div class="dlg-actions">
       <button class="btn" type="button" data-close>Cancelar</button>
       <button class="btn danger-fill" type="button" id="profile-delete-confirm">Eliminar</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="dlg-kind" role="dialog" aria-modal="true" aria-labelledby="dlg-kind-t" aria-describedby="dlg-kind-copy" hidden>
+  <div class="modal-card">
+    <h2 id="dlg-kind-t">Nueva rutina</h2>
+    <p id="dlg-kind-copy">Elegí qué partes incluye. Después editás intervalos y/o venues.</p>
+    <div class="dlg-actions stack">
+      <button class="btn ghost block" type="button" id="kind-cardio" data-new-kind="cardio">Solo cardio</button>
+      <button class="btn ghost block" type="button" id="kind-strength" data-new-kind="strength">Solo fuerza</button>
+      <button class="btn primary block" type="button" id="kind-mixed" data-new-kind="mixed">Cardio + fuerza</button>
+      <button class="btn ghost block" type="button" data-close id="kind-cancel">Cancelar</button>
     </div>
   </div>
 </div>

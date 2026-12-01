@@ -119,10 +119,9 @@ test('Agregar partner: #spoter-add sobre #spoter-live y #dlg-spoter-pick', () =>
   assert.match(manage, /Quitar partner/)
 })
 
-test('Calendario, Señales, Partner, Plan activo y Editor libre viven en Rutina', () => {
+test('Semanas, Señales, Partner, Plan activo y Editor libre viven en Rutina', () => {
   const rutina = section('rutina')
-  assert.match(rutina, /class="back" href="#rutinas"/)
-  assert.match(rutina, />Calendario</)
+  assert.match(rutina, />Semanas</)
   assert.match(rutina, />Señales</)
   assert.match(rutina, />Partner</)
   assert.match(rutina, />Asociar usuario</)
@@ -133,18 +132,15 @@ test('Calendario, Señales, Partner, Plan activo y Editor libre viven en Rutina'
   assert.doesNotMatch(rutina, /Referencia del carrusel|>Spoter<|>Tu plan</)
   assert.match(rutina, />Editor libre</)
   assert.match(rutina, />Entre etapas</)
-  for (const id of ['sched-day', 'hora-h', 'hora-m', 'reminders-enabled', 'plan-active', 'prefs-reset-manual', 'spoter-on', 'spoter-bro', 'spoter-save']) {
+  for (const id of ['weeks-list', 'new-week', 'new-week-cta', 'reminders-enabled', 'plan-active', 'spoter-on', 'spoter-bro', 'spoter-save']) {
     assert.ok(rutina.includes(`id="${id}"`) || rutina.includes(`name="${id}"`), id)
   }
-  assert.ok(rutina.includes('href="#rutinas"'))
-  assert.match(rutina, /Volver a las preferencias/)
-  assert.match(rutina, /id="pref-routine-name"/)
   assert.match(rutina, /type="checkbox" name="pref-cmode"/)
-  assert.match(rutina, /type="checkbox" name="pref-strength"/)
-  assert.deepEqual([...rutina.matchAll(/name="pref-intensity" value="(\w+)".*?<\/svg>(\w+)<\/label>/g)].map((match) => match.slice(1)), [
-    ['easy', 'Base'], ['firm', 'Media'], ['hard', 'Alta'],
-  ])
+  assert.doesNotMatch(rutina, /id="pref-routine-name"/)
+  assert.doesNotMatch(rutina, /name="pref-cardio"/)
+  assert.doesNotMatch(rutina, /name="sched-day"/)
   assert.match(rutina, /href="#editor\/nueva"/)
+  assert.match(rutina, /id="library-view-seg"|id="weeks-view-seg"/)
 })
 
 test('Historial tiene grano y jornada no es tab', () => {
@@ -200,15 +196,54 @@ test('Tabbar de 5 y diálogo de jornada', () => {
   assert.match(jornada, /data-close/)
 })
 
-test('Lista de rutinas tiene tarjeta a preferencias y no enlace atrás', () => {
+test('Lista de rutinas tiene seg Biblioteca/Semanas y no enlace atrás', () => {
   const rutinas = section('rutinas')
-  assert.match(rutinas, /id="rutina-prefs-link"[^>]*href="#rutina"/)
+  assert.match(rutinas, /id="library-view-seg"/)
+  assert.match(rutinas, />Biblioteca</)
+  assert.match(rutinas, />Semanas</)
+  assert.doesNotMatch(rutinas, />Rutina activa</)
+  assert.doesNotMatch(rutinas, />Calendario y señales</)
   assert.doesNotMatch(rutinas, /class="back"/)
   assert.ok(rutinas.includes('id="routine-filters-toggle"'))
   assert.ok(rutinas.includes('id="routine-filters"'))
   assert.ok(rutinas.includes('id="routine-filter-chips"'))
+  assert.ok(rutinas.includes('id="library-help"'))
+  assert.ok(rutinas.includes('id="new-routine"'))
   assert.doesNotMatch(rutinas, /name="routine-filter"/)
   assert.doesNotMatch(rutinas, /role="radiogroup" aria-label="Filtrar rutinas"/)
+})
+
+test('Editor de semana es pantalla con ids de nombre, goal, hora y días', () => {
+  const semana = section('semana')
+  assert.ok(semana.includes('id="week-back"'))
+  assert.match(semana, /href="#rutina"/)
+  for (const id of ['week-title', 'week-form', 'week-name', 'week-goal', 'week-time', 'week-days', 'week-save', 'week-delete']) {
+    assert.ok(semana.includes(`id="${id}"`), id)
+  }
+  assert.match(semana, /maxlength="60"/)
+  assert.match(semana, /type="time"/)
+})
+
+test('Editor por partes y diálogo de kind de biblioteca', () => {
+  const editor = section('editor')
+  assert.ok(editor.includes('id="editor-cardio"'))
+  assert.ok(editor.includes('id="editor-strength"'))
+  assert.ok(editor.includes('id="editor-venues"'))
+  assert.ok(editor.includes('id="editor-strength-help"'))
+  assert.match(editor, /name="editor-strength-venue"/)
+  assert.match(editor, /ejercicios del plan/)
+  const kindStart = html.indexOf('id="dlg-kind"')
+  const lastStart = html.indexOf('id="dlg-last"')
+  assert.ok(kindStart >= 0 && kindStart < lastStart)
+  const kind = html.slice(kindStart, lastStart)
+  assert.ok(kind.includes('id="dlg-kind-t"'))
+  assert.ok(kind.includes('id="kind-cardio"'))
+  assert.ok(kind.includes('id="kind-strength"'))
+  assert.ok(kind.includes('id="kind-mixed"'))
+  assert.ok(kind.includes('id="kind-cancel"'))
+  assert.match(kind, /data-new-kind="cardio"/)
+  assert.match(kind, /data-new-kind="strength"/)
+  assert.match(kind, /data-new-kind="mixed"/)
 })
 
 test('Editor anida enfriamiento bajo Libre/Con duración', () => {

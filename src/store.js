@@ -1,7 +1,7 @@
 import { STORAGE_KEYS } from './config.js'
 import { seedCalendar, addSoftDay } from './calendar.js'
 import { GENERIC_PLAN, snapshotPlan } from './plan.js'
-import { SEED_ROUTINES } from './routine.js'
+import { SEED_ROUTINES, cardioOf } from './routine.js'
 import { bumpUpdatedAt, SYNC_FIELDS } from './sync.js'
 
 const MSG_INT = 'Debe ser un número entero'
@@ -9,14 +9,71 @@ const MSG_SEC = 'Entre 5 y 1800 s'
 const MSG_WARM = 'Entre 0 y 1800 s'
 const MSG_BLOCKS = 'Entre 1 y 20'
 const MSG_NAME = '1 a 40 caracteres'
+const MSG_PARTS = 'Al menos cardio o fuerza'
+const MSG_VENUES = 'Debe ser un array'
+const MSG_USE_PLAN = 'Requerido'
+const STRENGTH_VENUES = ['bars', 'gym', 'bodyweight']
 const DEFAULT_VOLUME = 0.8
 const DEFAULT_SCHEDULE_DAYS = [1, 4]
 const DEFAULT_SCHEDULE_TIME = '16:30'
+const DEFAULT_WEEK_NAME = 'Semana 1'
+const DEFAULT_WEEK_ID = 'w-seed'
+const WEEK_GOAL_MAX = 60
+
+/** Claves 0–6 = `Date.getUTCDay()` / `calendar.plannedSlots` (Dom=0, Lun=1 … Sáb=6).
+ * El plan escribió 1–7; el repo ya usa 0–6 (default lun/jue = `[1, 4]`). */
+export const WEEKDAY_ORDER = Object.freeze([1, 2, 3, 4, 5, 6, 0])
+export const WEEKDAY_NAMES = Object.freeze({
+  0: 'Domingo',
+  1: 'Lunes',
+  2: 'Martes',
+  3: 'Miércoles',
+  4: 'Jueves',
+  5: 'Viernes',
+  6: 'Sábado',
+})
+export const WEEKDAY_SHORT = Object.freeze({
+  0: 'Dom',
+  1: 'Lun',
+  2: 'Mar',
+  3: 'Mié',
+  4: 'Jue',
+  5: 'Vie',
+  6: 'Sáb',
+})
 
 function integerInRange(value, min, max, rangeMessage) {
   if (typeof value !== 'number' || !Number.isInteger(value)) return MSG_INT
   if (value < min || value > max) return rangeMessage
   return null
+}
+
+function validateCardioFields(cardio, errors) {
+  const warmup = integerInRange(cardio.warmupSec, 0, 1800, MSG_WARM)
+  if (warmup) errors.warmupSec = warmup
+  const jog = integerInRange(cardio.jogSec, 5, 1800, MSG_SEC)
+  if (jog) errors.jogSec = jog
+  const walk = integerInRange(cardio.walkSec, 5, 1800, MSG_SEC)
+  if (walk) errors.walkSec = walk
+  const blocks = integerInRange(cardio.blocks, 1, 20, MSG_BLOCKS)
+  if (blocks) errors.blocks = blocks
+  if (cardio.cooldownSec !== null) {
+    const cooldown = integerInRange(cardio.cooldownSec, 5, 1800, MSG_SEC)
+    if (cooldown) errors.cooldownSec = cooldown
+  }
+}
+
+function sanitizeStrength(raw) {
+  if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const incoming = Array.isArray(raw.venues) ? raw.venues : []
+  const venues = [...new Set(incoming.filter((value) => STRENGTH_VENUES.includes(value)))]
+  return { venues, usePlan: true }
+}
+
+function needsMigration(raw) {
+  if (!raw || typeof raw !== 'object') return true
+  return !Object.prototype.hasOwnProperty.call(raw, 'cardio')
+    || !Object.prototype.hasOwnProperty.call(raw, 'strength')
 }
 
 /** Puro: no lee ni escribe almacenamiento. */
@@ -26,45 +83,44 @@ export function validateRoutine(routine) {
   if (typeof source.name !== 'string' || source.name.trim().length < 1 || source.name.trim().length > 40) {
     errors.name = MSG_NAME
   }
-  const warmup = integerInRange(source.warmupSec, 0, 1800, MSG_WARM)
-  if (warmup) errors.warmupSec = warmup
-  const jog = integerInRange(source.jogSec, 5, 1800, MSG_SEC)
-  if (jog) errors.jogSec = jog
-  const walk = integerInRange(source.walkSec, 5, 1800, MSG_SEC)
-  if (walk) errors.walkSec = walk
-  const blocks = integerInRange(source.blocks, 1, 20, MSG_BLOCKS)
-  if (blocks) errors.blocks = blocks
-  if (source.cooldownSec !== null) {
-    const cooldown = integerInRange(source.cooldownSec, 5, 1800, MSG_SEC)
-    if (cooldown) errors.cooldownSec = cooldown
+  const cardio = cardioOf(source)
+  const hasCardio = cardio != null
+  const hasStrength = source.strength != null && typeof source.strength === 'object' && !Array.isArray(source.strength)
+  if (!hasCardio && !hasStrength) errors.parts = MSG_PARTS
+  if (hasCardio) validateCardioFields(cardio, errors)
+  if (hasStrength) {
+    if (!Array.isArray(source.strength.venues)) errors.venues = MSG_VENUES
+    else if (source.strength.venues.length < 1) errors.venues = 'Elegí al menos un lugar'
+    if (source.strength.usePlan !== true) errors.usePlan = MSG_USE_PLAN
   }
   return { ok: Object.keys(errors).length === 0, errors }
 }
 
 function cloneRoutine(routine) {
-  return {
+  const cardio = cardioOf(routine)
+  const strength = sanitizeStrength(routine?.strength)
+  const cloned = {
     id: routine?.id,
     name: routine?.name,
-    warmupSec: routine?.warmupSec,
-    jogSec: routine?.jogSec,
-    walkSec: routine?.walkSec,
-    blocks: routine?.blocks,
-    cooldownSec: routine?.cooldownSec ?? null,
+    cardio,
+    strength,
   }
+  if (cardio) Object.assign(cloned, cardio)
+  return cloned
 }
 
 function seedCopies() {
-  return SEED_ROUTINES.map((routine) => ({ ...routine }))
+  return SEED_ROUTINES.map((routine) => cloneRoutine(routine))
 }
 
 function fieldsOf(data) {
+  const cardio = cardioOf(data)
+  const strength = sanitizeStrength(data.strength)
   return {
     name: data.name.trim(),
-    warmupSec: data.warmupSec,
-    jogSec: data.jogSec,
-    walkSec: data.walkSec,
-    blocks: data.blocks,
-    cooldownSec: data.cooldownSec,
+    cardio,
+    strength,
+    ...(cardio || {}),
   }
 }
 
@@ -105,19 +161,41 @@ function sanitizeSettings(raw, routines) {
     ? source.historyGrain
     : 'week'
   const skippedSlots = sanitizeSkippedSlots(source.skippedSlots)
+  const routineIds = new Set(ids)
+  let weeks = sanitizeWeeks(source.weeks, scheduleDays, scheduleTime, routineIds, selectedRoutineId)
+  let activeWeekId = typeof source.activeWeekId === 'string' && weeks.some((week) => week.id === source.activeWeekId)
+    ? source.activeWeekId
+    : weeks[0].id
+  if (source.__syncScheduleToWeek) {
+    const index = weeks.findIndex((week) => week.id === activeWeekId)
+    const at = index >= 0 ? index : 0
+    const current = weeks[at]
+    weeks = weeks.map((week, position) => {
+      if (position !== at) return week
+      const next = { ...current, assignments: { ...current.assignments } }
+      next.assignments = assignmentsFromDays(scheduleDays, current.assignments, selectedRoutineId)
+      next.scheduleTime = scheduleTime
+      return next
+    })
+    activeWeekId = weeks[at].id
+  }
+  const activeWeek = weeks.find((week) => week.id === activeWeekId) || weeks[0]
+  const derivedDays = daysFromAssignments(activeWeek.assignments)
   return {
     audioMode,
     volume,
     selectedRoutineId,
     engine,
-    scheduleDays,
-    scheduleTime,
+    scheduleDays: derivedDays.length ? derivedDays : DEFAULT_SCHEDULE_DAYS.slice(),
+    scheduleTime: activeWeek.scheduleTime || scheduleTime,
     remindersEnabled,
     activeLevelId,
     legsWeek,
     levelPinned,
     historyGrain,
     skippedSlots,
+    weeks,
+    activeWeekId: activeWeek.id,
   }
 }
 
@@ -149,6 +227,139 @@ function sanitizeScheduleTime(value) {
   const minute = Number(match[2])
   if (hour > 23 || minute > 59) return DEFAULT_SCHEDULE_TIME
   return `${String(hour).padStart(2, '0')}:${match[2]}`
+}
+
+function assignmentOf(assignments, day) {
+  if (!assignments || typeof assignments !== 'object') return null
+  const value = assignments[day] ?? assignments[String(day)]
+  return typeof value === 'string' && value ? value : null
+}
+
+function sanitizeAssignments(raw, routineIds, fallbackId) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const assignments = {}
+  for (let day = 0; day <= 6; day += 1) {
+    const value = assignmentOf(source, day)
+    if (!value) continue
+    if (routineIds.has(value)) assignments[day] = value
+    else if (fallbackId && routineIds.has(fallbackId)) assignments[day] = fallbackId
+  }
+  return assignments
+}
+
+function daysFromAssignments(assignments) {
+  const days = []
+  for (let day = 0; day <= 6; day += 1) {
+    if (assignmentOf(assignments, day)) days.push(day)
+  }
+  return days
+}
+
+function assignmentsFromDays(days, previous, fallbackId) {
+  const wanted = new Set(Array.isArray(days) ? days.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6) : [])
+  const assignments = {}
+  for (const day of wanted) {
+    const kept = assignmentOf(previous, day)
+    assignments[day] = kept || fallbackId
+    if (!assignments[day]) delete assignments[day]
+  }
+  return assignments
+}
+
+function seedWeek(scheduleDays, scheduleTime, routineId) {
+  const days = Array.isArray(scheduleDays) && scheduleDays.length ? scheduleDays : DEFAULT_SCHEDULE_DAYS
+  const assignments = {}
+  if (routineId) {
+    for (const day of days) {
+      if (Number.isInteger(day) && day >= 0 && day <= 6) assignments[day] = routineId
+    }
+  }
+  if (!Object.keys(assignments).length && routineId) {
+    for (const day of DEFAULT_SCHEDULE_DAYS) assignments[day] = routineId
+  }
+  return {
+    id: DEFAULT_WEEK_ID,
+    name: DEFAULT_WEEK_NAME,
+    goal: '',
+    scheduleTime: sanitizeScheduleTime(scheduleTime),
+    assignments,
+  }
+}
+
+function newWeekId(weeks) {
+  const used = new Set((Array.isArray(weeks) ? weeks : []).map((week) => week.id))
+  let id = ''
+  do {
+    const stamp = Date.now().toString(36)
+    const rand = Math.random().toString(36).slice(2, 8).padEnd(6, '0')
+    id = `w-${stamp}-${rand}`
+  } while (used.has(id))
+  return id
+}
+
+function sanitizeWeek(raw, routineIds, fallbackId, usedIds) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const name = typeof source.name === 'string' ? source.name.trim().slice(0, 40) : ''
+  const goal = typeof source.goal === 'string' ? source.goal.trim().slice(0, WEEK_GOAL_MAX) : ''
+  let id = typeof source.id === 'string' ? source.id.trim() : ''
+  if (!id || usedIds.has(id)) id = newWeekId([...usedIds].map((value) => ({ id: value })))
+  usedIds.add(id)
+  let assignments = sanitizeAssignments(source.assignments, routineIds, fallbackId)
+  if (!Object.keys(assignments).length && fallbackId && routineIds.has(fallbackId)) {
+    for (const day of DEFAULT_SCHEDULE_DAYS) assignments[day] = fallbackId
+  }
+  return {
+    id,
+    name: name || DEFAULT_WEEK_NAME,
+    goal,
+    scheduleTime: sanitizeScheduleTime(source.scheduleTime),
+    assignments,
+  }
+}
+
+function sanitizeWeeks(rawWeeks, scheduleDays, scheduleTime, routineIds, fallbackId) {
+  const usedIds = new Set()
+  const weeks = Array.isArray(rawWeeks)
+    ? rawWeeks
+      .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+      .map((item) => sanitizeWeek(item, routineIds, fallbackId, usedIds))
+    : []
+  if (!weeks.length) return [seedWeek(scheduleDays, scheduleTime, fallbackId)]
+  return weeks
+}
+
+/** Semana activa del blob de settings (o la primera). */
+export function activeWeekOf(settings) {
+  const weeks = Array.isArray(settings?.weeks) ? settings.weeks : []
+  if (!weeks.length) return null
+  return weeks.find((week) => week.id === settings.activeWeekId) || weeks[0]
+}
+
+/**
+ * Día 0–6 → routineId de la semana activa, o `selectedRoutineId` si el día no tiene assignment.
+ * @param {{weeks?:object[], activeWeekId?:string, selectedRoutineId?:string}} settings
+ * @param {number} day
+ */
+export function resolveRoutineIdForDay(settings, day) {
+  const key = Number(day)
+  const week = activeWeekOf(settings)
+  const assigned = assignmentOf(week?.assignments, key)
+  if (assigned) return assigned
+  return typeof settings?.selectedRoutineId === 'string' ? settings.selectedRoutineId : null
+}
+
+export function validateWeek(week) {
+  const source = week && typeof week === 'object' ? week : {}
+  const errors = {}
+  if (typeof source.name !== 'string' || source.name.trim().length < 1 || source.name.trim().length > 40) {
+    errors.name = MSG_NAME
+  }
+  if (typeof source.goal === 'string' && source.goal.trim().length > WEEK_GOAL_MAX) {
+    errors.goal = `Hasta ${WEEK_GOAL_MAX} caracteres`
+  }
+  const assignments = source.assignments && typeof source.assignments === 'object' ? source.assignments : {}
+  if (daysFromAssignments(assignments).length < 1) errors.days = 'Elegí al menos un día'
+  return { ok: Object.keys(errors).length === 0, errors }
 }
 
 /**
@@ -190,7 +401,9 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
       writeRoutines(seeds)
       return seeds.map(cloneRoutine)
     }
-    return found.map(cloneRoutine)
+    const migrated = found.map(cloneRoutine)
+    if (found.some(needsMigration)) writeRoutines(migrated)
+    return migrated
   }
 
   function get(id) {
@@ -213,13 +426,18 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
   }
 
   function update(id, data) {
-    const result = validateRoutine(data)
-    if (!result.ok) return { ok: false, errors: result.errors }
     const before = domainFingerprint()
     const routines = list()
     const index = routines.findIndex((routine) => routine.id === id)
     if (index < 0) return { ok: false, error: 'Rutina no encontrada' }
-    const routine = { ...fieldsOf(data), id }
+    // Drafts planos del editor (solo intervalos) no mandan `strength`: conservar la parte existente.
+    const incoming = data && typeof data === 'object' ? data : {}
+    const merged = 'strength' in incoming
+      ? incoming
+      : { ...incoming, strength: routines[index].strength }
+    const result = validateRoutine(merged)
+    if (!result.ok) return { ok: false, errors: result.errors }
+    const routine = { ...fieldsOf(merged), id }
     routines[index] = routine
     writeRoutines(routines)
     bumpIfChanged(before)
@@ -251,7 +469,13 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
   function saveSettings(patch) {
     const extra = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {}
     const before = domainFingerprint()
-    const clean = sanitizeSettings({ ...readSettings(), ...extra }, list())
+    const merged = { ...readSettings(), ...extra }
+    if (!Object.prototype.hasOwnProperty.call(extra, 'weeks')
+      && (Object.prototype.hasOwnProperty.call(extra, 'scheduleDays')
+        || Object.prototype.hasOwnProperty.call(extra, 'scheduleTime'))) {
+      merged.__syncScheduleToWeek = true
+    }
+    const clean = sanitizeSettings(merged, list())
     writeSettings(clean)
     bumpIfChanged(before)
     return clean
@@ -276,13 +500,12 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
   function duplicate(id) {
     const routine = get(id)
     if (!routine) return { ok: false, error: 'Rutina no encontrada' }
+    const cardio = cardioOf(routine)
     return create({
       name: `${routine.name} (copia)`.slice(0, 40),
-      warmupSec: routine.warmupSec,
-      jogSec: routine.jogSec,
-      walkSec: routine.walkSec,
-      blocks: routine.blocks,
-      cooldownSec: routine.cooldownSec,
+      cardio,
+      strength: routine.strength,
+      ...(cardio || {}),
     })
   }
 
@@ -290,7 +513,7 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
     const before = domainFingerprint()
     const routines = list()
     for (const seed of SEED_ROUTINES) {
-      const copy = { ...seed }
+      const copy = cloneRoutine(seed)
       const index = routines.findIndex((routine) => routine.id === seed.id)
       if (index >= 0) routines[index] = copy
       else routines.push(copy)

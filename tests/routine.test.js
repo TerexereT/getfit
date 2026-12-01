@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SEED_ROUTINES, buildTimeline, buildWalkOnlyTimeline, totalFixedMs, positionAt, cuesFor } from '../src/routine.js'
+import { SEED_ROUTINES, buildTimeline, buildWalkOnlyTimeline, totalFixedMs, positionAt, cuesFor, kindOf, cardioOf, sessionModeOf } from '../src/routine.js'
 
 const s1 = SEED_ROUTINES.find((routine) => routine.id === 's1')
 const s2 = SEED_ROUTINES.find((routine) => routine.id === 's2')
@@ -194,4 +194,55 @@ test('B12 un trote de 2 s solo emite los cues que caben desde su inicio', () => 
     const index = Number(cue.id.split('-')[0])
     assert.ok(cue.atMs >= tl[index].startMs)
   }
+})
+
+test('seeds s1 y s2 son cardio-only con strength null', () => {
+  assert.equal(SEED_ROUTINES.length, 2)
+  for (const seed of SEED_ROUTINES) {
+    assert.equal(seed.strength, null)
+    assert.ok(seed.cardio)
+    assert.equal(kindOf(seed), 'cardio')
+    assert.deepEqual(cardioOf(seed), {
+      warmupSec: seed.warmupSec,
+      jogSec: seed.jogSec,
+      walkSec: seed.walkSec,
+      blocks: seed.blocks,
+      cooldownSec: seed.cooldownSec,
+    })
+  }
+  assert.equal(s1.cardio.jogSec, 30)
+  assert.equal(s2.cardio.jogSec, 45)
+})
+
+test('kindOf de s1 es cardio', () => {
+  assert.equal(kindOf(s1), 'cardio')
+  assert.equal(s1.strength, null)
+})
+
+test('kindOf mixed si hay cardio y strength', () => {
+  assert.equal(kindOf({
+    id: 'm1',
+    name: 'Mixta',
+    cardio: { warmupSec: 300, jogSec: 30, walkSec: 90, blocks: 4, cooldownSec: null },
+    strength: { venues: ['bars'], usePlan: true },
+  }), 'mixed')
+})
+
+test('kindOf strength-only y buildTimeline vacío si cardio null', () => {
+  const strengthOnly = {
+    id: 'f1',
+    name: 'Solo fuerza',
+    cardio: null,
+    strength: { venues: ['bars'], usePlan: true },
+    warmupSec: 300,
+    jogSec: 30,
+    walkSec: 90,
+    blocks: 4,
+    cooldownSec: null,
+  }
+  assert.equal(kindOf(strengthOnly), 'strength')
+  assert.equal(cardioOf(strengthOnly), null)
+  assert.deepEqual(buildTimeline(strengthOnly), [])
+  assert.equal(sessionModeOf(strengthOnly), 'strength-only')
+  assert.equal(sessionModeOf(s1), 'intervals')
 })
