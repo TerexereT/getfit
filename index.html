@@ -885,8 +885,6 @@
         <label><input type="radio" name="mode" id="mode-transient" value="transient">Bajar música</label>
       </div>
       <p class="set-help" id="mode-unsupported" hidden>No soportado en este navegador</p>
-      <p class="set-help"><b>Mezclar:</b> los pitidos suenan encima de la música. Con el interruptor de silencio del iPhone, iOS también silencia los pitidos (límite del sistema).<br><b>Bajar música:</b> intenta bajar otras apps un instante; en algunos iPhone puede no sonar.</p>
-      <div class="note"><svg aria-hidden="true"><use href="#i-info"/></svg><span>iOS no permite a la vez ignorar el silencio y dejar la música: si necesitás pitidos con silencio, la música se pausa; si querés la música, usá Mezclar y volumen del sistema (no el interruptor).</span></div>
       <div style="margin-top:18px">
         <span class="set-title" id="l-engine">Motor de sonido</span>
         <div class="seg" id="engine-seg" role="radiogroup" aria-labelledby="l-engine" style="margin-top:10px">
@@ -898,7 +896,7 @@
       <div class="switch-row" style="margin-top:16px">
         <div>
           <div class="set-title" id="l-bg-beeps">Pitidos con pantalla apagada</div>
-          <p class="set-help" style="margin:4px 0 0">iOS pausa tu música durante el trote.</p>
+          <p class="set-help" style="margin:4px 0 0">Con esto activo, iOS puede pausar la música durante el trote.</p>
         </div>
         <label class="switch">
           <input type="checkbox" id="bg-beeps" role="switch" aria-labelledby="l-bg-beeps">
@@ -944,7 +942,7 @@
         <button class="btn" type="button" id="test-count">Contar</button>
         <button class="btn" type="button" id="test-start">Arranque</button>
         <button class="btn" type="button" id="test-finish">Cierre</button>
-        <button class="btn primary span2" type="button" id="test-demo">Demo 4-3-2-1</button>
+        <button class="btn primary span2" type="button" id="test-demo">Demo 3-2-1-0</button>
       </div>
       <div class="cycle-list">
         <div class="cycle-row">
@@ -964,12 +962,6 @@
       </div>
     </div>
 
-    <div class="eyebrow section-label">Pitidos</div>
-    <div class="set-card card">
-      <div class="cue-row"><span class="wave" aria-hidden="true"><i style="height:6px"></i><i style="height:6px"></i><i style="height:6px"></i></span>4, 3 y 2: tono corto (count)</div>
-      <div class="cue-row"><span class="wave" aria-hidden="true"><i style="height:16px"></i></span><i class="dot" style="--c:var(--jog)"></i>1 = arranque (a trotar/caminar)</div>
-      <div class="cue-row"><span class="wave" aria-hidden="true"><i style="height:10px;width:18px"></i></span><i class="dot" style="--c:var(--cool)"></i>1 = cierre largo y grave</div>
-    </div>
     <div class="eyebrow section-label">Este dispositivo</div>
     <div class="tiles">
       <div class="tile-info" id="cap-mix"><svg aria-hidden="true"><use href="#i-mix"/></svg><div><b>Mezcla</b><small></small></div></div>
@@ -982,6 +974,7 @@
     <div class="set-card card">
       <p class="set-help" style="margin:0 2px 10px">Contá qué pasó y se abre un ticket en GitHub con un informe técnico automático. Si el menú inferior deja un hueco negro: actualizá, <b>borrá el ícono</b> de getFit y volvé a <b>Añadir a pantalla de inicio</b>.</p>
       <button class="btn primary block" type="button" id="report-bug">Reportar bug</button>
+      <button class="btn block" type="button" id="copy-status-json" style="margin-top:10px">Copiar estado (JSON)</button>
       <button class="btn block" type="button" id="check-update" style="margin-top:10px">Buscar y aplicar actualización</button>
       <pre class="diag" id="diag" hidden tabindex="-1"></pre>
       <p id="diag-copy-status" class="hint" aria-live="polite"></p>
@@ -1162,14 +1155,17 @@
 <div class="modal" id="dlg-bug" role="dialog" aria-modal="true" aria-labelledby="dlg-bug-t" hidden>
   <div class="modal-card">
     <h2 id="dlg-bug-t">Reportar bug</h2>
-    <p>Escribí qué pasó. Al enviar se arma un ticket en GitHub (repo getfit) con el informe técnico del dispositivo.</p>
+    <p>Escribí qué pasó. Al enviar se arma un ticket en GitHub (repo getfit) con el informe técnico del dispositivo. Si no tenés acceso al repo, copiá el estado JSON y mandalo por otro canal.</p>
     <label class="field" for="bug-text" style="display:block;margin:0 0 16px">
       <span class="sr-only">Qué pasó</span>
       <textarea class="input" id="bug-text" rows="5" maxlength="4000" placeholder="Ej: al tocar Llegué no pasó a fuerza…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;min-height:120px;resize:vertical"></textarea>
     </label>
-    <div class="dlg-actions">
-      <button class="btn" type="button" data-close>Cancelar</button>
-      <button class="btn primary" type="button" id="bug-submit">Crear ticket</button>
+    <div class="dlg-actions" style="grid-template-columns:1fr">
+      <button class="btn" type="button" id="bug-copy-status">Copiar estado (JSON)</button>
+      <div class="dlg-actions" style="margin:0">
+        <button class="btn" type="button" data-close>Cancelar</button>
+        <button class="btn primary" type="button" id="bug-submit">Crear ticket</button>
+      </div>
     </div>
   </div>
 </div>

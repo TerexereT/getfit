@@ -31,21 +31,24 @@ test('Configuración conserva ids de Sonido, Testeo, Reportar bug e instalación
     'diag',
     'check-update',
     'report-bug',
+    'copy-status-json',
   ]
   for (const id of ids) {
     assert.ok(ajustes.includes(`id="${id}"`), id)
   }
   assert.match(ajustes, /<input type="checkbox" id="bg-beeps" role="switch"/)
-  assert.match(ajustes, /iOS pausa tu música durante el trote/)
+  assert.match(ajustes, /iOS puede pausar la música durante el trote/)
   assert.match(ajustes, />Configuración</)
   assert.match(ajustes, />Tema</)
   assert.match(ajustes, />Sonido</)
   assert.match(ajustes, />Permisos</)
   assert.match(ajustes, />Instalación</)
   assert.match(ajustes, />Testeo</)
-  assert.match(ajustes, />Pitidos</)
+  assert.doesNotMatch(ajustes, />Pitidos</)
   assert.match(ajustes, />Este dispositivo</)
   assert.match(ajustes, />Reportar bug</)
+  assert.ok(html.includes('id="bug-copy-status"'))
+  assert.match(ajustes, /Demo 3-2-1-0/)
   assert.ok(ajustes.includes('id="profile-theme"'))
   assert.ok(ajustes.includes('id="theme-seg"'))
   assert.doesNotMatch(ajustes, />Calendario</)

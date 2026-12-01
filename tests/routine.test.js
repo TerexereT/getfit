@@ -78,10 +78,10 @@ test('E6 Semana 1 produce 36 cues únicas y la última es finish', () => {
   assert.equal(cues.filter((cue) => cue.type === 'start').length, 4)
   assert.equal(cues.filter((cue) => cue.type === 'finish').length, 5)
   const ends = new Set(tl.filter((segment) => segment.durationMs != null).map((segment) => segment.startMs + segment.durationMs))
-  assert.equal(cues.some((cue) => ends.has(cue.atMs)), false)
+  assert.equal(cues.filter((cue) => cue.type === 'finish' || cue.type === 'start').every((cue) => ends.has(cue.atMs)), true)
   assert.equal(cues.at(-1).type, 'finish')
-  assert.equal(cues.at(-1).id, '8-finish-1')
-  assert.equal(cues.at(-1).atMs, 779000)
+  assert.equal(cues.at(-1).id, '8-finish-0')
+  assert.equal(cues.at(-1).atMs, 780000)
 })
 
 test('B1 sin calentamiento el primer segmento es el trote y no hay cue en t=0', () => {
@@ -103,7 +103,7 @@ test('B2 un tiempo negativo equivale al instante 0', () => {
   assert.deepEqual(positionAt(tl, -500), positionAt(tl, 0))
 })
 
-test('B3 un trote de 5 s cabe con count×3 y finish, sin cue en el límite', () => {
+test('B3 un trote de 5 s cabe con count×3 y finish en el 0', () => {
   const routine = {
     id: 'b3', name: 'Mínimo', warmupSec: 0, jogSec: 5, walkSec: 90, blocks: 1, cooldownSec: null,
   }
@@ -111,9 +111,9 @@ test('B3 un trote de 5 s cabe con count×3 y finish, sin cue en el límite', () 
   const cues = cuesFor(tl)
   const delJog = cues.filter((cue) => cue.id.startsWith('0-'))
   assert.equal(delJog.length, 4)
-  assert.deepEqual(delJog.map((cue) => cue.atMs), [1000, 2000, 3000, 4000])
+  assert.deepEqual(delJog.map((cue) => cue.atMs), [2000, 3000, 4000, 5000])
   assert.deepEqual(delJog.map((cue) => cue.type), ['count', 'count', 'count', 'finish'])
-  assert.equal(cues.some((cue) => cue.atMs === 5000), false)
+  assert.equal(cues.some((cue) => cue.atMs === 5000), true)
   for (const cue of cues) {
     const index = Number(cue.id.split('-')[0])
     assert.ok(cue.atMs >= tl[index].startMs)
@@ -136,22 +136,22 @@ test('el cooldown fijo cuenta en totalFixedMs y cierra con finish', () => {
   assert.equal(pos.inSegmentMs, 60000)
   const cues = cuesFor(tl)
   assert.equal(cues.at(-1).type, 'finish')
-  assert.equal(cues.at(-1).atMs, total - 1000)
-  assert.equal(cues.some((cue) => cue.atMs === total), false)
+  assert.equal(cues.at(-1).atMs, total)
+  assert.equal(cues.some((cue) => cue.atMs === total), true)
 })
 
-test('E20 el calentamiento cierra con count×3 y start desde −4 s, sin cue en el límite', () => {
+test('E20 el calentamiento cierra con count×3 y start en el 0', () => {
   const tl = buildTimeline({
     id: 'e20', name: 'Corta', warmupSec: 10, jogSec: 30, walkSec: 30, blocks: 1, cooldownSec: null,
   })
   const warmup = cuesFor(tl).filter((cue) => cue.id.startsWith('0-'))
   assert.deepEqual(warmup, [
-    { id: '0-count-4', atMs: 6000, type: 'count' },
     { id: '0-count-3', atMs: 7000, type: 'count' },
     { id: '0-count-2', atMs: 8000, type: 'count' },
-    { id: '0-start-1', atMs: 9000, type: 'start' },
+    { id: '0-count-1', atMs: 9000, type: 'count' },
+    { id: '0-start-0', atMs: 10000, type: 'start' },
   ])
-  assert.equal(warmup.some((cue) => cue.atMs === 10000), false)
+  assert.equal(warmup.some((cue) => cue.atMs === 10000), true)
 })
 
 test('E21 el «1» es finish hacia enfriamiento o si no hay segmento siguiente', () => {
@@ -160,7 +160,7 @@ test('E21 el «1» es finish hacia enfriamiento o si no hay segmento siguiente',
   })
   const walk = cuesFor(open).filter((cue) => cue.id.startsWith('1-'))
   assert.equal(walk.at(-1).type, 'finish')
-  assert.equal(walk.at(-1).atMs, open[1].startMs + open[1].durationMs - 1000)
+  assert.equal(walk.at(-1).atMs, open[1].startMs + open[1].durationMs)
 
   const fixed = buildTimeline({
     id: 'e21b', name: 'Fijo', warmupSec: 0, jogSec: 30, walkSec: 30, blocks: 1, cooldownSec: 20,
@@ -168,8 +168,8 @@ test('E21 el «1» es finish hacia enfriamiento o si no hay segmento siguiente',
   const cues = cuesFor(fixed)
   const cooldown = fixed.at(-1)
   assert.equal(cues.at(-1).type, 'finish')
-  assert.equal(cues.at(-1).atMs, cooldown.startMs + cooldown.durationMs - 1000)
-  assert.equal(cues.some((cue) => cue.atMs === totalFixedMs(fixed)), false)
+  assert.equal(cues.at(-1).atMs, cooldown.startMs + cooldown.durationMs)
+  assert.equal(cues.some((cue) => cue.atMs === totalFixedMs(fixed)), true)
 })
 
 test('walk-only timeline es warmup + cooldown open-ended, sin kind jog', () => {
@@ -187,9 +187,9 @@ test('B12 un trote de 2 s solo emite los cues que caben desde su inicio', () => 
   const tl = buildTimeline(routine)
   const cues = cuesFor(tl)
   const jog = cues.filter((cue) => cue.id.startsWith('0-'))
-  assert.deepEqual(jog.map((cue) => cue.atMs), [0, 1000])
-  assert.deepEqual(jog.map((cue) => cue.type), ['count', 'finish'])
-  assert.equal(cues.some((cue) => cue.atMs === 2000), false)
+  assert.deepEqual(jog.map((cue) => cue.atMs), [0, 1000, 2000])
+  assert.deepEqual(jog.map((cue) => cue.type), ['count', 'count', 'finish'])
+  assert.equal(cues.some((cue) => cue.atMs === 2000), true)
   for (const cue of cues) {
     const index = Number(cue.id.split('-')[0])
     assert.ok(cue.atMs >= tl[index].startMs)
