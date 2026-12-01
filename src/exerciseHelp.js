@@ -258,17 +258,11 @@ export function editorLinkHtml(ref) {
 
 function videoBlockHtml(detail) {
   const video = firstVideo(detail)
-  if (!video) {
-    return `<div class="demo-video" id="exercise-help-video">
-      <div class="vid-fallback">
-        <div class="play-orb" aria-hidden="true">▶</div>
-        <div>Video no disponible todavía<br><span class="muted">La biblioteca aún no tiene clip para este movimiento</span></div>
-      </div>
-    </div>`
-  }
+  const url = safeVideoUrl(video?.url)
+  if (!url) return ''
   const ratio = cssAspect(video.aspectRatio)
   return `<div class="demo-video" id="exercise-help-video" style="aspect-ratio:${escapeHelpHtml(ratio)}">
-    <video src="${escapeHelpHtml(video.url)}" muted loop playsinline autoplay controls aria-label="Demo del movimiento"></video>
+    <video src="${escapeHelpHtml(url)}" muted loop playsinline autoplay controls aria-label="Demo del movimiento"></video>
     <div class="vid-fallback" hidden>
       <div class="play-orb" aria-hidden="true">▶</div>
       <div>No se pudo reproducir el video</div>
@@ -403,17 +397,12 @@ export function sheetBriefHtml({ local, summary } = {}) {
   const howTo = asStringList(summary?.howTo).slice(0, HELP_HOW_TO_MAX)
   const dose = localDoseLine(local)
   const showDose = dose && dose !== overview
-  const videoUrl = hasExerciseLink(local?.exerciseRef) ? safeVideoUrl(summary?.videoUrl) : ''
-  const videoLink = videoUrl
-    ? `<a class="btn" data-ex-video href="${escapeHelpHtml(videoUrl)}" rel="noopener noreferrer" target="_blank">Ver video</a>`
-    : ''
   return `${sheetChrome(title, `<p class="muted" style="margin:4px 0 0;font-size:13px">${escapeHelpHtml(HELP_TIP)}</p>`)}
     <div class="sheet-body" id="exercise-help-body">
       ${showDose ? `<p class="muscle" id="exercise-help-dose">${escapeHelpHtml(dose)}</p>` : ''}
       ${overview ? `<p class="overview" id="exercise-help-overview">${escapeHelpHtml(overview)}</p>` : ''}
       ${howTo.length ? `<p class="section-title">Cómo hacerlo</p><ol class="ex-help-steps" id="exercise-help-howto">${howTo.map((step) => `<li>${escapeHelpHtml(step)}</li>`).join('')}</ol>` : ''}
       <div class="stack" style="margin-top:8px">
-        ${videoLink}
         <button class="btn primary block" type="button" data-ex-help-more id="exercise-help-more">${escapeHelpHtml(HELP_BRIEF_CTA)}</button>
       </div>
     </div>`

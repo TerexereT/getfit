@@ -41,7 +41,7 @@ test('tooltip y debounce del buscador son los del plan', () => {
   assert.equal(SEARCH_DEBOUNCE_MS, 250)
 })
 
-test('firstVideo usa videos[0].url y placeholder si falta', () => {
+test('firstVideo usa videos[0].url; sin clip no inventa placeholder en el sheet', () => {
   assert.equal(firstVideo({ videos: [] }), null)
   assert.equal(firstVideo({}), null)
   const clip = firstVideo({
@@ -50,6 +50,13 @@ test('firstVideo usa videos[0].url y placeholder si falta', () => {
   assert.equal(clip.url, 'https://cdn.exerciseapi.dev/v1/demo.mp4')
   assert.equal(clip.aspectRatio, '9:16')
   assert.equal(firstVideo({ videos: ['https://cdn.example/a.mp4'] }).url, 'https://cdn.example/a.mp4')
+  const empty = sheetRichHtml({
+    local: { id: 'x', name: 'Sin clip' },
+    detail: { name: 'Sin clip', overview: 'Solo texto', videos: [] },
+  })
+  assert.doesNotMatch(empty, /demo-video/)
+  assert.doesNotMatch(empty, /Video no disponible/)
+  assert.match(empty, /Solo texto/)
 })
 
 test('searchHits lee envelope data', () => {
@@ -345,14 +352,16 @@ test('videoUrl https sobrevive compact → plan → snapshot → createStrengthS
   assert.equal(live.helpSummary.videoUrl, 'https://cdn.exerciseapi.dev/v1/x.mp4')
 })
 
-test('sheetBriefHtml muestra Ver video solo con vínculo y videoUrl https', () => {
+test('sheetBriefHtml no muestra Ver video; el clip queda para Ver más detalle', () => {
   const summary = compactHelpSummary(PUSH_DETAIL, { fetchedAt: '2026-11-29T20:00:00.000Z' })
   const html = sheetBriefHtml({ local: linkedPushLocal(), summary })
-  assert.match(html, /data-ex-video/)
-  assert.match(html, /rel="noopener noreferrer"/)
-  assert.match(html, /target="_blank"/)
-  assert.match(html, /href="https:\/\/cdn\.exerciseapi\.dev\/v1\/x\.mp4"/)
-  assert.match(html, />Ver video</)
+  assert.doesNotMatch(html, /data-ex-video/)
+  assert.doesNotMatch(html, />Ver video</)
+  assert.doesNotMatch(html, /demo-video/)
+  assert.match(html, /data-ex-help-more/)
+  const rich = sheetRichHtml({ local: linkedPushLocal(), detail: PUSH_DETAIL })
+  assert.match(rich, /demo-video/)
+  assert.match(rich, /cdn\.exerciseapi\.dev\/v1\/x\.mp4/)
 })
 
 test('helpSummaryFor completa videoUrl desde caché si el resumen guardado no lo trae', () => {
@@ -367,7 +376,7 @@ test('helpSummaryFor completa videoUrl desde caché si el resumen guardado no lo
   assert.equal(isHelpSummary(stored), true)
 })
 
-test('videoUrl inseguro o ejercicio sin vincular no pintan el enlace', () => {
+test('videoUrl inseguro se descarta; sheet rico solo pinta https', () => {
   const base = compactHelpSummary({ ...PUSH_DETAIL, videos: [] }, { fetchedAt: '2026-11-29T20:00:00.000Z' })
   const http = cloneHelpSummary({ ...base, videoUrl: 'http://cdn.example/x.mp4' })
   const js = cloneHelpSummary({ ...base, videoUrl: 'javascript:alert(1)' })
@@ -377,19 +386,19 @@ test('videoUrl inseguro o ejercicio sin vincular no pintan el enlace', () => {
   assert.equal(tooLong.videoUrl, undefined)
   assert.equal('videoUrl' in http, false)
 
-  const linkedBad = sheetBriefHtml({
+  const badRich = sheetRichHtml({
     local: linkedPushLocal(),
-    summary: { ...base, videoUrl: 'http://cdn.example/x.mp4' },
+    detail: { ...PUSH_DETAIL, videos: [{ url: 'http://cdn.example/x.mp4' }] },
   })
-  assert.doesNotMatch(linkedBad, /data-ex-video/)
-  assert.doesNotMatch(linkedBad, /cdn\.example/)
+  assert.doesNotMatch(badRich, /demo-video/)
+  assert.doesNotMatch(badRich, /cdn\.example/)
 
-  const unlinked = sheetBriefHtml({
-    local: { id: 'demo-flexion-suelo', name: 'Flexiones' },
+  const brief = sheetBriefHtml({
+    local: linkedPushLocal(),
     summary: compactHelpSummary(PUSH_DETAIL, { fetchedAt: '2026-11-29T20:00:00.000Z' }),
   })
-  assert.doesNotMatch(unlinked, /data-ex-video/)
-  assert.doesNotMatch(unlinked, /cdn\.exerciseapi/)
+  assert.doesNotMatch(brief, /data-ex-video/)
+  assert.doesNotMatch(brief, /cdn\.exerciseapi/)
 })
 
 test('resumen viejo sin videoUrl sigue siendo isHelpSummary', () => {
@@ -411,8 +420,10 @@ test('hoja sheet-modal respeta safe-area y --app-height', () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'styles.css'), 'utf8')
   assert.match(css, /\.modal\.sheet-modal\s*\{[^}]*padding:\s*var\(--sat\)\s+0\s+0/)
   assert.match(css, /\.modal\.sheet-modal\s*\{[^}]*align-items:\s*stretch/)
+  assert.match(css, /\.modal\.sheet-modal\s*\{[^}]*width:\s*auto/)
   assert.match(css, /\.modal\.sheet-modal \.sheet\s*\{[^}]*max-width:\s*100%/)
   assert.match(css, /\.modal\.sheet-modal \.sheet\s*\{[^}]*border-left:\s*0/)
+  assert.match(css, /\.sheet-body\s*\{[^}]*overflow-x:\s*hidden/)
   assert.match(css, /max-height:\s*min\(/)
   assert.match(css, /100dvh\s*-\s*var\(--sat\)\s*-\s*var\(--sab\)/)
   assert.match(css, /var\(--app-height,\s*100dvh\)\s*-\s*var\(--sat\)\s*-\s*var\(--sab\)/)
