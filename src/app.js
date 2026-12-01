@@ -6023,20 +6023,24 @@ function fillProfileList(host, { actions }) {
     button.append(avatar, meta)
     card.append(button)
     if (actions) {
-      const row = document.createElement('div')
-      row.className = 'profile-actions'
+      const tools = document.createElement('div')
+      tools.className = 'profile-actions'
       const rename = document.createElement('button')
       rename.type = 'button'
-      rename.className = 'btn'
+      rename.className = 'icon-btn'
       rename.dataset.userRename = user.id
-      rename.textContent = 'Renombrar'
+      rename.setAttribute('aria-label', `Renombrar ${user.name}`)
+      rename.title = 'Renombrar'
+      rename.append(svgIcon('i-pencil'))
       const remove = document.createElement('button')
       remove.type = 'button'
-      remove.className = 'btn danger'
+      remove.className = 'icon-btn danger'
       remove.dataset.userDelete = user.id
-      remove.textContent = 'Borrar'
-      row.append(rename, remove)
-      card.append(row)
+      remove.setAttribute('aria-label', `Borrar ${user.name}`)
+      remove.title = 'Borrar'
+      remove.append(svgIcon('i-trash'))
+      tools.append(rename, remove)
+      card.append(tools)
     }
     host.append(card)
   }
