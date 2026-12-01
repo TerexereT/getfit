@@ -1052,18 +1052,40 @@ function ensureLiveSpoter() {
   return live.spoter
 }
 
-function whoseTurn(now) {
-  if (!spoterOn()) return activeUserId
+/**
+ * Quién sigue en la UI:
+ * 1) quien está en serie
+ * 2) quien ya puede jugar (libre)
+ * 3) si nadie libre, quien tiene menos segundos de descanso
+ */
+function nextSpoterId(now) {
+  if (!spoterOn()) return null
   const at = Number.isFinite(now) ? now : Date.now()
   const running = spoterRunningIds()
   if (running.length) {
     if (live.spoter?.focusId && running.includes(live.spoter.focusId)) return live.spoter.focusId
     return running[0]
   }
-  // Sin serie en curso: el turno es quien debe dar Play (no el último que confirmó).
-  const target = playTargetId(at)
-  if (target) return target
-  return live.spoter?.focusId || activeUserId
+  const free = spoterPairIds().filter((id) => (
+    !inSpoterSet(id) && (!clockOf(id)?.restEndsAt || restSettled(id, at))
+  ))
+  if (free.length) {
+    const nextId = live.spoter?.nextId
+    if (nextId && free.includes(nextId)) return nextId
+    return free[0]
+  }
+  const resting = spoterPairIds().filter((id) => restLeftMs(id, at) > 0)
+  if (resting.length) {
+    resting.sort((a, b) => restLeftMs(a, at) - restLeftMs(b, at))
+    return resting[0]
+  }
+  return live.spoter?.nextId || spoterPairIds()[0] || null
+}
+
+function whoseTurn(now) {
+  if (!spoterOn()) return activeUserId
+  const at = Number.isFinite(now) ? now : Date.now()
+  return nextSpoterId(at) || live.spoter?.focusId || activeUserId
 }
 
 function stateOf(who) {
@@ -1139,6 +1161,7 @@ function nearestRestId(now = Date.now()) {
 function playTargetId(now = Date.now()) {
   if (!spoterOn()) return null
   if (bothResting(now)) {
+    // Quien termina antes; Play solo en la cola final del descanso.
     const near = nearestRestId(now)
     if (near && !inSpoterSet(near) && restLeftMs(near, now) <= SPOTER_PLAY_MS) return near
     return null
@@ -1250,6 +1273,7 @@ function paintSpoterBoard() {
   }
   const [ownerId, broId] = pair
   const target = playTargetId(now)
+  const nextUp = nextSpoterId(now)
   const running = spoterRunningIds()
   const dead = clockOf(SPOTER_DEAD)
   const deadLive = Number.isFinite(dead?.deadStartedAt) ? Math.round((now - dead.deadStartedAt) / 1000) : 0
@@ -1269,15 +1293,16 @@ function paintSpoterBoard() {
     const serie = (clock?.marks || []).filter((mark) => mark.kind === 'set').reduce((sum, mark) => sum + mark.sec, 0) + liveSet
     let role = 'Espera'
     if (inSetNow) role = 'En serie'
-    else if (leftMs > 0 || inTail) role = 'Descanso'
+    else if (leftMs > 0 || inTail) role = (nextUp === id ? 'Sigue' : 'Descanso')
     else if (settled && dead?.deadStartedAt) role = 'Muerto'
     else if (settled) role = 'Listo'
+    else if (nextUp === id) role = 'Sigue'
     const cue = Number.isFinite(end) ? countdownCue(end - now, 'finish') : null
     const restLabel = leftMs > 0 ? formatClock(Math.ceil(leftMs / 1000)) : (end ? '0:00' : '—')
     const showPlay = target === id
     const { n, total } = personBoardProgress(id)
     const focused = live.spoter.focusId === id && running.length === 2
-    const awaitTarget = Boolean(showPlay && !running.length)
+    const awaitTarget = Boolean(nextUp === id && !running.length)
     article.className = [
       'duo-person',
       inSetNow ? 'active' : '',
@@ -1375,18 +1400,18 @@ function paintSpoterBoard() {
   const deadNum = deadBox.querySelector('b')
   if (deadNum) deadNum.textContent = formatClock(deadSec)
 
-  const awaiting = Boolean(target && !running.length)
+  const awaiting = Boolean(nextUp && !running.length)
   host.classList.toggle('await-play', awaiting)
 
   if (screen) {
     const focusId = (live.spoter.focusId && inSpoterSet(live.spoter.focusId))
       ? live.spoter.focusId
-      : (running[0] || target || live.spoter.nextId || ownerId)
+      : (running[0] || nextUp || live.spoter.nextId || ownerId)
     const slot = focusId === ownerId ? 'a' : 'b'
     screen.dataset.duo = slot
     if (inSpoterSet(focusId)) screen.dataset.live = slot
     else delete screen.dataset.live
-    if (awaiting) screen.dataset.awaitPlay = target === ownerId ? 'a' : 'b'
+    if (awaiting) screen.dataset.awaitPlay = nextUp === ownerId ? 'a' : 'b'
     else delete screen.dataset.awaitPlay
   }
 }
@@ -2524,6 +2549,27 @@ function confirmSpoterPick() {
   renderSpoterSettings()
 }
 
+function clearLiveSpoter() {
+  clearSpoterTick()
+  live.spoter = null
+  live.bro = null
+  live.broSavedId = null
+  const screen = document.querySelector('[data-screen="fuerza"]')
+  if (screen) {
+    delete screen.dataset.duo
+    delete screen.dataset.live
+    delete screen.dataset.awaitPlay
+  }
+  const host = el('spoter-live')
+  if (host) {
+    host.hidden = true
+    host.replaceChildren()
+    host.classList.remove('await-play')
+    delete host.dataset.pair
+  }
+  writeLive()
+}
+
 function persistSpoterFromUi() {
   const others = otherProfiles()
   const wasOn = spoterOn()
@@ -2534,6 +2580,10 @@ function persistSpoterFromUi() {
     addSpoterNow(broId, broCanSave)
   } else {
     writeSpoter({ on, broId, broCanSave })
+    if (wasOn && !on) {
+      clearLiveSpoter()
+      if (sessionState && live.view === 'fuerza') renderStrength()
+    }
   }
   renderSpoterSettings()
   paintSpoterAdd()
@@ -4772,9 +4822,12 @@ function strengthCard(exercise, options = {}) {
         const tip = document.createElement('p')
         tip.className = 'muted spoter-confirm-tip'
         const target = playTargetId()
-        if (resting) tip.textContent = 'Descanso en curso'
-        else if (target) tip.textContent = `Tocá ▶ en el tablero de ${profileName(target)} para iniciar la serie`
-        else if (restLeftMs(who) > 0) tip.textContent = `Descanso de ${profileName(who)}…`
+        const nextUp = nextSpoterId()
+        const nextLeft = nextUp ? restLeftMs(nextUp) : 0
+        if (target) tip.textContent = `Tocá ▶ en el tablero de ${profileName(target)} para iniciar la serie`
+        else if (nextUp && nextLeft > 0) {
+          tip.textContent = `Sigue ${profileName(nextUp)} · descanso ${formatClock(Math.ceil(nextLeft / 1000))}`
+        } else if (restLeftMs(who) > 0) tip.textContent = `Descanso de ${profileName(who)}…`
         else tip.textContent = 'Esperá el turno en el tablero'
         body.append(tip)
       }
@@ -4844,9 +4897,12 @@ function sideStepper(exercise, side, title, resting = false, who = null) {
       const tip = document.createElement('p')
       tip.className = 'muted spoter-confirm-tip'
       const target = playTargetId()
-      if (resting) tip.textContent = 'Descanso en curso'
-      else if (target) tip.textContent = `Tocá ▶ en el tablero de ${profileName(target)} para iniciar la serie`
-      else if (restLeftMs(who) > 0) tip.textContent = `Descanso de ${profileName(who)}…`
+      const nextUp = nextSpoterId()
+      const nextLeft = nextUp ? restLeftMs(nextUp) : 0
+      if (target) tip.textContent = `Tocá ▶ en el tablero de ${profileName(target)} para iniciar la serie`
+      else if (nextUp && nextLeft > 0) {
+        tip.textContent = `Sigue ${profileName(nextUp)} · descanso ${formatClock(Math.ceil(nextLeft / 1000))}`
+      } else if (restLeftMs(who) > 0) tip.textContent = `Descanso de ${profileName(who)}…`
       else tip.textContent = 'Esperá el turno en el tablero'
       wrap.append(tip)
     }

@@ -1222,14 +1222,21 @@ button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16
 
 .modal.sheet-modal {
   place-items: end center;
-  padding: 0;
-  padding-top: var(--sat);
-  background: rgba(0,0,0,.55);
   align-items: end;
+  padding: var(--sat) 0 0;
+  box-sizing: border-box;
+  background: rgba(0,0,0,.55);
+  /* El área útil ya descuenta el notch; la hoja no puede sumar otro 86% encima. */
+  overflow: hidden;
 }
 .modal.sheet-modal .sheet {
   width: 100%;
-  max-height: min(86%, calc(var(--app-height, 100dvh) - var(--sat) - 24px));
+  max-height: calc(100% - 8px);
+  max-height: min(
+    calc(100% - 8px),
+    calc(100dvh - var(--sat) - var(--sab) - 12px),
+    calc(var(--app-height, 100dvh) - var(--sat) - var(--sab) - 12px)
+  );
   border-radius: 24px 24px 0 0;
   background: var(--surface);
   border: 1px solid var(--line-2);
@@ -1237,6 +1244,7 @@ button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16
   display: flex; flex-direction: column;
   box-shadow: 0 -20px 50px rgba(0,0,0,.45);
   min-height: 0;
+  overflow: hidden;
 }
 .sheet-handle {
   width: 42px; height: 4px; border-radius: 999px; background: var(--faint);
@@ -1278,10 +1286,14 @@ button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16
 
 .demo-video {
   position: relative; width: 100%;
-  max-height: min(48vh, 360px);
+  max-height: min(36vh, 280px);
   margin: 0 0 14px; border-radius: 18px; overflow: hidden;
   background: #050706; border: 1px solid var(--line-2);
   aspect-ratio: 9 / 16;
+}
+.sheet .demo-video {
+  max-height: min(32vh, 240px);
+  flex: none;
 }
 .demo-video video {
   display: block; width: 100%; height: 100%; object-fit: cover; background: #050706;
