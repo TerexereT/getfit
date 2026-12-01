@@ -2545,14 +2545,27 @@ function addSpoterNow(broId, canSave) {
 function paintSpoterAdd() {
   const host = el('spoter-add')
   if (!host) return
-  const show = Boolean(sessionState && live.view === 'fuerza' && !spoterOn())
-  host.hidden = !show
-  if (!show) return
+  const inFuerza = Boolean(sessionState && live.view === 'fuerza')
+  host.hidden = !inFuerza
+  if (!inFuerza) return
+  const on = spoterOn()
   const others = otherProfiles()
   const empty = el('spoter-add-empty')
   const btn = el('spoter-add-btn')
-  if (empty) empty.hidden = others.length > 0
-  if (btn) btn.hidden = others.length === 0
+  const remove = el('spoter-remove-btn')
+  if (empty) empty.hidden = on || others.length > 0
+  if (btn) btn.hidden = on || others.length === 0
+  if (remove) remove.hidden = !on
+}
+
+function removeSpoterNow() {
+  if (!spoterOn()) return
+  const cfg = readSpoter()
+  writeSpoter({ on: false, broId: cfg.broId, broCanSave: cfg.broCanSave === true })
+  clearLiveSpoter()
+  renderSpoterSettings()
+  if (sessionState && live.view === 'fuerza') renderStrength()
+  else paintSpoterAdd()
 }
 
 function openSpoterPick() {
@@ -6367,6 +6380,9 @@ function boot() {
   el('spoter-save')?.addEventListener('change', persistSpoterFromUi)
   el('spoter-bro')?.addEventListener('change', persistSpoterFromUi)
   el('spoter-add-btn')?.addEventListener('click', openSpoterPick)
+  el('spoter-remove-btn')?.addEventListener('click', () => {
+    removeSpoterNow()
+  })
   el('spoter-pick-confirm')?.addEventListener('click', confirmSpoterPick)
   el('spoter-bro-save')?.addEventListener('click', saveSpoterSession)
   document.querySelectorAll('input[name="theme"]').forEach((input) => {

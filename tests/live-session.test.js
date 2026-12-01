@@ -193,6 +193,10 @@ test('partner: turno, confirm del bro, n/N por ejercicio, resumen y guardado', (
   assert.match(appSrc, /spoter-bro-save[\s\S]*?addEventListener\('click',\s*saveSpoterSession\)/)
   assert.match(fnBody('persistSpoterFromUi'), /clearLiveSpoter/)
   assert.match(fnBody('clearLiveSpoter'), /live\.spoter = null/)
+  assert.match(fnBody('paintSpoterAdd'), /spoter-remove-btn/)
+  assert.match(fnBody('paintSpoterAdd'), /spoterOn\(\)/)
+  assert.match(appSrc, /function removeSpoterNow/)
+  assert.match(appSrc, /spoter-remove-btn[\s\S]*?removeSpoterNow/)
 })
 
 test('addSpoterNow siembra join y persistSpoterFromUi usa off→on en sesión', () => {

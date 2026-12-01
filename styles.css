@@ -1062,9 +1062,15 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   margin: 0 0 8px; font-size: 48px; font-weight: 800; letter-spacing: -.04em; line-height: 1; color: var(--cool); min-height: 48px;
 }
 #spoter-add { display: grid; gap: 8px; margin: 0 0 12px; }
-.add-partner {
+.add-partner,
+.remove-partner {
   margin: 0; padding: 14px 16px; border-radius: 16px; border: 1px dashed var(--line-2);
   background: transparent; color: var(--cool); font-weight: 700; width: 100%; min-height: var(--tap);
+}
+.remove-partner {
+  border-style: solid;
+  color: var(--muted);
+  border-color: var(--line);
 }
 .pick-list { display: grid; gap: 8px; margin: 0 0 16px; }
 .pick-list label {
@@ -1106,7 +1112,7 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   color: var(--on-accent);
 }
 .screen.fuerza-focus[data-await-play] #fuerza-done,
-.screen.fuerza-focus[data-await-play] #spoter-add {
+.screen.fuerza-focus[data-await-play] #spoter-add-btn {
   opacity: .42;
   pointer-events: none;
   transition: opacity .25s ease;
