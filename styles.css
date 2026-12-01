@@ -192,6 +192,12 @@ a.back:focus-visible, button.back:focus-visible { outline-offset: 4px; }
 }
 .page-top .stop svg { width: 18px; height: 18px; }
 .h1 { font-size: 32px; font-weight: 700; letter-spacing: -.02em; margin: 0 0 4px; }
+.page-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 6px 0 4px;
+}
+.page-head .h1 { margin: 0; flex: 1; min-width: 0; }
+.page-head .icon-btn { flex: none; width: 44px; min-height: 44px; }
 .editor-title { font-size: 28px; margin-bottom: 16px; }
 .section-label { margin: 22px 4px 10px; }
 .card {
@@ -439,6 +445,10 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
 .lock-hint { font-size: 15px; color: var(--muted); font-weight: 600; }
 
 .r-item { padding: 16px; margin-bottom: 12px; }
+.r-item.is-active {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+}
 .r-link { display: block; }
 .r-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; min-width: 0; }
 .r-name { font-size: 19px; font-weight: 700; min-width: 0; }
@@ -446,10 +456,13 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
 .opt-sum { font-size: 14px; color: var(--muted); margin: 6px 0 12px; line-height: 1.4; }
 .r-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .r-actions .icon-btn { width: 44px; min-height: 44px; }
+.r-actions .icon-btn.danger,
 .r-actions .icon-btn:last-child { color: var(--danger); }
-.routine-filters { flex-wrap: wrap; padding: 3px; margin: 0 0 12px; }
-.routine-filters label { min-height: var(--tap); display: inline-flex; align-items: center; }
 .r-badge { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); padding: 2px 8px; border-radius: 999px; margin-left: 8px; vertical-align: middle; white-space: nowrap; }
+.cool-sec { margin-top: 12px; }
+.cool-sec > label { display: block; font-size: 15px; font-weight: 600; margin: 0 4px 8px; }
+.cool-sec .hint { font-size: 13px; color: var(--muted); margin: 6px 4px 0; }
+.cool-sec .err { font-size: 14px; color: var(--danger); margin: 6px 4px 0; font-weight: 600; display: flex; gap: 6px; align-items: center; }
 .list-foot { margin-top: auto; padding-top: 6px; display: grid; gap: 4px; }
 
 .field { margin-bottom: 16px; }
@@ -1608,9 +1621,10 @@ button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16
 }
 .search-toolbar .search-field { margin: 0; }
 .search-filters-btn {
-  min-height: var(--tap); padding: 0 14px; white-space: nowrap; flex: none;
+  width: 44px; min-height: var(--tap); padding: 0; flex: none;
 }
 .search-filters { margin: 0 0 8px; }
+#routine-filters { margin: 0 0 12px; }
 .ex-filters {
   display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto;
   padding: 2px 0 10px; margin: 0 0 4px;

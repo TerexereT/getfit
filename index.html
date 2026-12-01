@@ -91,6 +91,7 @@
     <symbol id="i-toggle" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10" rx="5"/><circle cx="16.5" cy="12" r="2.6" fill="currentColor"/></symbol>
     <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
   </defs>
 </svg>
 
@@ -422,11 +423,17 @@
         <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
       </a>
     </div>
-    <h1 class="h1" style="margin-top:6px">Rutinas</h1>
-    <div class="chips routine-filters" id="routine-filters" role="radiogroup" aria-label="Filtrar rutinas">
-      <label><input type="radio" name="routine-filter" value="all" checked>Todas</label>
-      <label><input type="radio" name="routine-filter" value="preset">Predefinidas</label>
-      <label><input type="radio" name="routine-filter" value="custom">Personalizadas</label>
+    <div class="page-head">
+      <h1 class="h1">Rutinas</h1>
+      <button class="icon-btn" type="button" id="routine-filters-toggle" aria-label="Filtros" aria-controls="routine-filters" aria-expanded="false" title="Filtros">
+        <svg aria-hidden="true"><use href="#i-filter"/></svg>
+      </button>
+    </div>
+    <div id="routine-filters" class="search-filters" hidden>
+      <div class="filter-row">
+        <label class="sr-only" id="routine-filters-label">Filtrar rutinas</label>
+        <div class="ex-filters" id="routine-filter-chips" role="group" aria-labelledby="routine-filters-label"></div>
+      </div>
     </div>
     <div id="routine-list"></div>
     <div class="list-foot">
@@ -496,16 +503,16 @@
           <label><input type="radio" name="cool" id="cool-fixed" value="fijo">Con duración</label>
         </div>
         <p class="hint" id="cool-hint">Libre: la app avisa el final y sigue contando hasta que pulses Terminar.</p>
-      </div>
-      <div class="field" id="cool-sec-field" hidden>
-        <label for="f-cool">Duración del enfriamiento (s)</label>
-        <div class="stepper">
-          <button class="icon-btn" type="button" data-step="cool" data-dir="-1" aria-label="Restar 15 s">−</button>
-          <input class="input" id="f-cool" inputmode="numeric" aria-describedby="h-cool">
-          <button class="icon-btn" type="button" data-step="cool" data-dir="1" aria-label="Sumar 15 s">+</button>
+        <div id="cool-sec-field" class="cool-sec" hidden>
+          <label for="f-cool">Duración del enfriamiento (s)</label>
+          <div class="stepper">
+            <button class="icon-btn" type="button" data-step="cool" data-dir="-1" aria-label="Restar 15 s">−</button>
+            <input class="input" id="f-cool" inputmode="numeric" aria-describedby="h-cool">
+            <button class="icon-btn" type="button" data-step="cool" data-dir="1" aria-label="Sumar 15 s">+</button>
+          </div>
+          <p class="hint num" id="h-cool"></p>
+          <p class="err" id="e-cool" hidden></p>
         </div>
-        <p class="hint num" id="h-cool"></p>
-        <p class="err" id="e-cool" hidden></p>
       </div>
       <div class="preview card">
         <div class="r-head"><span class="muted">Vista previa</span><span class="num" id="preview-label"></span></div>

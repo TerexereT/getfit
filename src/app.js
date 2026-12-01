@@ -215,6 +215,8 @@ let sessionState = null
 let pendingSwitchUserId = null
 let editorId = 'nueva'
 let pendingDeleteId = null
+let routineFilter = 'all'
+let routineFiltersOpen = false
 let announcedKey = null
 let controlsKey = ''
 let rafId = 0
@@ -2222,15 +2224,58 @@ function renderHome() {
   }
 }
 
-function routineAction(label, icon, onClick) {
+function routineAction(label, icon, onClick, { danger = false } = {}) {
   const button = document.createElement('button')
   button.type = 'button'
-  button.className = 'icon-btn'
+  button.className = danger ? 'icon-btn danger' : 'icon-btn'
   button.setAttribute('aria-label', label)
   button.title = label
   button.append(svgIcon(icon))
   button.addEventListener('click', onClick)
   return button
+}
+
+function activateManualRoutine(id) {
+  if (!store.get(id)) return false
+  const config = readRoutineConfig()
+  config.source = 'manual'
+  writeRoutineConfig(config)
+  store.saveSettings({ selectedRoutineId: id })
+  return true
+}
+
+function routineFilterChip(value, label, pressed) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'filter-chip'
+  button.dataset.routineFilter = value
+  button.setAttribute('aria-pressed', pressed ? 'true' : 'false')
+  button.textContent = label
+  return button
+}
+
+function syncRoutineFiltersUi(minutes) {
+  const panel = el('routine-filters')
+  const toggle = el('routine-filters-toggle')
+  const chips = el('routine-filter-chips')
+  if (panel) panel.hidden = !routineFiltersOpen
+  const filterLabel = routineFilter === 'all' ? 'Filtros' : 'Filtros · 1'
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', routineFiltersOpen ? 'true' : 'false')
+    toggle.setAttribute('aria-label', filterLabel)
+    toggle.title = filterLabel
+  }
+  if (!chips) return
+  const allowed = new Set(['all', 'preset', 'custom', ...minutes.map((n) => `min-${n}`)])
+  if (!allowed.has(routineFilter)) routineFilter = 'all'
+  chips.replaceChildren(
+    routineFilterChip('all', 'Todas', routineFilter === 'all'),
+    routineFilterChip('preset', 'Predefinidas', routineFilter === 'preset'),
+    routineFilterChip('custom', 'Personalizadas', routineFilter === 'custom'),
+    ...minutes.map((duration) => (
+      routineFilterChip(`min-${duration}`, `~${duration} min`, routineFilter === `min-${duration}`)
+    )),
+  )
 }
 
 function renderRoutines() {
@@ -2239,36 +2284,19 @@ function renderRoutines() {
   const manual = activeManualRoutine(config, settings)
   setText(el('rutina-prefs-name'), manual?.name || config.name || 'Mi rutina')
   const host = el('routine-list')
-  const filters = el('routine-filters')
   const routines = store.list().map((routine) => ({
     routine,
     preset: SEED_ROUTINES.some((seed) => seed.id === routine.id),
     minutes: Math.round(routineTotals(routine).fixedSec / 60),
   }))
   const minutes = [...new Set(routines.map((row) => row.minutes))].sort((a, b) => a - b)
-  const durationLabels = [...filters.querySelectorAll('[data-duration]')]
-  if (durationLabels.map((label) => Number(label.dataset.duration)).join() !== minutes.join()) {
-    const selected = filters.querySelector('input:checked')?.value
-    for (const label of durationLabels) label.remove()
-    for (const duration of minutes) {
-      const label = document.createElement('label')
-      label.dataset.duration = String(duration)
-      const input = document.createElement('input')
-      input.type = 'radio'
-      input.name = 'routine-filter'
-      input.value = `min-${duration}`
-      input.checked = input.value === selected
-      label.append(input, `~${duration} min`)
-      filters.append(label)
-    }
-    if (!filters.querySelector('input:checked')) filters.querySelector('input').checked = true
-  }
-  const filter = filters.querySelector('input:checked').value
+  syncRoutineFiltersUi(minutes)
   host.replaceChildren()
   for (const { routine, preset, minutes: duration } of routines) {
-    if (filter !== 'all' && filter !== (preset ? 'preset' : 'custom') && filter !== `min-${duration}`) continue
+    if (routineFilter !== 'all' && routineFilter !== (preset ? 'preset' : 'custom') && routineFilter !== `min-${duration}`) continue
+    const isActive = Boolean(manual && manual.id === routine.id)
     const article = document.createElement('article')
-    article.className = 'r-item card'
+    article.className = isActive ? 'r-item card is-active' : 'r-item card'
     const link = document.createElement('a')
     link.className = 'r-link'
     link.href = `#editor/${encodeURIComponent(routine.id)}`
@@ -2277,7 +2305,12 @@ function renderRoutines() {
     const name = document.createElement('span')
     name.className = 'r-name'
     name.append(document.createTextNode(routine.name))
-    if (preset) {
+    if (isActive) {
+      const badge = document.createElement('span')
+      badge.className = 'r-badge'
+      badge.textContent = 'activa'
+      name.append(badge)
+    } else if (preset) {
       const badge = document.createElement('span')
       badge.className = 'r-badge'
       badge.textContent = 'predefinida'
@@ -2296,6 +2329,11 @@ function renderRoutines() {
     link.append(head, sum, bar)
     const actions = document.createElement('div')
     actions.className = 'r-actions'
+    if (!isActive) {
+      actions.append(routineAction(`Activar ${routine.name}`, 'i-check', () => {
+        if (activateManualRoutine(routine.id)) renderRoutines()
+      }))
+    }
     const copy = routineAction(`Duplicar ${routine.name}`, 'i-copy', () => {
       if (!isSignedInAccount()) {
         openAccountGate()
@@ -2304,7 +2342,7 @@ function renderRoutines() {
       store.duplicate(routine.id)
       renderRoutines()
     })
-    const remove = routineAction(`Eliminar ${routine.name}`, 'i-trash', () => askDelete(routine.id))
+    const remove = routineAction(`Eliminar ${routine.name}`, 'i-trash', () => askDelete(routine.id), { danger: true })
     actions.append(copy, remove)
     article.append(link, actions)
     host.append(article)
@@ -2457,10 +2495,7 @@ function onEditorSubmit(event) {
     else route()
     return
   }
-  const config = readRoutineConfig()
-  config.source = 'manual'
-  writeRoutineConfig(config)
-  if (result.routine?.id) store.saveSettings({ selectedRoutineId: result.routine.id })
+  if (result.routine?.id) activateManualRoutine(result.routine.id)
   if (location.hash !== '#rutinas') location.hash = '#rutinas'
   else route()
 }
@@ -6952,7 +6987,18 @@ function boot() {
   document.querySelectorAll('[data-account-form]').forEach((button) => {
     button.addEventListener('click', () => openAccountForm(button.dataset.accountForm))
   })
-  el('routine-filters')?.addEventListener('change', renderRoutines)
+  el('routine-filters-toggle')?.addEventListener('click', () => {
+    routineFiltersOpen = !routineFiltersOpen
+    syncRoutineFiltersUi(
+      [...new Set(store.list().map((routine) => Math.round(routineTotals(routine).fixedSec / 60)))].sort((a, b) => a - b),
+    )
+  })
+  el('routine-filters')?.addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-routine-filter]')
+    if (!chip) return
+    routineFilter = chip.dataset.routineFilter || 'all'
+    renderRoutines()
+  })
   el('gate-signup')?.addEventListener('click', () => {
     getExerciseQuota({ storage: localStorage }).markPendingKind('registered')
     goToAccountForm('signup')
@@ -7095,7 +7141,9 @@ function boot() {
         for (const key of ['category', 'level', 'muscle', 'equipment']) {
           if (searchFilters[key] && searchFilters[key] !== 'all') active += 1
         }
-        btn.textContent = active > 0 ? `Filtros · ${active}` : 'Filtros'
+        const label = active > 0 ? `Filtros · ${active}` : 'Filtros'
+        btn.setAttribute('aria-label', label)
+        btn.title = label
       }
       return
     }

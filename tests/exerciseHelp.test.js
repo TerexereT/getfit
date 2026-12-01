@@ -158,9 +158,13 @@ test('buscador pinta chips y no el JSON; confirmar match tampoco', () => {
   assert.doesNotMatch(panel, /getfit\.exerciseRef/)
   const closed = searchPanelHtml({ local, q: '', filters: {}, rows: [], filtersOpen: false })
   assert.match(closed, /id="exercise-search-filters"[^>]*hidden/)
+  assert.match(closed, /data-toggle-filters[^>]*aria-label="Filtros"/)
+  assert.match(closed, /href="#i-filter"/)
   const open = searchPanelHtml({ local, q: '', filters: { category: 'calisthenics' }, rows: [], filtersOpen: true })
-  assert.match(open, /Filtros · 1/)
+  assert.match(open, /aria-label="Filtros · 1"/)
+  assert.match(open, /aria-expanded="true"/)
   assert.doesNotMatch(open, /id="exercise-search-filters"[^>]*hidden/)
+  assert.doesNotMatch(open, />Filtros · 1</)
   const confirm = matchConfirmHtml({
     local,
     pick: { id: 'Push_Up', name: 'Push Up', category: 'calisthenics' },
