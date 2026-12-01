@@ -160,7 +160,7 @@ test('tabbar Android agranda ítems, iconos y safe bottom mínimo', () => {
 })
 
 test('CACHE_NAME coincide con el literal CACHE de sw.js', () => {
-  assert.equal(CACHE_NAME, 'getfit-v70')
+  assert.equal(CACHE_NAME, 'getfit-v71')
   const match = sw.match(/const CACHE = ['"]([^'"]+)['"]/)
   assert.ok(match, 'const CACHE')
   assert.equal(match[1], CACHE_NAME)
