@@ -1,4 +1,4 @@
-const CACHE = 'getfit-v66'
+const CACHE = 'getfit-v67'
 
 const APP_SHELL = [
   './',
@@ -38,6 +38,7 @@ const APP_SHELL = [
   './src/update.js',
   './src/users.js',
   './src/onboarding.js',
+  './src/outing.js',
   './src/viewport.js',
   './src/wav.js',
   './icons/icon-192.png',

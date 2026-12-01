@@ -12,6 +12,13 @@ import { parseCacheName, remoteIsNewer, withTimeout } from './update.js'
 import { withBusy } from './busy.js'
 import { createStore } from './store.js'
 import { formatClock, routineSummary, routineTotals } from './format.js'
+import {
+  buildOutingSummary,
+  buildOutingTimeline,
+  buildOutingPartner,
+  setRestSec,
+  setWorkSec,
+} from './outing.js'
 import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor } from './routine.js'
 import { countdownCue } from './cues.js'
 import * as session from './session.js'
@@ -5686,15 +5693,32 @@ function coverOf(row) {
 
 function applyOutingBanner(row) {
   const banner = el('outing-banner')
+  const backdrop = el('outing-backdrop')
   if (!banner) return
   const cover = coverOf(row)
   banner.dataset.style = cover.style
-  if (cover.style === 'custom' && cover.dataUrl) {
-    banner.style.backgroundImage = `linear-gradient(180deg, rgba(7,9,8,.25), rgba(7,9,8,.85)), url("${cover.dataUrl}")`
-  } else {
-    banner.style.backgroundImage = ''
+  if (backdrop) backdrop.dataset.style = cover.style
+  const customBg = cover.style === 'custom' && cover.dataUrl
+    ? `linear-gradient(180deg, rgba(7,9,8,.25), rgba(7,9,8,.55)), url("${cover.dataUrl}")`
+    : ''
+  if (backdrop) {
+    backdrop.style.backgroundImage = customBg
   }
+  banner.style.backgroundImage = ''
 }
+
+const FEEL_LABEL = {
+  comfortable: 'Cómodo',
+  ok: 'Justo',
+  too_hard: 'Demasiado',
+}
+
+const COVER_FRAME_ICON = `<svg class="cover-frame-icon" viewBox="0 0 24 24" aria-hidden="true">
+  <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+  <rect x="6" y="7" width="12" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/>
+  <circle cx="9.2" cy="10.2" r="1.2" fill="currentColor" stroke="none"/>
+  <path d="M6.5 15.5 10 12.2l2.2 2.1 2.3-2.8 2.9 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`
 
 function persistOutingCover(sessionId, cover) {
   const before = getSession(localStorage, sessionId, activeKeys)
@@ -5803,66 +5827,138 @@ function renderJornada(sessionId) {
   const host = el('outing-body')
   if (!host) return
   host.replaceChildren()
-  const start = Number.isFinite(row.startedAt) ? clockInZone(row.startedAt) : ''
-  const end = Number.isFinite(row.endedAt) ? clockInZone(row.endedAt) : ''
-  const total = formatClock(outingDurationSec(row))
-  const head = document.createElement('div')
-  head.className = 'glass'
-  head.style.padding = '14px 16px'
-  head.style.marginBottom = '12px'
-  head.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline">
-      <span class="set-title">Inicio → fin</span>
-      <b class="num" style="color:var(--accent)">${total}</b>
-    </div>
-    <p class="muted num" style="margin:6px 0 0;font-size:14px">${start && end ? `${start} → ${end}` : (row.feel || '')}</p>`
-  host.append(head)
-  const stages = document.createElement('div')
-  stages.className = 'hist-stages glass'
-  if (!sessionIsStrengthOnly(row)) {
-    const cardioMs = Number.isFinite(row.cardio?.actualJogMs) ? row.cardio.actualJogMs : 0
-    const cardioName = row.cardio?.mode === 'walk-only' ? 'Caminata' : 'Cardio'
-    const cardioDur = formatClock(Math.floor(cardioMs / 1000))
-    stages.insertAdjacentHTML('beforeend', `<div class="hist-stage">
-    <span class="dot" style="--c:var(--jog)"></span>
-    <div><span class="name">${cardioName}</span><span class="when num">${row.status === 'adapted' ? 'Adaptada' : ''}</span></div>
-    <span class="dur num">${cardioDur}</span>
-  </div>`)
+
+  const summary = buildOutingSummary(row)
+  const timeline = buildOutingTimeline(row)
+  const partner = buildOutingPartner(row)
+
+  const coverRow = document.createElement('div')
+  coverRow.className = 'cover-toolbar'
+  const coverBtn = document.createElement('button')
+  coverBtn.type = 'button'
+  coverBtn.className = 'cover-frame-btn'
+  coverBtn.setAttribute('aria-label', 'Cambiar imagen o color de fondo')
+  coverBtn.title = 'Cambiar portada'
+  coverBtn.innerHTML = `${COVER_FRAME_ICON}<span>Portada</span>`
+  coverBtn.addEventListener('click', () => cycleOutingCover())
+  coverRow.append(coverBtn)
+  host.append(coverRow)
+
+  const sum = document.createElement('div')
+  sum.className = 'glass outing-summary'
+  sum.innerHTML = [
+    ['Duración', formatClock(summary.totalSec)],
+    ['Cardio', formatClock(summary.cardioSec)],
+    ['Fuerza', formatClock(summary.strengthSec)],
+    ['Series · reps', `${summary.setCount} · ${summary.repCount}`],
+  ].map(([label, value]) => `<div class="outing-summary-cell">
+      <span class="label">${label}</span>
+      <span class="value num">${value}</span>
+    </div>`).join('')
+  host.append(sum)
+
+  const chips = document.createElement('div')
+  chips.className = 'outing-chips'
+  const feelText = FEEL_LABEL[summary.feel] || summary.feel || '—'
+  chips.innerHTML = `
+    <span class="outing-chip ok">${feelText}</span>
+    <span class="outing-chip ${summary.discomfort ? 'warn' : 'ok'}">${summary.discomfort ? 'Con molestia' : 'Sin molestia'}</span>`
+  host.append(chips)
+  if (summary.notes.discomfort) {
+    const note = document.createElement('p')
+    note.className = 'outing-note'
+    note.textContent = summary.notes.discomfort
+    host.append(note)
   }
-  for (const gap of row.gapsRun || []) {
-    const ms = Number.isFinite(gap.endedAt) && Number.isFinite(gap.startedAt) ? gap.endedAt - gap.startedAt : 0
-    stages.insertAdjacentHTML('beforeend', `<div class="hist-stage">
-      <span class="dot" style="--c:var(--cool)"></span>
-      <div><span class="name">${gap.label || 'Traslado'}</span><span class="when num">${Number.isFinite(gap.startedAt) && Number.isFinite(gap.endedAt) ? `${clockInZone(gap.startedAt)} → ${clockInZone(gap.endedAt)}` : ''}</span></div>
-      <span class="dur num">${formatClock(Math.max(0, Math.floor(ms / 1000)))}</span>
-    </div>`)
+  if (summary.notes.recovery) {
+    const note = document.createElement('p')
+    note.className = 'outing-note'
+    note.textContent = summary.notes.recovery
+    host.append(note)
   }
-  const strengthRows = (row.strength || []).map((item) => {
+
+  const tlTitle = document.createElement('p')
+  tlTitle.className = 'outing-section-title'
+  tlTitle.textContent = 'Línea de tiempo'
+  host.append(tlTitle)
+  const tl = document.createElement('div')
+  tl.className = 'glass outing-timeline'
+  const stageColor = { cardio: 'var(--jog)', gap: 'var(--cool)', strength: 'var(--accent)' }
+  tl.innerHTML = timeline.map((st) => {
+    const when = st.startMs != null && st.endMs != null
+      ? `${clockInZone(st.startMs)} → ${clockInZone(st.endMs)}`
+      : '—'
+    const dur = st.durSec != null ? formatClock(st.durSec) : '—'
+    return `<div class="outing-tl-item">
+      <span class="dot" style="--c:${stageColor[st.kind] || 'var(--accent)'}"></span>
+      <div>
+        <span class="name">${st.label}</span>
+        <span class="when num">${when}</span>
+      </div>
+      <span class="dur num">${dur}</span>
+    </div>`
+  }).join('') || '<p class="muted" style="margin:12px 14px;font-size:14px">Sin etapas con hora</p>'
+  host.append(tl)
+
+  const exTitle = document.createElement('p')
+  exTitle.className = 'outing-section-title'
+  exTitle.textContent = `Fuerza · ${summary.exerciseCount} ejercicio${summary.exerciseCount === 1 ? '' : 's'}`
+  host.append(exTitle)
+
+  for (const item of row.strength || []) {
+    const card = document.createElement('div')
+    const omitted = item.omitted && (!item.sets || item.sets.length === 0)
+    card.className = `glass outing-ex${omitted ? ' omitted' : ''}`
     const name = strengthLabel(row, item.exerciseId, {
       legsWeek: row.legsWeek ?? row.planSnapshot?.legsWeek,
     })
-    if (item.omitted && (!item.sets || item.sets.length === 0)) {
-      return `<li><span>${name}</span><span>Omitido</span></li>`
+    if (omitted) {
+      card.innerHTML = `<div class="outing-ex-head"><span class="name">${name}</span><span class="variant">Omitido</span></div>`
+      host.append(card)
+      continue
     }
-    const parts = (item.sets || []).map((set) => {
-      const side = set.side ? `${set.side} ` : ''
-      const setMs = Number.isFinite(set.startedAt) && Number.isFinite(set.endedAt) ? set.endedAt - set.startedAt : null
-      const restMs = set.rest && Number.isFinite(set.rest.startedAt) && Number.isFinite(set.rest.endedAt)
-        ? set.rest.endedAt - set.rest.startedAt
-        : null
-      const clocks = [
-        setMs != null ? formatClock(Math.floor(setMs / 1000)) : '',
-        restMs != null ? `descanso ${formatClock(Math.floor(restMs / 1000))}` : '',
-      ].filter(Boolean).join(' · ')
-      return `${side}${set.reps}${clocks ? ` · ${clocks}` : ''}`
-    }).join(', ')
-    return `<li><span>${name} · ${variantLabel(item.variant)}</span><span>${parts || '—'}</span></li>`
-  }).join('')
-  stages.insertAdjacentHTML('beforeend', `<div class="hist-stage">
-    <span class="dot" style="--c:var(--accent)"></span>
-    <div><span class="name">Fuerza</span>${strengthRows ? `<ul class="hist-sets">${strengthRows}</ul>` : '<span class="when">Sin series</span>'}</div>
-    <span class="dur num"></span>
-  </div>`)
-  host.append(stages)
+    const rows = (item.sets || []).map((set, idx) => {
+      const work = setWorkSec(set)
+      const rest = setRestSec(set)
+      const ecc = Number.isFinite(set.eccentricsSec) ? `${set.eccentricsSec}s` : '—'
+      return `<tr class="${set.omitted ? 'omitted' : ''}">
+        <td class="num">${set.setIndex ?? idx + 1}</td>
+        <td>${set.side || '—'}</td>
+        <td class="num">${set.reps ?? '—'}</td>
+        <td class="num">${work != null ? formatClock(work) : '—'}</td>
+        <td class="num">${rest != null ? formatClock(rest) : '—'}</td>
+        <td class="num">${ecc}</td>
+      </tr>`
+    }).join('')
+    card.innerHTML = `<div class="outing-ex-head">
+        <span class="name">${name}</span>
+        <span class="variant">${variantLabel(item.variant)}</span>
+      </div>
+      <table class="outing-sets">
+        <thead>
+          <tr><th>#</th><th>Lado</th><th>Reps</th><th>Tiempo</th><th>Desc.</th><th>Bajada</th></tr>
+        </thead>
+        <tbody>${rows || '<tr><td colspan="6">Sin series</td></tr>'}</tbody>
+      </table>`
+    host.append(card)
+  }
+
+  if (partner.people.length || partner.deadSec > 0) {
+    const pTitle = document.createElement('p')
+    pTitle.className = 'outing-section-title'
+    pTitle.textContent = 'Partner'
+    host.append(pTitle)
+    const box = document.createElement('div')
+    box.className = 'glass outing-partner'
+    box.innerHTML = partner.people.map((p) => {
+      const label = listUsers(localStorage).find((u) => u.id === p.who)?.name || p.who
+      return `<div class="row"><span>${label}</span><b class="num">${p.sets} series · ${formatClock(p.sec)}</b></div>`
+    }).join('') + (partner.deadSec > 0
+      ? `<div class="row"><span>Tiempo muerto</span><b class="num">${formatClock(partner.deadSec)}</b></div>`
+      : '')
+    host.append(box)
+  }
+
   const del = document.createElement('button')
   del.type = 'button'
   del.className = 'btn ghost danger block'
@@ -6603,26 +6699,14 @@ function boot() {
     historyFocus = null
     renderHistory()
   })
-  el('outing-back')?.addEventListener('click', (event) => {
-    event.stopPropagation()
-    returnFromOuting()
-  })
-  el('outing-back-wrap')?.addEventListener('click', (event) => event.stopPropagation())
-  el('outing-banner')?.addEventListener('click', (event) => {
-    if (event.target.closest('#outing-back-wrap')) return
-    cycleOutingCover()
-  })
-  el('outing-banner')?.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return
-    event.preventDefault()
-    cycleOutingCover()
-  })
+  el('outing-back')?.addEventListener('click', () => returnFromOuting())
   el('outing-cover-file')?.addEventListener('change', (event) => {
     const file = event.target.files && event.target.files[0]
     event.target.value = ''
     if (!file || !openOutingId) return
     const error = el('outing-cover-error')
-    void withBusy(el('outing-banner'), async () => {
+    const busyHost = el('outing-body') || el('outing-banner')
+    void withBusy(busyHost, async () => {
       try {
         const dataUrl = await resizeCoverFile(file)
         persistOutingCover(openOutingId, { style: 'custom', dataUrl })
