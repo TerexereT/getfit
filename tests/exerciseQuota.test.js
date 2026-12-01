@@ -5,8 +5,10 @@ import {
   ACCOUNT_KIND_META_KEY,
   EXERCISE_QUOTA_STORAGE_KEY,
   QUOTA_LIMITS,
+  UNLIMITED_QUOTA_EMAILS,
   accountKindLabel,
   createExerciseQuota,
+  isUnlimitedQuotaUser,
   quotaBarHtml,
   quotaBlockedCopy,
   quotaCountsFrom,
@@ -204,4 +206,34 @@ test('usos se persisten por cuenta; renderQuotaBar deja el host listo', () => {
   assert.match(host.innerHTML, /quota-bar/)
   assert.equal(host.hidden, false)
   assert.match(accountKindLabel('trial'), /prueba/i)
+})
+
+test('email titular no tiene tope ni consume usos', () => {
+  assert.ok(UNLIMITED_QUOTA_EMAILS.includes('armando130694@gmail.com'))
+  assert.equal(isUnlimitedQuotaUser({ email: 'Armando130694@gmail.com' }), true)
+  assert.equal(isUnlimitedQuotaUser({ email: 'otro@example.com' }), false)
+
+  const storage = memory()
+  const q = createExerciseQuota({
+    storage,
+    signedIn: true,
+    spaceId: 'acct.owner',
+    user: {
+      id: 'owner-uid',
+      email: 'armando130694@gmail.com',
+      user_metadata: { [ACCOUNT_KIND_META_KEY]: 'registered' },
+    },
+  })
+  const status = q.getStatus()
+  assert.equal(status.unlimited, true)
+  assert.equal(status.canConsume, true)
+  assert.equal(status.exhausted, false)
+  assert.equal(status.limit, Number.POSITIVE_INFINITY)
+  assert.equal(status.chip, '∞')
+  for (let i = 0; i < 10; i += 1) {
+    assert.equal(q.consume({ quotaCounts: true }), true)
+  }
+  assert.equal(q.getStatus().canConsume, true)
+  const persisted = JSON.parse(storage.getItem(EXERCISE_QUOTA_STORAGE_KEY))
+  assert.equal(persisted.accounts['owner-uid']?.used ?? 0, 0)
 })

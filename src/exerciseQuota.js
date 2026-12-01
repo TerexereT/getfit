@@ -30,8 +30,18 @@ export const QUOTA_LIMITS = Object.freeze({
   registered: 3,
 })
 
+/** Titulares sin tope de biblioteca (email Auth, minúsculas). */
+export const UNLIMITED_QUOTA_EMAILS = Object.freeze([
+  'armando130694@gmail.com',
+])
+
 function nonEmptyString(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : ''
+}
+
+export function isUnlimitedQuotaUser(user) {
+  const email = nonEmptyString(user?.email).toLowerCase()
+  return Boolean(email) && UNLIMITED_QUOTA_EMAILS.includes(email)
 }
 
 function defaultStorage() {
@@ -121,6 +131,7 @@ export function quotaBlockedCopy(status) {
 function clampUsed(used, limit) {
   const n = Number(used)
   const safe = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+  if (limit === Number.POSITIVE_INFINITY) return safe
   if (!Number.isFinite(limit) || limit <= 0) return 0
   return Math.min(safe, limit)
 }
@@ -183,8 +194,28 @@ export function renderQuotaBar(el, status) {
   return status
 }
 
-function statusFrom(kind, used, accountId) {
+function statusFrom(kind, used, accountId, { unlimited = false } = {}) {
   const normalized = normalizeAccountKind(kind) || ACCOUNT_KIND.guest
+  if (unlimited && normalized !== ACCOUNT_KIND.guest) {
+    const safeUsed = clampUsed(used, Number.POSITIVE_INFINITY)
+    return {
+      kind: normalized,
+      used: safeUsed,
+      limit: Number.POSITIVE_INFINITY,
+      remaining: Number.POSITIVE_INFINITY,
+      canConsume: true,
+      exhausted: false,
+      blocked: false,
+      unlimited: true,
+      accountId: accountId || null,
+      label: 'Titular · sin tope de biblioteca',
+      title: 'Titular · sin tope de biblioteca',
+      detail: 'Cuenta del producto: la asistencia no consume cupo.',
+      chip: '∞',
+      variant: 'ok',
+      upgradeHint: false,
+    }
+  }
   const limit = quotaLimitFor(normalized)
   const safeUsed = clampUsed(used, limit || used)
   const remaining = Math.max(0, limit - safeUsed)
@@ -210,6 +241,7 @@ function statusFrom(kind, used, accountId) {
     canConsume,
     exhausted,
     blocked: exhausted,
+    unlimited: false,
     accountId: accountId || null,
     label: accountKindLabel(normalized),
     title,
@@ -309,7 +341,9 @@ export function createExerciseQuota({
     if (kind === ACCOUNT_KIND.guest) return statusFrom(ACCOUNT_KIND.guest, 0, null)
     const id = accountId()
     const row = id ? readState().accounts[id] : null
-    return statusFrom(kind, row?.used || 0, id)
+    return statusFrom(kind, row?.used || 0, id, {
+      unlimited: isUnlimitedQuotaUser(session.user),
+    })
   }
 
   function canConsume() {
@@ -320,6 +354,7 @@ export function createExerciseQuota({
     if (!quotaCountsFrom(result)) return false
     const status = getStatus()
     if (!status.canConsume) return false
+    if (status.unlimited) return true
     const nextUsed = status.used + 1
     persistAccount({ kind: status.kind, used: nextUsed })
     return true
