@@ -1237,8 +1237,14 @@ button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16
 .ex-chip.warn { color: #1a1400; background: var(--warn); border-color: transparent; }
 
 .modal.sheet-modal {
-  place-items: end center;
-  align-items: end;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+  left: 0;
+  right: 0;
+  width: 100%;
+  max-width: 100%;
   padding: var(--sat) 0 0;
   box-sizing: border-box;
   background: rgba(0,0,0,.55);
@@ -1247,6 +1253,9 @@ button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16
 }
 .modal.sheet-modal .sheet {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
   max-height: calc(100% - 8px);
   max-height: min(
     calc(100% - 8px),
@@ -1256,6 +1265,8 @@ button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16
   border-radius: 24px 24px 0 0;
   background: var(--surface);
   border: 1px solid var(--line-2);
+  border-left: 0;
+  border-right: 0;
   border-bottom: 0;
   display: flex; flex-direction: column;
   box-shadow: 0 -20px 50px rgba(0,0,0,.45);
@@ -1269,8 +1280,13 @@ button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16
 .sheet-head {
   display: flex; align-items: flex-start; justify-content: space-between;
   gap: 12px; padding: 14px 16px 8px; flex: none;
+  min-width: 0;
 }
-.sheet-head h2 { margin: 4px 0 0; font-size: 20px; letter-spacing: -.01em; }
+.sheet-head > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.sheet-head h2 { margin: 4px 0 0; font-size: 20px; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .sheet-head-nav {
   display: grid;
   grid-template-columns: minmax(72px, 1fr) minmax(0, 2.4fr) minmax(72px, 1fr);
