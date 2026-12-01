@@ -329,25 +329,42 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
 .controls.stack-2 {
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
+  gap: 12px;
 }
+.controls.free-arrive { gap: 12px; }
 .controls-row {
   display: grid;
   grid-template-columns: minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr);
   gap: 10px; align-items: stretch; min-width: 0;
 }
-.controls-row.duo { grid-template-columns: 1fr 1fr; }
+.controls-row.duo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .controls .tile, .controls .go { min-width: 0; }
 .tile {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 68px;
-  border-radius: 18px; background: var(--surface-2); border: 1px solid var(--line-2); font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; padding: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  min-height: max(68px, var(--tap)); box-sizing: border-box;
+  border-radius: 18px; background: var(--surface-2); border: 1px solid var(--line-2);
+  font-size: 13px; font-weight: 700; color: var(--muted); cursor: pointer;
+  padding: 10px 8px; line-height: 1.2; text-align: center; overflow-wrap: anywhere;
 }
-.tile svg { width: 24px; height: 24px; color: var(--fg); }
+.tile svg { width: 24px; height: 24px; color: var(--fg); flex: none; }
+.tile.stop {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--line-2));
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface-2));
+}
 .tile.stop svg { color: var(--danger); }
 .go {
-  display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 68px; border-radius: 18px; border: 0; cursor: pointer;
-  background: var(--accent); color: var(--on-accent); font-size: 20px; font-weight: 700; box-shadow: 0 10px 30px color-mix(in srgb, var(--accent) 25%, transparent);
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  min-height: max(68px, var(--tap)); box-sizing: border-box;
+  border-radius: 18px; border: 0; cursor: pointer; padding: 0 16px;
+  background: var(--accent); color: var(--on-accent); font-size: 18px; font-weight: 700;
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--accent) 25%, transparent);
+  text-align: center; line-height: 1.2;
 }
-.go svg { width: 24px; height: 24px; fill: currentColor; stroke-width: 2.4; }
+.controls.free-arrive .go {
+  width: 100%; font-size: 20px; min-height: 72px; padding: 14px 18px;
+}
+.go svg { width: 24px; height: 24px; fill: currentColor; stroke-width: 2.4; flex: none; }
 .go.pause svg { fill: none; }
 .run.paused .ring .prog { stroke: color-mix(in srgb, var(--phase) 40%, #666); filter: none; }
 .run.paused .time { color: var(--muted); }
