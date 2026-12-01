@@ -2113,16 +2113,26 @@ function nextOuting() {
   })
 }
 
+const OUTING_DISTANCE_COPY = '1,5 km de ida al parque (aprox., sin GPS)'
+
 function formatOuting(iso) {
   try {
-    return new Intl.DateTimeFormat('es-UY', {
+    const date = new Date(iso)
+    const dayPart = new Intl.DateTimeFormat('es-UY', {
       timeZone: TIME_ZONE,
-      weekday: 'long',
+      weekday: 'short',
       day: 'numeric',
       month: 'short',
+    }).format(date)
+    const timePart = new Intl.DateTimeFormat('es-UY', {
+      timeZone: TIME_ZONE,
       hour: '2-digit',
       minute: '2-digit',
-    }).format(new Date(iso))
+      hour12: false,
+    }).format(date)
+    const day = dayPart.replace(/\./g, '').replace(',', '').trim()
+    const label = day ? `${day.charAt(0).toUpperCase()}${day.slice(1)}` : dayPart
+    return `${label} · ${timePart}`
   } catch {
     return iso
   }
@@ -2161,7 +2171,7 @@ function renderHome() {
   const startLabel = el('start-label')
   if (startLabel) startLabel.textContent = todayDone ? 'Empezar otra' : 'Empezar salida'
   setText(el('h-title'), outing ? formatOuting(outing.atIso) : 'Sin salida planificada')
-  setText(el('h-desc'), `${TIME_ZONE} · 1,5 km de ida al parque (dato informativo, sin GPS).`)
+  setText(el('h-desc'), OUTING_DISTANCE_COPY)
   setText(el('h-level'), `Nivel ${level.id}`)
   setText(el('h-blocks'), String(level.blocks))
   setText(el('h-jog'), formatClock(plannedJogSec(level)))
@@ -3604,8 +3614,6 @@ function openJornadaDialog() {
   const routineLabel = el('dlg-j-routine')
   const manual = activeManualRoutine(config, settings)
   const routineSummaryText = manual?.name || routineStagesSummary(config, snap.levels)
-  routineLabel.textContent = routineSummaryText
-  routineLabel.hidden = !routineSummaryText
   const walk = el('dlg-walk')
   if (walk) walk.hidden = strengthOnly
   const startBtn = el('dlg-start')
@@ -3618,16 +3626,22 @@ function openJornadaDialog() {
   if (strengthOnly) {
     setText(el('dlg-j-t'), 'Fuerza')
     setText(el('dlg-j-copy'), canStart
-      ? 'Confirmá para abrir la fuerza del perfil activo. Sin cronómetro de cardio.'
+      ? 'Sin cronómetro de cardio. Abrís la fuerza del perfil activo.'
       : 'Agregá al menos un ejercicio de fuerza en Rutina para iniciar.')
+    if (routineLabel) {
+      routineLabel.textContent = ''
+      routineLabel.hidden = true
+    }
     setText(el('dlg-j-level'), '—')
     setText(el('dlg-j-jog'), '—')
     setText(el('dlg-j-blocks'), '—')
   } else {
     setText(el('dlg-j-t'), outing ? formatOuting(outing.atIso) : `Nivel ${level.id}`)
-    setText(el('dlg-j-copy'), outing
-      ? `${TIME_ZONE}. Confirmá para arrancar la salida del perfil activo.`
-      : 'Confirmá para arrancar la salida del perfil activo.')
+    setText(el('dlg-j-copy'), OUTING_DISTANCE_COPY)
+    if (routineLabel) {
+      routineLabel.textContent = routineSummaryText || ''
+      routineLabel.hidden = !routineSummaryText
+    }
     setText(el('dlg-j-level'), String(level.id))
     setText(el('dlg-j-jog'), formatClock(plannedJogSec(level)))
     setText(el('dlg-j-blocks'), String(level.blocks))

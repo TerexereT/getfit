@@ -160,6 +160,7 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
 }
 
 .brand { display: flex; align-items: center; gap: 12px; }
+.screen[data-screen="hoy"] > .brand { margin-bottom: 28px; }
 .brand svg { width: 38px; height: 38px; color: var(--accent); stroke-width: 2.2; }
 .brand b { font-size: 26px; font-weight: 700; letter-spacing: -.01em; display: block; line-height: 1.05; }
 .brand small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
@@ -276,6 +277,10 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
 .chips label:has(input:focus-visible) { outline: 3px solid var(--cool); }
 .hero { padding: 20px 20px 18px; }
 .hero h2 { font-size: 34px; font-weight: 700; letter-spacing: -.02em; margin: 6px 0 6px; }
+#h-title {
+  overflow-wrap: normal; word-break: normal; line-height: 1.15;
+  font-size: clamp(26px, 7.2vw, 34px);
+}
 .hero p { margin: 0 0 16px; color: var(--muted); font-size: 15px; line-height: 1.45; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 16px; }
 .stat { display: grid; justify-items: center; gap: 2px; padding: 4px 0; }
@@ -521,7 +526,12 @@ select.input { color-scheme: dark; }
 .dlg-stats span { font-size: 11px; color: var(--muted); }
 .dlg-actions.stack { grid-template-columns: 1fr; }
 #dlg-jornada .modal-card { width: min(380px, calc(100vw - 40px)); }
+#dlg-jornada .modal-card h2 {
+  overflow-wrap: normal; word-break: normal; line-height: 1.2;
+  font-size: clamp(22px, 6vw, 28px); margin: 0 0 10px;
+}
 #dlg-jornada .modal-card p { margin: 0 0 14px; }
+#dlg-jornada #dlg-j-routine { margin-top: -4px; }
 #dlg-account-gate .modal-card { width: min(380px, calc(100vw - 40px)); }
 #dlg-account-gate .modal-card p { margin: 0 0 14px; }
 #dlg-account-gate .benefit-list {
