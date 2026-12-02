@@ -22,6 +22,8 @@ Viewports: movil-primero
 
 Único repo autorizado a usar el MCP Supabase de getFit. Config versionada (sin secretos): `.cursor/mcp.json`. Permisos y reglas para cualquier IA: skill `.cursor/skills/supabase-mcp/SKILL.md` (leelo antes de tocar schema, SQL, functions o branches). Auth OAuth local del cliente; nunca secretos en el repo.
 
+`account_profiles.blob` es espejo legacy (SYNC_FIELDS) hasta el cutover. Las tablas canónicas (`routines`/`weeks`/`plan_*`/`sessions` + catálogo `exercises`) son la fuente; UI de catálogo/media queda backlog. Sync local↔remoto (biblioteca Armando 2→6 + no pisar blob remoto rico) ya está en JS (Fase 4).
+
 ## Convenciones visuales
 
 Tokens `:root` del prototipo aprobado:
@@ -88,7 +90,7 @@ Reanudación suave (`unlockAudio({ soft: true })`): al desbloquear la UI o tocar
 
 Paleta de pitidos (`src/cues.js`): `count` (3, 2 y 1), `start` (el «0» hacia trote/caminata, misma duración que `finish`), `finish` (el «0» al cerrar un trote o al cerrar hacia enfriamiento/fin, grave). En cardio, el «0» de un segmento `jog` es siempre `finish`; en el resto mira el siguiente (`jog`/`walk` → `start`, si no → `finish`). La secuencia arranca a −3 s y el cierre cae en el límite del segmento. Ajustes › **Testeo** reproduce tipos unitarios, Demo 3-2-1-0 y los ciclos de inicio/fin (`test-cycle-start`, `test-cycle-finish`) sin crear sesión.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v74`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v75`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
 
 ## Ajustes permanentes (no borrar)
 

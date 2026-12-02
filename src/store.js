@@ -116,12 +116,19 @@ function seedCopies(profileId) {
   return seedRoutinesForProfile(profileId).map((routine) => cloneRoutine(routine))
 }
 
-/** Solo renombra «Semana 1/2» → Intervalos. No reinyecta seeds en bibliotecas ya pobladas
- * (eso pisaba edits y rompía borrar/migración). La biblioteca rica de Armando vive en su blob. */
+function isLegacyPairLibrary(routines) {
+  if (!Array.isArray(routines) || routines.length !== 2) return false
+  const ids = new Set(routines.map((routine) => routine?.id))
+  return ids.has('s1') && ids.has('s2') && !ids.has('f-s1') && !ids.has('j-s1')
+}
+
+/** Renombra «Semana 1/2» → Intervalos. Completa el par legacy Armando (solo s1/s2) con la
+ * plantilla; no reinyecta sobre biblioteca rica (eso pisaba edits y rompía borrar/migración). */
 function mergeSeedLibrary(existing, profileId) {
-  const seedsById = new Map(seedRoutinesForProfile(profileId).map((seed) => [seed.id, seed]))
+  const seeds = seedRoutinesForProfile(profileId)
+  const seedsById = new Map(seeds.map((seed) => [seed.id, seed]))
   let dirty = false
-  const next = existing.map((routine) => {
+  let next = existing.map((routine) => {
     const cloned = cloneRoutine(routine)
     const seed = seedsById.get(cloned.id)
     if (!seed) return cloned
@@ -131,7 +138,14 @@ function mergeSeedLibrary(existing, profileId) {
     }
     return cloned
   })
-  return { routines: next, dirty }
+  let ensureArmandoWeek = false
+  if (profileId === 'armando' && isLegacyPairLibrary(next)) {
+    const have = new Map(next.map((routine) => [routine.id, routine]))
+    next = seeds.map((seed) => have.get(seed.id) || cloneRoutine(seed))
+    dirty = true
+    ensureArmandoWeek = true
+  }
+  return { routines: next, dirty, ensureArmandoWeek }
 }
 
 function fieldsOf(data) {
@@ -438,6 +452,7 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
     const merged = mergeSeedLibrary(migrated, profileId)
     if (merged.dirty) dirty = true
     if (dirty) writeRoutines(merged.routines)
+    if (merged.ensureArmandoWeek) writeArmandoSeedWeek(merged.routines)
     return merged.routines.map(cloneRoutine)
   }
 
@@ -495,14 +510,31 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
     storage.setItem(keys.settings, JSON.stringify(settings))
   }
 
+  function writeArmandoSeedWeek(routines) {
+    const settings = readSettings()
+    writeSettings(sanitizeSettings({
+      ...settings,
+      weeks: [{
+        ...ARMANDO_SEED_WEEK,
+        assignments: { ...ARMANDO_SEED_WEEK.assignments },
+      }],
+      activeWeekId: ARMANDO_SEED_WEEK.id,
+      selectedRoutineId: 'j-s1',
+      scheduleDays: [1, 4],
+      scheduleTime: ARMANDO_SEED_WEEK.scheduleTime,
+    }, routines, profileId))
+  }
+
   function getSettings() {
-    const clean = sanitizeSettings(readSettings(), list(), profileId)
+    const routines = list()
+    const clean = sanitizeSettings(readSettings(), routines, profileId)
     writeSettings(clean)
     return clean
   }
 
   function saveSettings(patch) {
     const extra = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {}
+    const routines = list()
     const before = domainFingerprint()
     const merged = { ...readSettings(), ...extra }
     if (!Object.prototype.hasOwnProperty.call(extra, 'weeks')
@@ -510,7 +542,7 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
         || Object.prototype.hasOwnProperty.call(extra, 'scheduleTime'))) {
       merged.__syncScheduleToWeek = true
     }
-    const clean = sanitizeSettings(merged, list(), profileId)
+    const clean = sanitizeSettings(merged, routines, profileId)
     writeSettings(clean)
     bumpIfChanged(before)
     return clean
@@ -555,18 +587,7 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
     }
     writeRoutines(routines)
     if (profileId === 'armando' && routines.some((routine) => routine.id === 'j-s1')) {
-      const settings = readSettings()
-      writeSettings(sanitizeSettings({
-        ...settings,
-        weeks: [{
-          ...ARMANDO_SEED_WEEK,
-          assignments: { ...ARMANDO_SEED_WEEK.assignments },
-        }],
-        activeWeekId: ARMANDO_SEED_WEEK.id,
-        selectedRoutineId: 'j-s1',
-        scheduleDays: [1, 4],
-        scheduleTime: ARMANDO_SEED_WEEK.scheduleTime,
-      }, routines, profileId))
+      writeArmandoSeedWeek(routines)
     }
     bumpIfChanged(before)
     return list()
