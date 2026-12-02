@@ -320,6 +320,15 @@ function svgIcon(id) {
   return svg
 }
 
+/** iOS/WebKit: `<use>` dentro de pantallas `hidden` a veces queda en blanco al reaparecer. */
+function refreshSvgUses(root = document) {
+  for (const use of root.querySelectorAll('use')) {
+    const href = use.getAttribute('href') || use.getAttributeNS('http://www.w3.org/1999/xlink', 'href')
+    if (!href) continue
+    use.setAttribute('href', href)
+  }
+}
+
 function parseLoose(value) {
   const text = String(value).trim()
   if (text === '') return NaN
@@ -609,7 +618,10 @@ function showView(name) {
   })
   closeDialogs()
   const active = document.querySelector('.screen:not([hidden])')
-  if (active) active.scrollTop = 0
+  if (active) {
+    active.scrollTop = 0
+    refreshSvgUses(active)
+  }
 }
 
 function spaceKeys(userId) {
@@ -7245,13 +7257,15 @@ function boot() {
     store.resetSeeds()
     renderRoutines()
   })
-  el('new-routine')?.addEventListener('click', () => {
+  const goNewRoutine = () => {
     if (!isSignedInAccount()) {
       openAccountGate()
       return
     }
     openDialog('dlg-kind')
-  })
+  }
+  el('new-routine')?.addEventListener('click', goNewRoutine)
+  el('new-routine-icon')?.addEventListener('click', goNewRoutine)
   el('dlg-kind')?.addEventListener('click', (event) => {
     const button = event.target.closest('[data-new-kind]')
     if (!button) return

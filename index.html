@@ -418,9 +418,14 @@
     <p class="eyebrow" id="library-eyebrow">Rutina</p>
     <div class="page-head">
       <h1 class="h1">Biblioteca</h1>
-      <button class="icon-btn" type="button" id="routine-filters-toggle" aria-label="Filtros" aria-controls="routine-filters" aria-expanded="false" title="Filtros">
-        <svg aria-hidden="true"><use href="#i-filter"/></svg>
-      </button>
+      <div class="page-head-actions">
+        <button class="icon-btn" type="button" id="routine-filters-toggle" aria-label="Filtros" aria-controls="routine-filters" aria-expanded="false" title="Filtros">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+        </button>
+        <button class="icon-btn" type="button" id="new-routine-icon" aria-label="Nueva rutina" title="Nueva">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
     </div>
     <p class="set-help" id="library-help">Rutinas hechas: cardio, fuerza o ambas. Después las combinás en una semana.</p>
     <div class="seg view-seg" id="library-view-seg" role="tablist" aria-label="Vista">
@@ -543,15 +548,20 @@
     <p class="eyebrow" id="weeks-eyebrow">Rutina</p>
     <div class="page-head">
       <h1 class="h1">Semanas</h1>
-      <button class="icon-btn" type="button" id="new-week" aria-label="Nueva semana" title="Nueva">
-        <svg aria-hidden="true"><use href="#i-plus"/></svg>
-      </button>
+      <div class="page-head-actions">
+        <button class="icon-btn" type="button" id="new-week" aria-label="Nueva semana" title="Nueva">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
     </div>
     <div class="seg view-seg" id="weeks-view-seg" role="tablist" aria-label="Vista">
       <a href="#rutinas" data-view-seg="rutinas">Biblioteca</a>
       <a href="#rutina" data-view-seg="rutina" aria-current="page">Semanas</a>
     </div>
     <div class="set-card card glass nopad" id="weeks-list"></div>
+    <div class="list-foot">
+      <button class="btn primary block" type="button" id="new-week-cta"><svg aria-hidden="true"><use href="#i-plus"/></svg>Nueva semana</button>
+    </div>
   </section>
 
   <section class="screen scroll has-tabs" data-screen="semana" aria-label="Editor de semana" hidden>
