@@ -119,28 +119,35 @@ test('Agregar partner: #spoter-add sobre #spoter-live y #dlg-spoter-pick', () =>
   assert.match(manage, /Quitar partner/)
 })
 
-test('Semanas, Señales, Partner, Plan activo y Editor libre viven en Rutina', () => {
+test('Semanas solo lista; señales en editor de semana; partner/plan en Perfil', () => {
   const rutina = section('rutina')
   assert.match(rutina, />Semanas</)
-  assert.match(rutina, />Señales</)
-  assert.match(rutina, />Partner</)
-  assert.match(rutina, />Asociar usuario</)
-  assert.match(rutina, />Plan activo</)
-  assert.match(rutina, />Fuerza</)
-  assert.ok(rutina.includes('id="strength-editor"'))
-  assert.match(rutina, /Otros tipos de cardio \(no se agendan\)/)
-  assert.doesNotMatch(rutina, /Referencia del carrusel|>Spoter<|>Tu plan</)
-  assert.match(rutina, />Editor libre</)
-  assert.match(rutina, />Entre etapas</)
-  for (const id of ['weeks-list', 'new-week', 'new-week-cta', 'reminders-enabled', 'plan-active', 'spoter-on', 'spoter-bro', 'spoter-save']) {
-    assert.ok(rutina.includes(`id="${id}"`) || rutina.includes(`name="${id}"`), id)
-  }
-  assert.match(rutina, /type="checkbox" name="pref-cmode"/)
-  assert.doesNotMatch(rutina, /id="pref-routine-name"/)
-  assert.doesNotMatch(rutina, /name="pref-cardio"/)
+  assert.ok(rutina.includes('id="weeks-list"'))
+  assert.ok(rutina.includes('id="new-week"'))
+  assert.match(rutina, /id="weeks-view-seg"/)
+  assert.doesNotMatch(rutina, />Señales</)
+  assert.doesNotMatch(rutina, />Partner</)
+  assert.doesNotMatch(rutina, />Plan activo</)
+  assert.doesNotMatch(rutina, /id="reminders-enabled"/)
+  assert.doesNotMatch(rutina, /id="strength-editor"/)
+  assert.doesNotMatch(rutina, /id="profile-training-extra"/)
   assert.doesNotMatch(rutina, /name="sched-day"/)
-  assert.match(rutina, /href="#editor\/nueva"/)
-  assert.match(rutina, /id="library-view-seg"|id="weeks-view-seg"/)
+
+  const semana = section('semana')
+  assert.ok(semana.includes('id="reminders-enabled"'))
+  assert.match(semana, /Recordatorios de horario/)
+
+  const perfil = section('perfil')
+  assert.ok(perfil.includes('id="profile-training-extra"'))
+  assert.match(perfil, />Partner</)
+  assert.match(perfil, />Asociar usuario</)
+  assert.match(perfil, />Plan activo</)
+  assert.match(perfil, />Fuerza</)
+  assert.match(perfil, />Entre etapas</)
+  assert.ok(perfil.includes('id="strength-editor"'))
+  assert.ok(perfil.includes('id="plan-active"'))
+  assert.ok(perfil.includes('id="spoter-on"'))
+  assert.match(perfil, /type="checkbox" name="pref-cmode"/)
 })
 
 test('Historial tiene grano y jornada no es tab', () => {
@@ -213,11 +220,11 @@ test('Lista de rutinas tiene seg Biblioteca/Semanas y no enlace atrás', () => {
   assert.doesNotMatch(rutinas, /role="radiogroup" aria-label="Filtrar rutinas"/)
 })
 
-test('Editor de semana es pantalla con ids de nombre, goal, hora y días', () => {
+test('Editor de semana es pantalla con ids de nombre, goal, hora, días y recordatorios', () => {
   const semana = section('semana')
   assert.ok(semana.includes('id="week-back"'))
   assert.match(semana, /href="#rutina"/)
-  for (const id of ['week-title', 'week-form', 'week-name', 'week-goal', 'week-time', 'week-days', 'week-save', 'week-delete']) {
+  for (const id of ['week-title', 'week-form', 'week-name', 'week-goal', 'week-time', 'week-days', 'week-save', 'week-delete', 'reminders-enabled', 'reminders-status']) {
     assert.ok(semana.includes(`id="${id}"`), id)
   }
   assert.match(semana, /maxlength="60"/)

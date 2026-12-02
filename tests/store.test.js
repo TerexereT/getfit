@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { STORAGE_KEYS } from '../src/config.js'
 import { localYmd } from '../src/calendar.js'
 import { GENERIC_PLAN } from '../src/plan.js'
-import { SEED_ROUTINES, kindOf } from '../src/routine.js'
+import { SEED_ROUTINES, ARMANDO_SEED_ROUTINES, kindOf } from '../src/routine.js'
 import { createStore, validateRoutine, resolveRoutineIdForDay, activeWeekOf, validateWeek } from '../src/store.js'
 
 function memory(initial = {}) {
@@ -124,7 +124,7 @@ test('X1 jogSec 0, blocks 0, walkSec 12.5 y name vacío: 4 errores y no se guard
   const updated = store.update('s1', payload)
   assert.equal(updated.ok, false)
   assert.equal(Object.keys(updated.errors).length, 4)
-  assert.equal(store.get('s1').name, 'Semana 1')
+  assert.equal(store.get('s1').name, 'Intervalos 30/90')
   assert.equal(store.get('s1').jogSec, 30)
 })
 
@@ -135,7 +135,7 @@ test('X2 JSON corrupto, vacío o no-array devuelve las semillas sin lanzar', () 
     const listed = store.list()
     assert.equal(listed.length, 2)
     assert.equal(listed[0].id, 's1')
-    assert.equal(listed[0].name, 'Semana 1')
+    assert.equal(listed[0].name, 'Intervalos 30/90')
     assert.equal(listed[1].id, 's2')
     assert.equal(listed[1].jogSec, 45)
     const persisted = JSON.parse(storage.getItem(STORAGE_KEYS.routines))
@@ -154,7 +154,7 @@ test('X5 no se puede eliminar la última rutina', () => {
   assert.equal(rejected.ok, false)
   assert.equal(rejected.error, 'No se puede eliminar la última rutina')
   assert.equal(store.list().length, 1)
-  assert.equal(store.get('s1').name, 'Semana 1')
+  assert.equal(store.get('s1').name, 'Intervalos 30/90')
 })
 
 test('B6 al borrar la rutina seleccionada queda la primera restante', () => {
@@ -184,7 +184,7 @@ test('B7 resetSeeds restaura s1 y s2 y conserva las rutinas propias', () => {
   const own = list.find((routine) => routine.id === created.routine.id)
   assert.equal(own.name, 'Mía')
   assert.equal(own.jogSec, 20)
-  assert.equal(SEED_ROUTINES[0].name, 'Semana 1')
+  assert.equal(SEED_ROUTINES[0].name, 'Intervalos 30/90')
 })
 
 test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
@@ -212,7 +212,7 @@ test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
   assert.equal(settings.activeWeekId, 'w-seed')
   assert.equal(settings.weeks.length, 1)
   assert.equal(settings.weeks[0].id, 'w-seed')
-  assert.equal(settings.weeks[0].name, 'Semana 1')
+  assert.equal(settings.weeks[0].name, 'Mi semana')
   assert.equal(settings.weeks[0].assignments[1], 's1')
   assert.equal(settings.weeks[0].assignments[4], 's1')
 
@@ -532,7 +532,7 @@ test('list siembra s1 y s2 cardio-only', () => {
   assert.deepEqual(listed[1], SEED_ROUTINES[1])
 })
 
-test('migra scheduleDays a Semana 1 activa con assignments 0–6', () => {
+test('migra scheduleDays a Mi semana activa con assignments 0–6', () => {
   const store = createStore(memory())
   const settings = store.getSettings()
   assert.equal(settings.activeWeekId, 'w-seed')
@@ -540,7 +540,7 @@ test('migra scheduleDays a Semana 1 activa con assignments 0–6', () => {
   assert.equal(resolveRoutineIdForDay(settings, 1), 's1')
   assert.equal(resolveRoutineIdForDay(settings, 4), 's1')
   assert.equal(resolveRoutineIdForDay(settings, 2), 's1')
-  assert.equal(activeWeekOf(settings).name, 'Semana 1')
+  assert.equal(activeWeekOf(settings).name, 'Mi semana')
 })
 
 test('día con assignment Lun≠Jue resuelve esa rutina', () => {
@@ -635,5 +635,35 @@ test('create fuerza-sola y update plano conserva strength', () => {
   assert.deepEqual(updated.routine.strength, { venues: ['bars'], usePlan: true })
   assert.equal(updated.routine.warmupSec, 15)
   assert.equal(updated.routine.jogSec, 12)
+})
+
+test('perfil armando vacío arranca con plantilla personal (luego es blob de usuario)', () => {
+  const store = createStore(memory(), STORAGE_KEYS, { profileId: 'armando' })
+  const listed = store.list()
+  assert.equal(listed.length, ARMANDO_SEED_ROUTINES.length)
+  assert.ok(listed.some((routine) => routine.id === 'f-s1' && kindOf(routine) === 'strength'))
+  assert.ok(listed.some((routine) => routine.id === 'j-s1' && kindOf(routine) === 'mixed'))
+  assert.equal(listed.find((routine) => routine.id === 'f-s1').strength.legsWeek, 1)
+  assert.equal(listed.find((routine) => routine.id === 'j-s2').strength.legsWeek, 2)
+  const settings = store.getSettings()
+  assert.equal(settings.selectedRoutineId, 'j-s1')
+  assert.equal(resolveRoutineIdForDay(settings, 1), 'j-s1')
+  assert.equal(resolveRoutineIdForDay(settings, 4), 'j-s1')
+  assert.equal(activeWeekOf(settings).name, 'Mi semana')
+  assert.equal(activeWeekOf(settings).goal, 'Lun y jue: jornada completa S1')
+})
+
+test('biblioteca existente no reinyecta seeds faltantes', () => {
+  const storage = memory({
+    [STORAGE_KEYS.routines]: JSON.stringify([{
+      id: 'r-mine',
+      name: 'Mía',
+      cardio: { warmupSec: 10, jogSec: 20, walkSec: 30, blocks: 2, cooldownSec: null },
+      strength: null,
+    }]),
+  })
+  const listed = createStore(storage).list()
+  assert.equal(listed.length, 1)
+  assert.equal(listed[0].id, 'r-mine')
 })
 

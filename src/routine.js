@@ -11,18 +11,51 @@ function cloneCardio(cardio) {
   }
 }
 
-function withCardioAliases(id, name, cardio) {
+function withCardioAliases(id, name, cardio, strength = null) {
   const block = cloneCardio(cardio)
-  return { id, name, cardio: block, strength: null, ...block }
+  const base = { id, name, cardio: block, strength }
+  return block ? { ...base, ...block } : base
 }
 
-/** Semillas de rutina. cooldownSec null = enfriamiento libre («Caminá hasta llegar»).
- * s1 mapea a nivel 1 (30 s), s2 a nivel 2 (45 s). Cardio-only (`strength: null`).
- * Los campos planos espejan `cardio` para no romper editor, format y tests. */
+const CARDIO_L1 = { warmupSec: 300, jogSec: 30, walkSec: 90, blocks: 4, cooldownSec: null }
+const CARDIO_L2 = { warmupSec: 300, jogSec: 45, walkSec: 90, blocks: 4, cooldownSec: null }
+const STRENGTH_S1 = { venues: ['bars', 'bodyweight'], usePlan: true, legsWeek: 1 }
+const STRENGTH_S2 = { venues: ['bars', 'bodyweight'], usePlan: true, legsWeek: 2 }
+
+/** Semillas genéricas (perfil nuevo). Cardio = niveles 1/2; ya no se llaman «Semana N». */
 export const SEED_ROUTINES = [
-  withCardioAliases('s1', 'Semana 1', { warmupSec: 300, jogSec: 30, walkSec: 90, blocks: 4, cooldownSec: null }),
-  withCardioAliases('s2', 'Semana 2', { warmupSec: 300, jogSec: 45, walkSec: 90, blocks: 4, cooldownSec: null }),
+  withCardioAliases('s1', 'Intervalos 30/90', CARDIO_L1),
+  withCardioAliases('s2', 'Intervalos 45/90', CARDIO_L2),
 ]
+
+/**
+ * Plantilla de biblioteca personal (perfil Armando / bootstrap local vacío).
+ * Es dato de usuario en `account_profiles.blob.routines`, no un merge forzado:
+ * cualquier perfil puede crear el mismo esquema (cardio / fuerza / mixta) desde la UI.
+ * Cardio = intervalos; Fuerza = venues + legsWeek del plan; Jornada = ambas.
+ */
+export const ARMANDO_SEED_ROUTINES = [
+  withCardioAliases('s1', 'Intervalos 30/90', CARDIO_L1),
+  withCardioAliases('s2', 'Intervalos 45/90', CARDIO_L2),
+  withCardioAliases('f-s1', 'Fuerza S1', null, STRENGTH_S1),
+  withCardioAliases('f-s2', 'Fuerza S2', null, STRENGTH_S2),
+  withCardioAliases('j-s1', 'Jornada S1', CARDIO_L1, STRENGTH_S1),
+  withCardioAliases('j-s2', 'Jornada S2', CARDIO_L2, STRENGTH_S2),
+]
+
+/** Semana personal plantilla: Lun/Jue → instancia `j-s1` de biblioteca. Notificaciones van en el editor de semana. */
+export const ARMANDO_SEED_WEEK = Object.freeze({
+  id: 'w-armando',
+  name: 'Mi semana',
+  goal: 'Lun y jue: jornada completa S1',
+  scheduleTime: '16:30',
+  assignments: Object.freeze({ 1: 'j-s1', 4: 'j-s1' }),
+})
+
+/** Solo biblioteca vacía: Armando arranca con la plantilla; el resto con Intervalos 30/90 y 45/90. */
+export function seedRoutinesForProfile(profileId) {
+  return profileId === 'armando' ? ARMANDO_SEED_ROUTINES : SEED_ROUTINES
+}
 
 /**
  * Bloque de intervalos: `routine.cardio` nested, o campos planos legacy.
