@@ -1,7 +1,7 @@
 import { STORAGE_KEYS } from './config.js'
 import { seedCalendar, addSoftDay } from './calendar.js'
 import { GENERIC_PLAN, snapshotPlan } from './plan.js'
-import { SEED_ROUTINES, cardioOf } from './routine.js'
+import { SEED_ROUTINES, ARMANDO_SEED_WEEK, cardioOf, seedRoutinesForProfile } from './routine.js'
 import { bumpUpdatedAt, SYNC_FIELDS } from './sync.js'
 
 const MSG_INT = 'Debe ser un número entero'
@@ -16,7 +16,7 @@ const STRENGTH_VENUES = ['bars', 'gym', 'bodyweight']
 const DEFAULT_VOLUME = 0.8
 const DEFAULT_SCHEDULE_DAYS = [1, 4]
 const DEFAULT_SCHEDULE_TIME = '16:30'
-const DEFAULT_WEEK_NAME = 'Semana 1'
+const DEFAULT_WEEK_NAME = 'Mi semana'
 const DEFAULT_WEEK_ID = 'w-seed'
 const WEEK_GOAL_MAX = 60
 
@@ -67,7 +67,10 @@ function sanitizeStrength(raw) {
   if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return null
   const incoming = Array.isArray(raw.venues) ? raw.venues : []
   const venues = [...new Set(incoming.filter((value) => STRENGTH_VENUES.includes(value)))]
-  return { venues, usePlan: true }
+  const strength = { venues, usePlan: true }
+  if (raw.legsWeek === 2) strength.legsWeek = 2
+  else if (raw.legsWeek === 1) strength.legsWeek = 1
+  return strength
 }
 
 function needsMigration(raw) {
@@ -109,8 +112,26 @@ function cloneRoutine(routine) {
   return cloned
 }
 
-function seedCopies() {
-  return SEED_ROUTINES.map((routine) => cloneRoutine(routine))
+function seedCopies(profileId) {
+  return seedRoutinesForProfile(profileId).map((routine) => cloneRoutine(routine))
+}
+
+/** Solo renombra «Semana 1/2» → Intervalos. No reinyecta seeds en bibliotecas ya pobladas
+ * (eso pisaba edits y rompía borrar/migración). La biblioteca rica de Armando vive en su blob. */
+function mergeSeedLibrary(existing, profileId) {
+  const seedsById = new Map(seedRoutinesForProfile(profileId).map((seed) => [seed.id, seed]))
+  let dirty = false
+  const next = existing.map((routine) => {
+    const cloned = cloneRoutine(routine)
+    const seed = seedsById.get(cloned.id)
+    if (!seed) return cloned
+    if (cloned.name === 'Semana 1' || cloned.name === 'Semana 2') {
+      dirty = true
+      return cloneRoutine({ ...cloned, name: seed.name })
+    }
+    return cloned
+  })
+  return { routines: next, dirty }
 }
 
 function fieldsOf(data) {
@@ -135,7 +156,7 @@ function newId(routines) {
   return id
 }
 
-function sanitizeSettings(raw, routines) {
+function sanitizeSettings(raw, routines, profileId = null) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
   // Mezclar = ambient (mezcla con Spotify; el silencio del iPhone mutea).
   // playback del intento anterior se sanea a ambient: cortaba la música.
@@ -146,7 +167,8 @@ function sanitizeSettings(raw, routines) {
   if (!Number.isFinite(volume)) volume = DEFAULT_VOLUME
   volume = Math.min(1, Math.max(0, volume))
   const ids = routines.map((routine) => routine.id)
-  const selectedRoutineId = ids.includes(source.selectedRoutineId) ? source.selectedRoutineId : ids[0]
+  const preferredDefault = profileId === 'armando' && ids.includes('j-s1') ? 'j-s1' : ids[0]
+  const selectedRoutineId = ids.includes(source.selectedRoutineId) ? source.selectedRoutineId : preferredDefault
   const engine = source.engine === 'media' ? 'media' : 'webaudio'
   const scheduleDays = sanitizeScheduleDays(source.scheduleDays)
   const scheduleTime = sanitizeScheduleTime(source.scheduleTime)
@@ -162,7 +184,7 @@ function sanitizeSettings(raw, routines) {
     : 'week'
   const skippedSlots = sanitizeSkippedSlots(source.skippedSlots)
   const routineIds = new Set(ids)
-  let weeks = sanitizeWeeks(source.weeks, scheduleDays, scheduleTime, routineIds, selectedRoutineId)
+  let weeks = sanitizeWeeks(source.weeks, scheduleDays, scheduleTime, routineIds, selectedRoutineId, profileId)
   let activeWeekId = typeof source.activeWeekId === 'string' && weeks.some((week) => week.id === source.activeWeekId)
     ? source.activeWeekId
     : weeks[0].id
@@ -266,7 +288,16 @@ function assignmentsFromDays(days, previous, fallbackId) {
   return assignments
 }
 
-function seedWeek(scheduleDays, scheduleTime, routineId) {
+function seedWeek(scheduleDays, scheduleTime, routineId, profileId) {
+  if (profileId === 'armando' && routineId === 'j-s1') {
+    return {
+      id: ARMANDO_SEED_WEEK.id,
+      name: ARMANDO_SEED_WEEK.name,
+      goal: ARMANDO_SEED_WEEK.goal,
+      scheduleTime: sanitizeScheduleTime(scheduleTime || ARMANDO_SEED_WEEK.scheduleTime),
+      assignments: { ...ARMANDO_SEED_WEEK.assignments },
+    }
+  }
   const days = Array.isArray(scheduleDays) && scheduleDays.length ? scheduleDays : DEFAULT_SCHEDULE_DAYS
   const assignments = {}
   if (routineId) {
@@ -317,14 +348,14 @@ function sanitizeWeek(raw, routineIds, fallbackId, usedIds) {
   }
 }
 
-function sanitizeWeeks(rawWeeks, scheduleDays, scheduleTime, routineIds, fallbackId) {
+function sanitizeWeeks(rawWeeks, scheduleDays, scheduleTime, routineIds, fallbackId, profileId = null) {
   const usedIds = new Set()
-  const weeks = Array.isArray(rawWeeks)
+  let weeks = Array.isArray(rawWeeks)
     ? rawWeeks
       .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
       .map((item) => sanitizeWeek(item, routineIds, fallbackId, usedIds))
     : []
-  if (!weeks.length) return [seedWeek(scheduleDays, scheduleTime, fallbackId)]
+  if (!weeks.length) return [seedWeek(scheduleDays, scheduleTime, fallbackId, profileId)]
   return weeks
 }
 
@@ -370,6 +401,7 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
   const canCreateCustom = typeof options.canCreateCustom === 'function'
     ? options.canCreateCustom
     : () => true
+  const profileId = typeof options.profileId === 'string' ? options.profileId : null
   function domainFingerprint() {
     return SYNC_FIELDS.map((field) => (keys[field] ? storage.getItem(keys[field]) : '') ?? '').join('\n')
   }
@@ -397,13 +429,16 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
   function list() {
     const found = readRawRoutines()
     if (!found) {
-      const seeds = seedCopies()
+      const seeds = seedCopies(profileId)
       writeRoutines(seeds)
       return seeds.map(cloneRoutine)
     }
     const migrated = found.map(cloneRoutine)
-    if (found.some(needsMigration)) writeRoutines(migrated)
-    return migrated
+    let dirty = found.some(needsMigration)
+    const merged = mergeSeedLibrary(migrated, profileId)
+    if (merged.dirty) dirty = true
+    if (dirty) writeRoutines(merged.routines)
+    return merged.routines.map(cloneRoutine)
   }
 
   function get(id) {
@@ -461,7 +496,7 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
   }
 
   function getSettings() {
-    const clean = sanitizeSettings(readSettings(), list())
+    const clean = sanitizeSettings(readSettings(), list(), profileId)
     writeSettings(clean)
     return clean
   }
@@ -475,7 +510,7 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
         || Object.prototype.hasOwnProperty.call(extra, 'scheduleTime'))) {
       merged.__syncScheduleToWeek = true
     }
-    const clean = sanitizeSettings(merged, list())
+    const clean = sanitizeSettings(merged, list(), profileId)
     writeSettings(clean)
     bumpIfChanged(before)
     return clean
@@ -492,7 +527,7 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
     const before = domainFingerprint()
     const next = routines.filter((routine) => routine.id !== id)
     writeRoutines(next)
-    writeSettings(sanitizeSettings(readSettings(), next))
+    writeSettings(sanitizeSettings(readSettings(), next, profileId))
     bumpIfChanged(before)
     return { ok: true }
   }
@@ -512,13 +547,27 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
   function resetSeeds() {
     const before = domainFingerprint()
     const routines = list()
-    for (const seed of SEED_ROUTINES) {
+    for (const seed of seedRoutinesForProfile(profileId)) {
       const copy = cloneRoutine(seed)
       const index = routines.findIndex((routine) => routine.id === seed.id)
       if (index >= 0) routines[index] = copy
       else routines.push(copy)
     }
     writeRoutines(routines)
+    if (profileId === 'armando' && routines.some((routine) => routine.id === 'j-s1')) {
+      const settings = readSettings()
+      writeSettings(sanitizeSettings({
+        ...settings,
+        weeks: [{
+          ...ARMANDO_SEED_WEEK,
+          assignments: { ...ARMANDO_SEED_WEEK.assignments },
+        }],
+        activeWeekId: ARMANDO_SEED_WEEK.id,
+        selectedRoutineId: 'j-s1',
+        scheduleDays: [1, 4],
+        scheduleTime: ARMANDO_SEED_WEEK.scheduleTime,
+      }, routines, profileId))
+    }
     bumpIfChanged(before)
     return list()
   }

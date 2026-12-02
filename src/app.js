@@ -620,7 +620,10 @@ function bindUser(userId) {
   if (historyFocus && historyFocus.profileId !== userId) historyFocus = null
   activeUserId = userId
   activeKeys = userId ? spaceKeys(userId) : keysFor('_', readSpaceId(localStorage))
-  store = createStore(localStorage, activeKeys, { canCreateCustom: isSignedInAccount })
+  store = createStore(localStorage, activeKeys, {
+    canCreateCustom: isSignedInAccount,
+    profileId: userId || null,
+  })
   histAnchorMs = Date.now()
   const user = listUsers(localStorage).find((row) => row.id === userId)
   applyDocumentTheme(document, user?.theme)
@@ -2026,12 +2029,18 @@ function librarySummary(routine) {
   const kind = kindOf(routine)
   const cardio = cardioOf(routine)
   const venues = strengthVenuesLabel(routine.strength)
-  if (kind === 'strength') {
-    return venues ? `Venues: ${venues} · ejercicios del plan` : 'Ejercicios del plan'
-  }
+  const legs = routine?.strength?.legsWeek === 2 ? 'piernas S2' : (routine?.strength?.legsWeek === 1 ? 'piernas S1' : '')
+  const strengthBit = [venues && `Venues: ${venues}`, legs, 'ejercicios del plan'].filter(Boolean).join(' · ')
+  if (kind === 'strength') return strengthBit || 'Ejercicios del plan'
   const cardioBit = cardio ? routineSummary(cardio) : ''
-  if (kind === 'mixed' && venues) return `${cardioBit} · ${venues}`
+  if (kind === 'mixed') return [cardioBit, strengthBit].filter(Boolean).join(' · ')
   return cardioBit
+}
+
+function legsWeekForRoutine(routine, fallback) {
+  const fromRoutine = routine?.strength?.legsWeek
+  if (fromRoutine === 2 || fromRoutine === 1) return fromRoutine
+  return fallback === 2 ? 2 : 1
 }
 
 function routineMinutes(routine) {
@@ -2279,7 +2288,10 @@ function renderHome() {
   if (cardio) renderSteps(host, buildTimeline(dayRoutine))
   let n = host.children.length + 1
   if (hasStrengthPart(dayRoutine)) {
-    const strength = createStrengthState({ planSnapshot: plan, legsWeek: settings.legsWeek })
+    const strength = createStrengthState({
+      planSnapshot: plan,
+      legsWeek: legsWeekForRoutine(dayRoutine, settings.legsWeek),
+    })
     for (const exercise of strength.exercises) {
       const group = exercise.group === 'upper' ? 'Sup.' : 'Inf.'
       const reps = exercise.side === 'LR'
@@ -2658,7 +2670,7 @@ function renderEditor(id) {
   editorKind = createKind || kindOf(routine) || 'cardio'
   const fill = (isNew ? cardioOf(SEED_ROUTINES[0]) : cardioOf(routine)) || cardioOf(SEED_ROUTINES[0])
   const strength = isNew
-    ? (editorKind === 'cardio' ? null : { venues: ['bars'], usePlan: true })
+    ? (editorKind === 'cardio' ? null : { venues: ['bars', 'bodyweight'], usePlan: true, legsWeek: 1 })
     : routine.strength
   setText(el('editor-title'), isNew ? 'Nueva rutina' : 'Editar rutina')
   el('editor-delete').hidden = isNew
@@ -3834,26 +3846,27 @@ function paintViewSeg() {
   }
 }
 
-function renderRutina() {
+function paintRemindersUi() {
+  const settings = store.getSettings()
+  const rem = el('reminders-enabled')
+  if (rem) rem.checked = settings.remindersEnabled === true
+  const reminder = applyReminderSync()
+  const remStatus = el('reminders-status')
+  if (!remStatus) return
+  if (reminder.mode === 'off') remStatus.textContent = 'Apagados. Los avisos externos de la prueba no se duplican.'
+  else if (reminder.mode === 'manual') remStatus.textContent = 'Sin permiso: modo manual en Hoy.'
+  else remStatus.textContent = `${reminder.scheduled.length} aviso(s) de horario programados (best-effort con la app abierta).`
+}
+
+function paintTrainingExtras() {
   const settings = store.getSettings()
   const config = readRoutineConfig()
-  paintViewSeg()
-  renderWeeksList()
   setRadio('pref-commute', config.commute)
   for (const input of document.querySelectorAll('input[name="pref-cmode"]')) {
     input.checked = config.commuteModes.includes(input.value)
   }
   const commuteWrap = el('pref-commute-mode-wrap')
   if (commuteWrap) commuteWrap.hidden = config.commute === 'none'
-  const rem = el('reminders-enabled')
-  if (rem) rem.checked = settings.remindersEnabled === true
-  const reminder = applyReminderSync()
-  const remStatus = el('reminders-status')
-  if (remStatus) {
-    if (reminder.mode === 'off') remStatus.textContent = 'Apagados. Los avisos externos de la prueba no se duplican.'
-    else if (reminder.mode === 'manual') remStatus.textContent = 'Sin permiso: modo manual en Hoy.'
-    else remStatus.textContent = `${reminder.scheduled.length} aviso(s) de horario programados (best-effort con la app abierta).`
-  }
   const planBox = el('plan-active')
   if (planBox) {
     const dayRoutine = resolveStartRoutine()
@@ -3862,7 +3875,8 @@ function renderRutina() {
     title.textContent = dayRoutine?.name || 'Rutina de hoy'
     const p = document.createElement('p')
     const summary = dayRoutine ? librarySummary(dayRoutine) : 'Sin rutina asignada'
-    p.textContent = `${summary} · Piernas semana ${settings.legsWeek}`
+    const legs = legsWeekForRoutine(dayRoutine, settings.legsWeek)
+    p.textContent = `${summary} · Piernas semana ${legs}`
     planBox.replaceChildren(title, p)
   }
   const host = el('gaps-list')
@@ -3876,6 +3890,11 @@ function renderRutina() {
   }
   renderSpoterSettings()
   renderStrengthEditor()
+}
+
+function renderRutina() {
+  paintViewSeg()
+  renderWeeksList()
 }
 
 function fillWeekDaySelect(select, routines, selectedId) {
@@ -3980,6 +3999,7 @@ function openWeekEditor(id) {
   el('week-time').value = week?.scheduleTime || settings.scheduleTime || '16:30'
   showWeekErrors({})
   renderWeekDays(week?.assignments || {}, settings.selectedRoutineId)
+  paintRemindersUi()
   el('week-name')?.focus()
 }
 
@@ -4687,7 +4707,10 @@ function beginRun(mode, routine) {
     skipped: settings.skippedSlots,
   })
   sessionState = session.start(dayRoutine?.id || `level-${levelId}`, now, { mode, planSnapshot: snap, plannedFor })
-  live.strength = createStrengthState({ planSnapshot: snap, legsWeek: settings.legsWeek })
+  live.strength = createStrengthState({
+    planSnapshot: snap,
+    legsWeek: legsWeekForRoutine(dayRoutine, settings.legsWeek),
+  })
   live.gapsRun = []
   live.rest = null
   live.pendingGap = null
@@ -6708,11 +6731,14 @@ function renderProfile() {
   const has = hasActiveProfile()
   const training = el('profile-training')
   const personal = el('profile-personal')
+  const extras = el('profile-training-extra')
   if (training) training.hidden = !has
   if (personal) personal.hidden = !has
+  if (extras) extras.hidden = !has
   if (has) {
     renderProfileTraining()
     renderPersonalData()
+    paintTrainingExtras()
   }
 }
 
