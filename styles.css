@@ -195,6 +195,9 @@ a.back:focus-visible, button.back:focus-visible { outline-offset: 4px; }
   margin: 6px 0 4px;
 }
 .page-head .h1 { margin: 0; flex: 1; min-width: 0; }
+.page-head-actions {
+  display: inline-flex; align-items: center; gap: 8px; flex: none;
+}
 .page-head .icon-btn { flex: none; width: 44px; min-height: 44px; }
 .editor-title { font-size: 28px; margin-bottom: 16px; }
 .section-label { margin: 22px 4px 10px; }
