@@ -21,6 +21,25 @@ function memory(initial = {}) {
   }
 }
 
+function cloneSeeds(seeds = SEED_ROUTINES) {
+  return seeds.map((routine) => ({
+    ...routine,
+    cardio: routine.cardio ? { ...routine.cardio } : null,
+    strength: routine.strength ? { ...routine.strength } : null,
+  }))
+}
+
+/** Store con seeds explícitas (list() ya no auto-siembra perfiles vacíos). */
+function seededStore(options = {}, initial = {}) {
+  const storage = memory({
+    [STORAGE_KEYS.routines]: JSON.stringify(cloneSeeds(
+      options.profileId === 'armando' ? ARMANDO_SEED_ROUTINES : SEED_ROUTINES,
+    )),
+    ...initial,
+  })
+  return { storage, store: createStore(storage, STORAGE_KEYS, options) }
+}
+
 function valid(overrides = {}) {
   return {
     name: 'Prueba',
@@ -65,7 +84,7 @@ test('E9 create, update, duplicate y remove persisten en el storage', () => {
 })
 
 test('create queda bloqueado sin cuenta; con cuenta persiste; seed se puede editar', () => {
-  const guest = createStore(memory(), STORAGE_KEYS, { canCreateCustom: () => false })
+  const { store: guest } = seededStore({ canCreateCustom: () => false })
   const before = guest.list().map((routine) => routine.id)
   const blocked = guest.create(valid())
   assert.equal(blocked.ok, false)
@@ -102,7 +121,7 @@ test('duplicate recorta «(copia)» a 40 caracteres', () => {
 })
 
 test('X1 jogSec 0, blocks 0, walkSec 12.5 y name vacío: 4 errores y no se guarda', () => {
-  const store = createStore(memory())
+  const { store } = seededStore()
   const before = store.list()
   const payload = {
     name: '',
@@ -128,37 +147,29 @@ test('X1 jogSec 0, blocks 0, walkSec 12.5 y name vacío: 4 errores y no se guard
   assert.equal(store.get('s1').jogSec, 30)
 })
 
-test('X2 JSON corrupto, vacío o no-array devuelve las semillas sin lanzar', () => {
+test('X2 JSON corrupto, vacío o no-array deja biblioteca vacía sin lanzar', () => {
   for (const broken of ['{no json', '', '[]', 'null', '{"a":1}']) {
     const storage = memory({ [STORAGE_KEYS.routines]: broken })
     const store = createStore(storage)
     const listed = store.list()
-    assert.equal(listed.length, 2)
-    assert.equal(listed[0].id, 's1')
-    assert.equal(listed[0].name, 'Intervalos 30/90')
-    assert.equal(listed[1].id, 's2')
-    assert.equal(listed[1].jogSec, 45)
-    const persisted = JSON.parse(storage.getItem(STORAGE_KEYS.routines))
-    assert.equal(persisted.length, 2)
-    assert.equal(persisted[0].id, 's1')
+    assert.equal(listed.length, 0)
+    assert.equal(storage.getItem(STORAGE_KEYS.routines), broken === '' ? '' : broken)
   }
   const absent = createStore(memory())
   assert.doesNotThrow(() => absent.list())
-  assert.equal(absent.list().length, 2)
+  assert.equal(absent.list().length, 0)
 })
 
-test('X5 no se puede eliminar la última rutina', () => {
-  const store = createStore(memory())
+test('X5 se puede dejar la biblioteca vacía al borrar la última', () => {
+  const { store } = seededStore()
   assert.equal(store.remove('s2').ok, true)
-  const rejected = store.remove('s1')
-  assert.equal(rejected.ok, false)
-  assert.equal(rejected.error, 'No se puede eliminar la última rutina')
-  assert.equal(store.list().length, 1)
-  assert.equal(store.get('s1').name, 'Intervalos 30/90')
+  assert.equal(store.remove('s1').ok, true)
+  assert.equal(store.list().length, 0)
+  assert.equal(store.get('s1'), null)
 })
 
 test('B6 al borrar la rutina seleccionada queda la primera restante', () => {
-  const store = createStore(memory())
+  const { store } = seededStore()
   const created = store.create(valid({ name: 'Propia' }))
   store.saveSettings({ selectedRoutineId: created.routine.id })
   assert.equal(store.remove(created.routine.id).ok, true)
@@ -171,7 +182,7 @@ test('B6 al borrar la rutina seleccionada queda la primera restante', () => {
 })
 
 test('B7 resetSeeds restaura s1 y s2 y conserva las rutinas propias', () => {
-  const store = createStore(memory())
+  const { store } = seededStore()
   const created = store.create(valid({ name: 'Mía', jogSec: 20 }))
   assert.equal(store.update('s1', valid({ name: 'Cambiada', jogSec: 60 })).ok, true)
   assert.equal(store.remove('s2').ok, true)
@@ -189,6 +200,7 @@ test('B7 resetSeeds restaura s1 y s2 y conserva las rutinas propias', () => {
 
 test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
   const storage = memory({
+    [STORAGE_KEYS.routines]: JSON.stringify(cloneSeeds()),
     [STORAGE_KEYS.settings]: JSON.stringify({
       audioMode: 'loud',
       volume: 4,
@@ -230,7 +242,10 @@ test('los ajustes sanean modo, volumen y rutina seleccionada', () => {
   assert.equal(kept.audioMode, 'ambient')
   assert.equal(kept.selectedRoutineId, 's2')
 
-  const corrupt = memory({ [STORAGE_KEYS.settings]: '{no' })
+  const corrupt = memory({
+    [STORAGE_KEYS.routines]: JSON.stringify(cloneSeeds()),
+    [STORAGE_KEYS.settings]: '{no',
+  })
   const clean = createStore(corrupt).getSettings()
   assert.equal(clean.audioMode, 'ambient')
   assert.equal(clean.volume, 0.8)
@@ -253,6 +268,7 @@ test('E18 saveSettings persiste el motor media', () => {
 
 test('B8 ajustes antiguos sin engine o con engine inválido quedan en webaudio', () => {
   const storage = memory({
+    [STORAGE_KEYS.routines]: JSON.stringify(cloneSeeds()),
     [STORAGE_KEYS.settings]: JSON.stringify({
       audioMode: 'transient',
       volume: 0.4,
@@ -290,6 +306,7 @@ test('E22 saveSettings persiste audioMode ambient', () => {
 
 test('B13 audioMode playback se sanea a ambient', () => {
   const storage = memory({
+    [STORAGE_KEYS.routines]: JSON.stringify(cloneSeeds()),
     [STORAGE_KEYS.settings]: JSON.stringify({
       audioMode: 'playback',
       volume: 0.5,
@@ -321,7 +338,7 @@ test('historyGrain se sanea a day|week|month|year y default week', () => {
 })
 
 test('ajustes nuevos tienen defaults de horario, nivel y piernas', () => {
-  const store = createStore(memory())
+  const { store } = seededStore()
   const settings = store.getSettings()
   assert.deepEqual(settings.scheduleDays, [1, 4])
   assert.equal(settings.scheduleTime, '16:30')
@@ -444,7 +461,7 @@ test('history vacío se puede guardar y el plan semilla no lo pisa', () => {
 })
 
 test('kindOf de s1 migrada es cardio y strength es null', () => {
-  const s1 = createStore(memory()).get('s1')
+  const s1 = seededStore().store.get('s1')
   assert.equal(kindOf(s1), 'cardio')
   assert.equal(s1.strength, null)
   assert.deepEqual(s1.cardio, {
@@ -519,8 +536,11 @@ test('legacy plana migra a nested cardio-only sin perder tiempos', () => {
   assert.equal(again[0].jogSec, 20)
 })
 
-test('list siembra s1 y s2 cardio-only', () => {
-  const listed = createStore(memory()).list()
+test('list vacío no siembra; resetSeeds planta Intervalos cardio-only', () => {
+  const empty = createStore(memory()).list()
+  assert.equal(empty.length, 0)
+  const store = createStore(memory())
+  const listed = store.resetSeeds()
   assert.equal(listed.length, 2)
   assert.equal(listed[0].id, 's1')
   assert.equal(listed[1].id, 's2')
@@ -533,7 +553,7 @@ test('list siembra s1 y s2 cardio-only', () => {
 })
 
 test('migra scheduleDays a Mi semana activa con assignments 0–6', () => {
-  const store = createStore(memory())
+  const { store } = seededStore()
   const settings = store.getSettings()
   assert.equal(settings.activeWeekId, 'w-seed')
   assert.deepEqual(settings.scheduleDays, [1, 4])
@@ -544,7 +564,7 @@ test('migra scheduleDays a Mi semana activa con assignments 0–6', () => {
 })
 
 test('día con assignment Lun≠Jue resuelve esa rutina', () => {
-  const store = createStore(memory())
+  const { store } = seededStore()
   store.create({
     name: 'Jueves cardio',
     cardio: { warmupSec: 10, jogSec: 10, walkSec: 20, blocks: 2, cooldownSec: null },
@@ -569,7 +589,7 @@ test('día con assignment Lun≠Jue resuelve esa rutina', () => {
 })
 
 test('assignment a id borrado cae a default o null el día', () => {
-  const store = createStore(memory())
+  const { store } = seededStore()
   const created = store.create({
     name: 'Temporal',
     cardio: { warmupSec: 10, jogSec: 10, walkSec: 20, blocks: 2, cooldownSec: null },
@@ -637,9 +657,11 @@ test('create fuerza-sola y update plano conserva strength', () => {
   assert.equal(updated.routine.jogSec, 12)
 })
 
-test('perfil armando vacío arranca con plantilla personal (luego es blob de usuario)', () => {
+test('perfil armando vacío no siembra; resetSeeds planta plantilla personal', () => {
+  const empty = createStore(memory(), STORAGE_KEYS, { profileId: 'armando' })
+  assert.equal(empty.list().length, 0)
   const store = createStore(memory(), STORAGE_KEYS, { profileId: 'armando' })
-  const listed = store.list()
+  const listed = store.resetSeeds()
   assert.equal(listed.length, ARMANDO_SEED_ROUTINES.length)
   assert.ok(listed.some((routine) => routine.id === 'f-s1' && kindOf(routine) === 'strength'))
   assert.ok(listed.some((routine) => routine.id === 'j-s1' && kindOf(routine) === 'mixed'))

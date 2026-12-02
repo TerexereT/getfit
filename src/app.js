@@ -2510,10 +2510,6 @@ function renderRoutines() {
 }
 
 function askDelete(id) {
-  if (store.list().length <= 1) {
-    openDialog('dlg-last')
-    return
-  }
   const routine = store.get(id)
   if (!routine) return
   pendingDeleteId = id
