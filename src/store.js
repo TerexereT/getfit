@@ -112,10 +112,6 @@ function cloneRoutine(routine) {
   return cloned
 }
 
-function seedCopies(profileId) {
-  return seedRoutinesForProfile(profileId).map((routine) => cloneRoutine(routine))
-}
-
 function isLegacyPairLibrary(routines) {
   if (!Array.isArray(routines) || routines.length !== 2) return false
   const ids = new Set(routines.map((routine) => routine?.id))
@@ -442,11 +438,9 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
 
   function list() {
     const found = readRawRoutines()
-    if (!found) {
-      const seeds = seedCopies(profileId)
-      writeRoutines(seeds)
-      return seeds.map(cloneRoutine)
-    }
+    // Biblioteca vacía = vacía. Las seeds solo entran por resetSeeds / datos sync,
+    // no se auto-inyectan a perfiles nuevos ni al guest sin auth.
+    if (!found) return []
     const migrated = found.map(cloneRoutine)
     let dirty = found.some(needsMigration)
     const merged = mergeSeedLibrary(migrated, profileId)
@@ -550,14 +544,11 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
 
   function remove(id) {
     const routines = list()
-    if (routines.length <= 1) {
-      return { ok: false, error: 'No se puede eliminar la última rutina' }
-    }
     if (!routines.some((routine) => routine.id === id)) {
       return { ok: false, error: 'Rutina no encontrada' }
     }
     const before = domainFingerprint()
-    const next = routines.filter((routine) => routine.id !== id)
+    const next = routines.filter((routine) => routine.id === id ? false : true)
     writeRoutines(next)
     writeSettings(sanitizeSettings(readSettings(), next, profileId))
     bumpIfChanged(before)
@@ -578,7 +569,8 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
 
   function resetSeeds() {
     const before = domainFingerprint()
-    const routines = list()
+    // Partir de la biblioteca actual (si hay) o de cero; no pasar por list() vacío.
+    const routines = (readRawRoutines() || []).map(cloneRoutine)
     for (const seed of seedRoutinesForProfile(profileId)) {
       const copy = cloneRoutine(seed)
       const index = routines.findIndex((routine) => routine.id === seed.id)

@@ -911,6 +911,40 @@ test('signIn importa guest Armando+Novia a la cuenta y renombra Novia a Michelle
   assert.deepEqual(loadImportMap(storage, 'uid-1'), { armando: 'armando', novia: 'novia' })
 })
 
+test('signIn no cuela guest Armando en cuenta que ya tiene otro perfil', async () => {
+  const storage = memory()
+  createUser(storage, 'Armando')
+  const guestA = keysFor('armando', GUEST_SPACE)
+  storage.setItem(guestA.history, JSON.stringify([{ id: 'h-guest-armando' }]))
+  const fake = accountClient({
+    profiles: [{
+      user_id: 'uid-miche',
+      profile_id: 'miche',
+      display_name: 'Michelle',
+      theme: 'rosa',
+      revision: 2,
+      updated_at_ms: 40,
+      deleted: false,
+      blob: {
+        routines: [{ id: 'f-s1', name: 'Fuerza S1', cardio: null, strength: { venues: ['bars'], usePlan: true, legsWeek: 1 } }],
+        history: [],
+        updatedAt: 40,
+      },
+    }],
+  })
+  fake.auth.signInWithPassword = async () => ({
+    data: { session: { user: { id: 'uid-miche', email: 'm@c.m' } } },
+    error: null,
+  })
+  const result = await signIn('m@c.m', 'x', { storage, keys: guestA, userId: 'armando' }, fake)
+  assert.equal(result.ok, true)
+  const spaceId = accountSpaceId('uid-miche')
+  const users = listUsers(storage, spaceId)
+  assert.equal(users.some((user) => user.id === 'armando'), false)
+  assert.equal(users.find((user) => user.id === 'miche')?.name, 'Michelle')
+  assert.deepEqual(loadImportMap(storage, 'uid-miche'), {})
+})
+
 test('signIn importa guest Novia faltante sin pisar Armando de cuenta', async () => {
   const storage = memory()
   createUser(storage, 'Armando')

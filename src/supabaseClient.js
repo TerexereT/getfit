@@ -35,6 +35,7 @@ import {
   loadImportMap,
   loadMeta,
   removeLocalProfile,
+  retireObsoleteGuestBootstrap,
   saveImportMap,
   setAccountContext,
   setGuestContext,
@@ -893,16 +894,47 @@ function storedStrengthUseful(plan) {
   return hasApplicableStrength(plan)
 }
 
+function strengthOnlyFromArmando(routines) {
+  if (!Array.isArray(routines)) return []
+  return routines
+    .filter((routine) => routine && (routine.id === 'f-s1' || routine.id === 'f-s2'))
+    .map((routine) => structuredClone(routine))
+}
+
 function copyArmandoStrengthToMichelle(storage, spaceId, armandoId, destId) {
   const srcKeys = keysFor(armandoId, spaceId)
   const destKeys = keysFor(destId, spaceId)
   const srcPlan = parseStoredJson(storage, srcKeys.plan)
   const destPlan = parseStoredJson(storage, destKeys.plan)
-  if (storedStrengthUseful(destPlan) || !storedStrengthUseful(srcPlan)) return
-  const next = destPlan && !Array.isArray(destPlan)
-    ? { ...destPlan, strength: structuredClone(srcPlan.strength) }
-    : structuredClone(srcPlan)
-  storage.setItem(destKeys.plan, JSON.stringify(next))
+  const srcRoutines = parseStoredJson(storage, srcKeys.routines)
+  const fuerza = strengthOnlyFromArmando(srcRoutines)
+  const destRoutines = parseStoredJson(storage, destKeys.routines)
+  const destHasFuerza = Array.isArray(destRoutines)
+    && destRoutines.some((routine) => routine && (routine.id === 'f-s1' || routine.id === 'f-s2'))
+  if (!storedStrengthUseful(destPlan) && storedStrengthUseful(srcPlan)) {
+    const next = destPlan && !Array.isArray(destPlan)
+      ? { ...destPlan, strength: structuredClone(srcPlan.strength) }
+      : structuredClone(srcPlan)
+    storage.setItem(destKeys.plan, JSON.stringify(next))
+  }
+  if (!destHasFuerza && fuerza.length) {
+    storage.setItem(destKeys.routines, JSON.stringify(fuerza))
+    const settings = parseStoredJson(storage, destKeys.settings) || {}
+    storage.setItem(destKeys.settings, JSON.stringify({
+      ...settings,
+      selectedRoutineId: 'f-s1',
+      activeWeekId: 'w-michelle',
+      scheduleDays: [1, 4],
+      scheduleTime: settings.scheduleTime || '16:30',
+      weeks: [{
+        id: 'w-michelle',
+        name: 'Mi semana',
+        goal: 'Fuerza S1',
+        scheduleTime: settings.scheduleTime || '16:30',
+        assignments: { 1: 'f-s1', 4: 'f-s1' },
+      }],
+    }))
+  }
   const destCfg = sanitizeConfig(parseStoredJson(storage, destKeys.routineConfig) || {})
   destCfg.order = 'strength_only'
   destCfg.cardio = 'none'
@@ -936,15 +968,23 @@ async function importGuestProfilesIfEmptyAccount(storage, client, session) {
   if (!guests.length) return
   const map = loadImportMap(storage, uid)
   const destSpace = accountSpaceId(uid)
-  const destIds = new Set(listUsers(storage, destSpace).map((user) => user.id))
+  const destUsers = listUsers(storage, destSpace)
+  const destIds = new Set(destUsers.map((user) => user.id))
+  const accountEmpty = destIds.size === 0
   const toImport = guests
-    .map((user) => user.id)
-    .filter((id) => {
-      const destId = map[id] || id
-      if (!destIds.has(destId)) return true
-      return readUpdatedAt(storage, keysFor(id, GUEST_SPACE))
-        > readUpdatedAt(storage, keysFor(destId, destSpace))
+    .filter((user) => {
+      const destId = map[user.id] || user.id
+      if (destIds.has(destId)) {
+        return readUpdatedAt(storage, keysFor(user.id, GUEST_SPACE))
+          > readUpdatedAt(storage, keysFor(destId, destSpace))
+      }
+      // Cuenta ya tiene perfiles remotos: no colar el bootstrap Armando del guest
+      // (pasaba con mcuccillom en un teléfono que tenía guest Armando).
+      if (!accountEmpty && profileLooksLikeArmando(user)) return false
+      if (accountEmpty) return true
+      return profileLooksLikeMichelle(user) || profileLooksLikeNovia(user)
     })
+    .map((user) => user.id)
   if (!toImport.length) return
   await importSelectedProfiles(storage, client, session, {
     profileIds: toImport,
@@ -1047,7 +1087,12 @@ export async function signOut(clientOverride, storageOverride) {
     if (client) await client.auth.signOut({ scope: 'local' })
     signedInUser = null
     const storage = storageOverride || lastStorage
-    if (storage) setGuestContext(storage)
+    if (storage) {
+      setGuestContext(storage)
+      // Guest = lienzo vacío si solo quedaba el bootstrap Armando/Novia.
+      // Los datos de cuenta siguen en acct.{uid}.
+      retireObsoleteGuestBootstrap(storage)
+    }
     lastConflicts = []
     setAccountStatus('Sesión cerrada. Los datos de este teléfono siguen.')
     renderCuenta()
@@ -1235,7 +1280,10 @@ export async function bootCuenta(ctx, { onApplied } = {}) {
     const { data: { session } } = await client.auth.getSession()
     if (!session?.user) {
       signedInUser = null
-      if (ctx?.storage) setGuestContext(ctx.storage)
+      if (ctx?.storage) {
+        setGuestContext(ctx.storage)
+        retireObsoleteGuestBootstrap(ctx.storage)
+      }
       renderCuenta()
       return { ok: true, configured: true }
     }

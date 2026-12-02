@@ -16,6 +16,7 @@ import {
   setGuestContext,
   updateProfile,
   removeLocalProfile,
+  retireObsoleteGuestBootstrap,
   listTombstones,
   copyProfileDomain,
 } from '../src/users.js'
@@ -97,6 +98,27 @@ test('install limpio no crea armando ni novia', () => {
   assert.equal(storage.getItem(STORAGE_KEYS.routines), null)
   const again = migrateLegacyIfNeeded(storage)
   assert.deepEqual(again, { activeUserId: null, users: [] })
+})
+
+test('guest bootstrap Armando/Novia sin historial se retira a vacío', () => {
+  const storage = memory({
+    [META_KEY]: JSON.stringify({
+      activeUserId: 'armando',
+      users: [
+        { id: 'armando', name: 'Armando', updatedAt: 1, theme: 'lima' },
+        { id: 'novia', name: 'Novia', updatedAt: 1, theme: 'rosa' },
+      ],
+    }),
+    [keysFor('armando').routines]: JSON.stringify([
+      { id: 's1', name: 'Intervalos 30/90', cardio: { warmupSec: 300, jogSec: 30, walkSec: 90, blocks: 4, cooldownSec: null }, strength: null },
+      { id: 's2', name: 'Intervalos 45/90', cardio: { warmupSec: 300, jogSec: 45, walkSec: 90, blocks: 4, cooldownSec: null }, strength: null },
+    ]),
+  })
+  const meta = retireObsoleteGuestBootstrap(storage)
+  assert.equal(meta.activeUserId, null)
+  assert.deepEqual(meta.users, [])
+  assert.equal(storage.getItem(keysFor('armando').routines), null)
+  assert.deepEqual(loadMeta(storage), { activeUserId: null, users: [] })
 })
 
 test('createUser recibe GENERIC_PLAN y cfg neutra, no el catálogo Armando', () => {
