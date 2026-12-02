@@ -23,6 +23,7 @@ import {
   SYNC_FIELDS,
 } from './sync.js'
 import { isGenericPlan } from './plan.js'
+import { ARMANDO_SEED_ROUTINES, ARMANDO_SEED_WEEK, SEED_ROUTINES, cardioOf } from './routine.js'
 import { hasApplicableStrength } from './strength.js'
 import { sanitizeConfig } from './routineConfig.js'
 import {
@@ -246,6 +247,169 @@ function blobsDiffer(local, remote, { ignore = [] } = {}) {
     }
   }
   return false
+}
+
+function routinesOf(blob) {
+  return Array.isArray(blob?.routines) ? blob.routines : []
+}
+
+function isLegacyPairRoutines(routines) {
+  if (!Array.isArray(routines) || routines.length !== 2) return false
+  const ids = new Set(routines.map((routine) => routine?.id))
+  return ids.has('s1') && ids.has('s2') && !ids.has('f-s1') && !ids.has('j-s1')
+}
+
+function remoteHasRichArmando(blob) {
+  if (routinesOf(blob).length < 6) return false
+  const weeks = blob?.settings?.weeks
+  return Array.isArray(weeks) && weeks.some((week) => week && week.id === 'w-armando')
+}
+
+function cardioEqual(left, right) {
+  if (!left && !right) return true
+  if (!left || !right) return false
+  return left.warmupSec === right.warmupSec
+    && left.jogSec === right.jogSec
+    && left.walkSec === right.walkSec
+    && left.blocks === right.blocks
+    && (left.cooldownSec ?? null) === (right.cooldownSec ?? null)
+}
+
+function isLegacySeedName(routine) {
+  const name = typeof routine?.name === 'string' ? routine.name.trim() : ''
+  if (routine?.id === 's1') return name === 'Semana 1' || name === 'Intervalos 30/90'
+  if (routine?.id === 's2') return name === 'Semana 2' || name === 'Intervalos 45/90'
+  return false
+}
+
+function isSeedLikeLegacyRoutine(routine) {
+  const seed = SEED_ROUTINES.find((item) => item.id === routine?.id)
+  if (!seed || !isLegacySeedName(routine)) return false
+  if (!cardioEqual(cardioOf(routine), cardioOf(seed))) return false
+  const strength = routine.strength
+  if (strength != null && typeof strength === 'object' && !Array.isArray(strength)) return false
+  return true
+}
+
+function strengthEqual(left, right) {
+  try {
+    return JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
+  } catch {
+    return false
+  }
+}
+
+/** Biblioteca ya completada por list()/getSettings() (par legacy → 6 seeds) sin edits reales fuera de s1/s2. */
+function isSeedOnlyArmandoLibrary(routines) {
+  if (!Array.isArray(routines) || routines.length !== ARMANDO_SEED_ROUTINES.length) return false
+  const byId = new Map(routines.map((routine) => [routine?.id, routine]))
+  for (const seed of ARMANDO_SEED_ROUTINES) {
+    const local = byId.get(seed.id)
+    if (!local) return false
+    // s1/s2: rename/edit overlayable; el resto debe coincidir con la plantilla.
+    if (seed.id === 's1' || seed.id === 's2') continue
+    if (local.name !== seed.name) return false
+    if (!cardioEqual(cardioOf(local), cardioOf(seed))) return false
+    if (!strengthEqual(local.strength, seed.strength)) return false
+  }
+  return true
+}
+
+function isSeedOnlyArmandoWeek(settings) {
+  const weeks = settings?.weeks
+  // Solo la plantilla: una semana extra local no debe perderse en la adopción.
+  if (!Array.isArray(weeks) || weeks.length !== 1) return false
+  if (settings?.activeWeekId !== ARMANDO_SEED_WEEK.id) return false
+  const week = weeks[0]
+  if (!week || week.id !== ARMANDO_SEED_WEEK.id) return false
+  try {
+    return JSON.stringify(week.assignments || {}) === JSON.stringify({ ...ARMANDO_SEED_WEEK.assignments })
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Local pobre o auto-completado por boot (getSettings antes del pull) → adoptar remoto rico.
+ * No aplica si la biblioteca Armando ya tiene edits reales fuera de s1/s2.
+ */
+function shouldAdoptRichArmandoRemote(profileId, local, remote) {
+  if (profileId !== 'armando' || !remoteHasRichArmando(remote)) return false
+  const routines = routinesOf(local)
+  if (isLegacyPairRoutines(routines)) return true
+  return isSeedOnlyArmandoLibrary(routines) && isSeedOnlyArmandoWeek(local?.settings)
+}
+
+function overlayLegacyRoutineEdits(localRoutines, remoteRoutines) {
+  const localById = new Map((localRoutines || []).map((row) => [row?.id, row]))
+  let dirty = false
+  const routines = (remoteRoutines || []).map((remote) => {
+    if (remote?.id !== 's1' && remote?.id !== 's2') return remote
+    const local = localById.get(remote.id)
+    if (!local || isSeedLikeLegacyRoutine(local)) return remote
+    dirty = true
+    return local
+  })
+  return { routines, dirty }
+}
+
+const ADOPT_KEEP_LOCAL_FIELDS = Object.freeze([
+  'history',
+  'calendar',
+  'plan',
+  'routineConfig',
+  'gaps',
+  'spoter',
+])
+
+function fieldHasKeepableLocalData(field, value) {
+  if (value == null) return false
+  if (field === 'history') return Array.isArray(value) && value.length > 0
+  if (field === 'plan') {
+    return typeof value === 'object' && !Array.isArray(value) && !isGenericPlan(value)
+  }
+  if (Array.isArray(value)) return value.length > 0
+  if (typeof value === 'object') return Object.keys(value).length > 0
+  return true
+}
+
+function valuesDiffer(left, right) {
+  try {
+    return JSON.stringify(left ?? null) !== JSON.stringify(right ?? null)
+  } catch {
+    return true
+  }
+}
+
+/** Adopta routines+semana del remoto; conserva history/calendar/plan/… locales con datos. */
+function mergeRichArmandoAdoption(local, remote) {
+  const overlay = overlayLegacyRoutineEdits(routinesOf(local), routinesOf(remote))
+  const localSettings = local?.settings && typeof local.settings === 'object' && !Array.isArray(local.settings)
+    ? local.settings
+    : {}
+  const remoteSettings = remote?.settings && typeof remote.settings === 'object' && !Array.isArray(remote.settings)
+    ? remote.settings
+    : {}
+  const settings = {
+    ...localSettings,
+    weeks: remoteSettings.weeks,
+    activeWeekId: remoteSettings.activeWeekId,
+    selectedRoutineId: remoteSettings.selectedRoutineId,
+    scheduleDays: remoteSettings.scheduleDays,
+    scheduleTime: remoteSettings.scheduleTime,
+  }
+  const blob = {
+    ...remote,
+    routines: overlay.routines,
+    settings,
+  }
+  let keptLocal = overlay.dirty
+  for (const field of ADOPT_KEEP_LOCAL_FIELDS) {
+    if (!fieldHasKeepableLocalData(field, local?.[field])) continue
+    blob[field] = local[field]
+    if (valuesDiffer(local[field], remote?.[field])) keptLocal = true
+  }
+  return { blob, keptLocal }
 }
 
 function rowBlob(row) {
@@ -499,6 +663,13 @@ export async function pullMergePush(storage, keys, client, session) {
 
     const remoteRev = Number(remote.revision) || 0
     const remoteBlob = rowBlob(remote)
+    if (shouldAdoptRichArmandoRemote(user.id, local, remoteBlob)) {
+      const merged = mergeRichArmandoAdoption(local, remoteBlob)
+      applyRemoteProfile(storage, spaceId, { ...remote, blob: merged.blob })
+      if (merged.keptLocal) bumpUpdatedAt(storage, profileKeys)
+      appliedRemote += 1
+      continue
+    }
     const conflictInfo = {
       profileId: user.id,
       conflict: true,

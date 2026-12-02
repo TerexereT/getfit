@@ -667,3 +667,88 @@ test('biblioteca existente no reinyecta seeds faltantes', () => {
   assert.equal(listed[0].id, 'r-mine')
 })
 
+function legacyPair(names = { s1: 'Semana 1', s2: 'Semana 2' }) {
+  return [
+    {
+      id: 's1',
+      name: names.s1,
+      cardio: { warmupSec: 300, jogSec: 30, walkSec: 90, blocks: 4, cooldownSec: null },
+      strength: null,
+    },
+    {
+      id: 's2',
+      name: names.s2,
+      cardio: { warmupSec: 300, jogSec: 45, walkSec: 90, blocks: 4, cooldownSec: null },
+      strength: null,
+    },
+  ]
+}
+
+test('perfil armando con solo s1/s2 completa plantilla y semana w-armando', () => {
+  const storage = memory({
+    [STORAGE_KEYS.routines]: JSON.stringify(legacyPair()),
+  })
+  const store = createStore(storage, STORAGE_KEYS, { profileId: 'armando' })
+  const listed = store.list()
+  assert.equal(listed.length, ARMANDO_SEED_ROUTINES.length)
+  assert.ok(listed.some((routine) => routine.id === 'f-s1' && kindOf(routine) === 'strength'))
+  assert.ok(listed.some((routine) => routine.id === 'j-s1' && kindOf(routine) === 'mixed'))
+  assert.equal(listed.find((routine) => routine.id === 's1').name, 'Intervalos 30/90')
+  assert.equal(listed.find((routine) => routine.id === 's2').name, 'Intervalos 45/90')
+  assert.equal(listed.some((routine) => routine.name === 'Semana 1' || routine.name === 'Semana 2'), false)
+  const settings = store.getSettings()
+  assert.equal(settings.activeWeekId, 'w-armando')
+  assert.equal(settings.selectedRoutineId, 'j-s1')
+  assert.equal(resolveRoutineIdForDay(settings, 1), 'j-s1')
+  assert.equal(resolveRoutineIdForDay(settings, 4), 'j-s1')
+  assert.equal(activeWeekOf(settings).id, 'w-armando')
+  assert.equal(activeWeekOf(settings).name, 'Mi semana')
+  const persisted = JSON.parse(storage.getItem(STORAGE_KEYS.routines))
+  assert.equal(persisted.length, 6)
+  const persistedWeek = JSON.parse(storage.getItem(STORAGE_KEYS.settings))
+  assert.equal(persistedWeek.activeWeekId, 'w-armando')
+  assert.equal(persistedWeek.weeks[0].id, 'w-armando')
+})
+
+test('perfil michelle con s1/s2 no gana plantilla Armando', () => {
+  const storage = memory({
+    [STORAGE_KEYS.routines]: JSON.stringify(legacyPair({ s1: 'Intervalos 30/90', s2: 'Intervalos 45/90' })),
+  })
+  const store = createStore(storage, STORAGE_KEYS, { profileId: 'michelle' })
+  const listed = store.list()
+  assert.equal(listed.length, 2)
+  assert.deepEqual(listed.map((routine) => routine.id), ['s1', 's2'])
+  assert.equal(listed.some((routine) => routine.id === 'f-s1' || routine.id === 'j-s1'), false)
+  const settings = store.getSettings()
+  assert.notEqual(settings.activeWeekId, 'w-armando')
+  assert.notEqual(settings.selectedRoutineId, 'j-s1')
+})
+
+test('rename Semana 1/2 a Intervalos sigue en biblioteca 2-item', () => {
+  const storage = memory({
+    [STORAGE_KEYS.routines]: JSON.stringify(legacyPair()),
+  })
+  const listed = createStore(storage).list()
+  assert.equal(listed.length, 2)
+  assert.equal(listed.find((routine) => routine.id === 's1').name, 'Intervalos 30/90')
+  assert.equal(listed.find((routine) => routine.id === 's2').name, 'Intervalos 45/90')
+  const persisted = JSON.parse(storage.getItem(STORAGE_KEYS.routines))
+  assert.equal(persisted[0].name, 'Intervalos 30/90')
+  assert.equal(persisted[1].name, 'Intervalos 45/90')
+})
+
+test('biblioteca Armando rica no reinyecta ni pisa edits', () => {
+  const rich = ARMANDO_SEED_ROUTINES.map((routine) => ({
+    ...routine,
+    cardio: routine.cardio ? { ...routine.cardio } : null,
+    strength: routine.strength ? { ...routine.strength } : null,
+  }))
+  rich[2] = { ...rich[2], name: 'Fuerza custom' }
+  const storage = memory({
+    [STORAGE_KEYS.routines]: JSON.stringify(rich),
+  })
+  const listed = createStore(storage, STORAGE_KEYS, { profileId: 'armando' }).list()
+  assert.equal(listed.length, 6)
+  assert.equal(listed.find((routine) => routine.id === 'f-s1').name, 'Fuerza custom')
+})
+

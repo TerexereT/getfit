@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { accountSpaceId, GUEST_SPACE, keysFor, readSpaceId } from '../src/config.js'
+import { ARMANDO_SEED_ROUTINES, ARMANDO_SEED_WEEK, SEED_ROUTINES } from '../src/routine.js'
 import { createStore } from '../src/store.js'
 import {
   pickSyncBlob,
@@ -12,6 +13,7 @@ import {
   readBlob,
   readUpdatedAt,
   readRevision,
+  readLastRemoteRevision,
   remapSpoterForImport,
   revisionKey,
   setLastRemoteRevision,
@@ -1065,6 +1067,243 @@ test('error de push durante la espera deja el mensaje y no la etiqueta', async (
     assert.equal(getAccountStatus(), 'fallo de push')
     assert.notEqual(getAccountStatus(), 'Sincronizando…')
   })
+})
+
+function cloneRoutine(routine) {
+  return {
+    ...routine,
+    cardio: routine.cardio ? { ...routine.cardio } : null,
+    strength: routine.strength ? { ...routine.strength } : null,
+  }
+}
+
+function richArmandoBlob(updatedAt = 92) {
+  return {
+    routines: ARMANDO_SEED_ROUTINES.map(cloneRoutine),
+    settings: {
+      weeks: [{ ...ARMANDO_SEED_WEEK, assignments: { ...ARMANDO_SEED_WEEK.assignments } }],
+      activeWeekId: 'w-armando',
+      selectedRoutineId: 'j-s1',
+      scheduleDays: [1, 4],
+      scheduleTime: ARMANDO_SEED_WEEK.scheduleTime,
+    },
+    updatedAt,
+  }
+}
+
+function localLegacyPair(names = { s1: 'Intervalos 30/90', s2: 'Intervalos 45/90' }) {
+  return SEED_ROUTINES.map((routine) => ({
+    ...cloneRoutine(routine),
+    name: routine.id === 's1' ? names.s1 : names.s2,
+  }))
+}
+
+test('pull: getSettings pre-pull (boot) no bloquea adopción del remoto rico', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const keys = keysFor('armando', spaceId)
+  storage.setItem(keys.routines, JSON.stringify(localLegacyPair({ s1: 'Semana 1', s2: 'Semana 2' })))
+  storage.setItem(keys.history, JSON.stringify([{ id: 'h-local' }]))
+  storage.setItem(revisionKey(keys), '2')
+  setLastRemoteRevision(storage, keys, 1)
+  // Boot real: getSettings()/list() completa 6+w-armando sin bump antes de pullMergePush.
+  createStore(storage, keys, { profileId: 'armando' }).getSettings()
+  assert.equal(JSON.parse(storage.getItem(keys.routines)).length, 6)
+  const upserts = []
+  const remoteBlob = {
+    ...richArmandoBlob(92000),
+    history: [{ id: 'h-remote-only' }],
+  }
+  const fake = accountClient({
+    profiles: [{
+      user_id: 'uid-1',
+      profile_id: 'armando',
+      display_name: 'Armando',
+      theme: 'lima',
+      revision: 92,
+      updated_at_ms: 92000,
+      deleted: false,
+      blob: remoteBlob,
+    }],
+    onUpsert: async (row) => {
+      upserts.push(row)
+      return { error: null }
+    },
+  })
+  const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
+  assert.equal(result.ok, true)
+  assert.equal(result.applied, 'remote')
+  assert.equal((result.conflicts || []).length, 0)
+  assert.equal(upserts.length, 0)
+  assert.equal(JSON.parse(storage.getItem(keys.routines)).length, 6)
+  // history local se conserva; solo biblioteca/semana vienen del remoto rico
+  assert.deepEqual(JSON.parse(storage.getItem(keys.history)), [{ id: 'h-local' }])
+  assert.equal(JSON.parse(storage.getItem(keys.settings)).activeWeekId, 'w-armando')
+  assert.equal(readLastRemoteRevision(storage, keys), 92)
+  assert.ok(readRevision(storage, keys) > 92)
+})
+
+test('pull: adopción rica no pisa history/calendar locales sucios', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const keys = keysFor('armando', spaceId)
+  storage.setItem(keys.routines, JSON.stringify(localLegacyPair()))
+  storage.setItem(keys.history, JSON.stringify([{ id: 'h-local' }]))
+  storage.setItem(keys.calendar, JSON.stringify({ soft: [{ day: '2026-12-01' }] }))
+  storage.setItem(revisionKey(keys), '2')
+  setLastRemoteRevision(storage, keys, 1)
+  const upserts = []
+  const fake = accountClient({
+    profiles: [{
+      user_id: 'uid-1',
+      profile_id: 'armando',
+      display_name: 'Armando',
+      theme: 'lima',
+      revision: 92,
+      updated_at_ms: 92000,
+      deleted: false,
+      blob: {
+        ...richArmandoBlob(92000),
+        history: [{ id: 'h-remote' }],
+        calendar: { soft: [{ day: '2026-11-01' }] },
+      },
+    }],
+    onUpsert: async (row) => {
+      upserts.push(row)
+      return { error: null }
+    },
+  })
+  const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
+  assert.equal(result.ok, true)
+  assert.equal((result.conflicts || []).length, 0)
+  assert.equal(upserts.length, 0)
+  assert.equal(JSON.parse(storage.getItem(keys.routines)).length, 6)
+  assert.deepEqual(JSON.parse(storage.getItem(keys.history)), [{ id: 'h-local' }])
+  assert.deepEqual(JSON.parse(storage.getItem(keys.calendar)), { soft: [{ day: '2026-12-01' }] })
+  assert.equal(JSON.parse(storage.getItem(keys.settings)).activeWeekId, 'w-armando')
+  assert.equal(readLastRemoteRevision(storage, keys), 92)
+})
+
+test('pull: local Armando 2-item seed dirty no pisa remoto rico', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const keys = keysFor('armando', spaceId)
+  storage.setItem(keys.routines, JSON.stringify(localLegacyPair({ s1: 'Semana 1', s2: 'Semana 2' })))
+  storage.setItem(revisionKey(keys), '2')
+  setLastRemoteRevision(storage, keys, 1)
+  const upserts = []
+  const fake = accountClient({
+    profiles: [{
+      user_id: 'uid-1',
+      profile_id: 'armando',
+      display_name: 'Armando',
+      theme: 'lima',
+      revision: 92,
+      updated_at_ms: 92000,
+      deleted: false,
+      blob: richArmandoBlob(92000),
+    }],
+    onUpsert: async (row) => {
+      upserts.push(row)
+      return { error: null }
+    },
+  })
+  const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
+  assert.equal(result.ok, true)
+  assert.equal(result.applied, 'remote')
+  assert.equal(result.conflicts.length, 0)
+  assert.equal(upserts.length, 0)
+  const routines = JSON.parse(storage.getItem(keys.routines))
+  assert.equal(routines.length, 6)
+  assert.ok(routines.some((routine) => routine.id === 'j-s1'))
+  assert.ok(routines.some((routine) => routine.id === 'f-s1'))
+  const settings = JSON.parse(storage.getItem(keys.settings))
+  assert.equal(settings.activeWeekId, 'w-armando')
+  assert.ok(settings.weeks.some((week) => week.id === 'w-armando'))
+  assert.equal(readLastRemoteRevision(storage, keys), 92)
+  // createUser siembra plan local: el merge lo conserva y puede bumpear rev
+  assert.ok(readRevision(storage, keys) >= 92)
+})
+
+test('pull: local Armando 2-item dirty con rev alineada no pushea el pobre', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const keys = keysFor('armando', spaceId)
+  storage.setItem(keys.routines, JSON.stringify(localLegacyPair()))
+  storage.setItem(revisionKey(keys), '93')
+  setLastRemoteRevision(storage, keys, 92)
+  const upserts = []
+  const fake = accountClient({
+    profiles: [{
+      user_id: 'uid-1',
+      profile_id: 'armando',
+      display_name: 'Armando',
+      theme: 'lima',
+      revision: 92,
+      updated_at_ms: 92000,
+      deleted: false,
+      blob: richArmandoBlob(92000),
+    }],
+    onUpsert: async (row) => {
+      upserts.push(row)
+      return { error: null }
+    },
+  })
+  const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
+  assert.equal(result.ok, true)
+  assert.equal(upserts.length, 0)
+  assert.equal(upserts.some((row) => Array.isArray(row.blob?.routines) && row.blob.routines.length === 2), false)
+  const routines = JSON.parse(storage.getItem(keys.routines))
+  assert.equal(routines.length, 6)
+  const settings = JSON.parse(storage.getItem(keys.settings))
+  assert.equal(settings.weeks[0].id, 'w-armando')
+})
+
+test('pull: edits reales en s1 se conservan al adoptar remoto rico', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const keys = keysFor('armando', spaceId)
+  const local = localLegacyPair()
+  local[0] = { ...local[0], name: 'Cardio mío', cardio: { ...local[0].cardio, jogSec: 55 } }
+  storage.setItem(keys.routines, JSON.stringify(local))
+  storage.setItem(revisionKey(keys), '2')
+  setLastRemoteRevision(storage, keys, 1)
+  const upserts = []
+  const fake = accountClient({
+    profiles: [{
+      user_id: 'uid-1',
+      profile_id: 'armando',
+      display_name: 'Armando',
+      theme: 'lima',
+      revision: 92,
+      updated_at_ms: 92000,
+      deleted: false,
+      blob: richArmandoBlob(92000),
+    }],
+    onUpsert: async (row) => {
+      upserts.push(row)
+      return { error: null }
+    },
+  })
+  const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
+  assert.equal(result.ok, true)
+  assert.equal(upserts.some((row) => Array.isArray(row.blob?.routines) && row.blob.routines.length === 2), false)
+  const routines = JSON.parse(storage.getItem(keys.routines))
+  assert.equal(routines.length, 6)
+  const s1 = routines.find((routine) => routine.id === 's1')
+  assert.equal(s1.name, 'Cardio mío')
+  assert.equal(s1.cardio.jogSec, 55)
+  assert.ok(routines.some((routine) => routine.id === 'j-s1'))
+  const settings = JSON.parse(storage.getItem(keys.settings))
+  assert.equal(settings.activeWeekId, 'w-armando')
+  assert.ok(settings.weeks.some((week) => week.id === 'w-armando'))
+  assert.equal((result.conflicts || []).length, 0)
+  assert.ok(readRevision(storage, keys) > 92)
 })
 
 test('signOut devuelve ok false si el cliente lanza y no propaga', async () => {
