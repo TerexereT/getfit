@@ -526,7 +526,7 @@
       </div>
       <div id="editor-strength" hidden>
         <p class="eyebrow section-label" id="l-editor-strength">Fuerza</p>
-        <p class="set-help" id="editor-strength-help">Los ejercicios del plan. Esta rutina elige si hay fuerza y en qué venues.</p>
+        <p class="set-help" id="editor-strength-help">Lista propia de esta rutina. El plan del perfil solo siembra al crear.</p>
         <div class="field">
           <span class="flabel" id="l-editor-venues">Venues</span>
           <div class="seg rows multi" id="editor-venues" role="group" aria-labelledby="l-editor-venues">
@@ -535,6 +535,17 @@
             <label><input type="checkbox" name="editor-strength-venue" value="bodyweight">Peso corporal</label>
           </div>
           <p class="err" id="e-venues" hidden></p>
+        </div>
+        <div class="ex-edit-list" id="editor-ex-list" aria-label="Ejercicios de la rutina"></div>
+        <p class="err" id="e-exercises" hidden></p>
+        <button class="btn block" type="button" id="editor-ex-add">Agregar ejercicio</button>
+        <div id="editor-ex-picker" class="set-card card glass" hidden>
+          <label class="field" style="margin:0 0 8px" for="editor-ex-search">Buscar en catálogo
+            <input class="input" id="editor-ex-search" type="search" autocomplete="off" placeholder="Nombre…">
+          </label>
+          <div id="editor-ex-results" class="ex-edit-list"></div>
+          <button class="btn block" type="button" id="editor-ex-custom" style="margin-top:8px">Alta custom</button>
+          <button class="btn block" type="button" id="editor-ex-picker-close" style="margin-top:8px">Cerrar</button>
         </div>
       </div>
       <div class="sticky-actions">
@@ -1102,7 +1113,7 @@
 <div class="modal" id="dlg-kind" role="dialog" aria-modal="true" aria-labelledby="dlg-kind-t" aria-describedby="dlg-kind-copy" hidden>
   <div class="modal-card">
     <h2 id="dlg-kind-t">Nueva rutina</h2>
-    <p id="dlg-kind-copy">Elegí qué partes incluye. Después editás intervalos y/o venues.</p>
+    <p id="dlg-kind-copy">Solo cardio = intervalos. Solo fuerza = lista de ejercicios. Mixta = ambas.</p>
     <div class="dlg-actions stack">
       <button class="btn ghost block" type="button" id="kind-cardio" data-new-kind="cardio">Solo cardio</button>
       <button class="btn ghost block" type="button" id="kind-strength" data-new-kind="strength">Solo fuerza</button>

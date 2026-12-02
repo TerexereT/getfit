@@ -42,8 +42,11 @@ import {
   collectStrengthItems,
   replaceStrengthList,
   blankStrengthExercise,
+  blankOwnedExercise,
+  ownedStrengthFromPlan,
   exerciseNameFromSnapshot,
 } from './plan.js'
+import { searchExerciseCards } from './exerciseCatalog.js'
 import { TIME_ZONE, localYmd, zonedIso, plannedSlots, pendingSlot, plannedForStart, nextOutingSlot } from './calendar.js'
 import { suggestNext } from './progression.js'
 import {
@@ -122,6 +125,7 @@ import {
   updatePassword as cuentaUpdatePassword,
   generateSuggestedPassword,
   getSignedInUser,
+  getClient,
   setAccountStatus,
   spaceKeysAfterAuth,
 } from './supabaseClient.js'
@@ -235,6 +239,9 @@ let sessionState = null
 let pendingSwitchUserId = null
 let editorId = 'nueva'
 let editorKind = 'cardio'
+/** @type {object[]} lista dueña en el editor de rutina (fuerza/mixta) */
+let editorExercises = []
+let editorPickerTimer = 0
 let weekEditorId = 'nueva'
 let pendingDeleteId = null
 let routineFilter = 'all'
@@ -2041,9 +2048,13 @@ function librarySummary(routine) {
   const kind = kindOf(routine)
   const cardio = cardioOf(routine)
   const venues = strengthVenuesLabel(routine.strength)
+  const count = Array.isArray(routine?.strength?.exercises) ? routine.strength.exercises.length : 0
   const legs = routine?.strength?.legsWeek === 2 ? 'piernas S2' : (routine?.strength?.legsWeek === 1 ? 'piernas S1' : '')
-  const strengthBit = [venues && `Venues: ${venues}`, legs, 'ejercicios del plan'].filter(Boolean).join(' · ')
-  if (kind === 'strength') return strengthBit || 'Ejercicios del plan'
+  const listBit = count > 0
+    ? `${count} ejercicio${count === 1 ? '' : 's'}`
+    : (routine?.strength?.usePlan === true ? 'ejercicios del plan' : '')
+  const strengthBit = [venues && `Venues: ${venues}`, legs, listBit].filter(Boolean).join(' · ')
+  if (kind === 'strength') return strengthBit || 'Fuerza'
   const cardioBit = cardio ? routineSummary(cardio) : ''
   if (kind === 'mixed') return [cardioBit, strengthBit].filter(Boolean).join(' · ')
   return cardioBit
@@ -2303,6 +2314,9 @@ function renderHome() {
     const strength = createStrengthState({
       planSnapshot: plan,
       legsWeek: legsWeekForRoutine(dayRoutine, settings.legsWeek),
+      routineExercises: Array.isArray(dayRoutine?.strength?.exercises)
+        ? dayRoutine.strength.exercises
+        : null,
     })
     for (const exercise of strength.exercises) {
       const group = exercise.group === 'upper' ? 'Sup.' : 'Inf.'
@@ -2545,6 +2559,196 @@ function editorHasStrength() {
   return editorKind === 'strength' || editorKind === 'mixed'
 }
 
+function syncEditorExercisesFromDom() {
+  const host = el('editor-ex-list')
+  if (!host) return editorExercises
+  const next = []
+  for (const card of host.querySelectorAll('.ex-edit[data-ex-id]')) {
+    const id = card.dataset.exId
+    const prev = editorExercises.find((row) => row.id === id) || { id, group: 'upper' }
+    next.push({ ...draftExerciseFromCard(card, prev), group: prev.group === 'lower' ? 'lower' : 'upper' })
+  }
+  editorExercises = next
+  return editorExercises
+}
+
+function renderEditorExerciseCard(item, index, total) {
+  const card = document.createElement('div')
+  card.className = 'ex-edit glass'
+  card.dataset.exId = item.id
+  card.innerHTML = `<div class="ex-edit-head">
+      <div class="field" style="margin:0;flex:1">
+        <label>Nombre del ejercicio
+          <input class="input" data-ex-name maxlength="40" autocomplete="off">
+        </label>
+      </div>
+      <div class="ex-edit-tools">
+        <button class="icon-btn" type="button" data-ex-up aria-label="Subir">↑</button>
+        <button class="icon-btn" type="button" data-ex-down aria-label="Bajar">↓</button>
+        <button class="icon-btn" type="button" data-ex-remove aria-label="Quitar">×</button>
+      </div>
+    </div>
+    <div class="grid2">
+      <label class="field" style="margin:0">Series
+        <input class="input num" data-ex-sets inputmode="numeric">
+      </label>
+      <div class="field" style="margin:0">
+        <span>Descanso</span>
+        <div class="ex-rest-controls">
+          <input class="input num" data-ex-rest inputmode="numeric" aria-label="Duración del descanso">
+          <select class="input" data-ex-rest-unit aria-label="Unidad del descanso">
+            <option value="s">s</option>
+            <option value="min">min</option>
+          </select>
+        </div>
+      </div>
+      <label class="field" style="margin:0">Repeticiones mínimas
+        <input class="input num" data-ex-reps-min inputmode="numeric">
+      </label>
+      <label class="field" style="margin:0">Repeticiones máximas
+        <input class="input num" data-ex-reps-max inputmode="numeric">
+      </label>
+    </div>`
+  card.querySelector('[data-ex-name]').value = item.name || ''
+  card.querySelector('[data-ex-sets]').value = String(item.sets ?? '')
+  const rest = card.querySelector('[data-ex-rest]')
+  const restUnit = card.querySelector('[data-ex-rest-unit]')
+  rest.value = String(item.restSec ?? '')
+  let previousUnit = restUnit.value
+  restUnit.addEventListener('change', () => {
+    const seconds = restSeconds(rest.value, previousUnit)
+    if (rest.value.trim() && Number.isFinite(seconds)) {
+      rest.value = restUnit.value === 'min' ? String(Number((seconds / 60).toFixed(4))) : String(seconds)
+    }
+    previousUnit = restUnit.value
+    rest.inputMode = previousUnit === 'min' ? 'decimal' : 'numeric'
+  })
+  card.querySelector('[data-ex-reps-min]').value = String(item.repsMin ?? '')
+  card.querySelector('[data-ex-reps-max]').value = String(item.repsMax ?? '')
+  const up = card.querySelector('[data-ex-up]')
+  const down = card.querySelector('[data-ex-down]')
+  if (up) up.disabled = index === 0
+  if (down) down.disabled = index >= total - 1
+  const persist = () => {
+    syncEditorExercisesFromDom()
+    updateEditorPreview()
+  }
+  for (const input of card.querySelectorAll('input, select')) {
+    input.addEventListener('change', persist)
+  }
+  up?.addEventListener('click', () => {
+    syncEditorExercisesFromDom()
+    if (index <= 0) return
+    const swap = editorExercises[index - 1]
+    editorExercises[index - 1] = editorExercises[index]
+    editorExercises[index] = swap
+    renderEditorExerciseList()
+    updateEditorPreview()
+  })
+  down?.addEventListener('click', () => {
+    syncEditorExercisesFromDom()
+    if (index < 0 || index >= editorExercises.length - 1) return
+    const swap = editorExercises[index + 1]
+    editorExercises[index + 1] = editorExercises[index]
+    editorExercises[index] = swap
+    renderEditorExerciseList()
+    updateEditorPreview()
+  })
+  card.querySelector('[data-ex-remove]')?.addEventListener('click', () => {
+    syncEditorExercisesFromDom()
+    editorExercises = editorExercises.filter((row) => row.id !== item.id)
+    renderEditorExerciseList()
+    updateEditorPreview()
+  })
+  return card
+}
+
+function renderEditorExerciseList() {
+  const host = el('editor-ex-list')
+  if (!host) return
+  host.replaceChildren()
+  editorExercises.forEach((item, index) => {
+    host.append(renderEditorExerciseCard(item, index, editorExercises.length))
+  })
+}
+
+function setEditorPickerOpen(open) {
+  const picker = el('editor-ex-picker')
+  if (!picker) return
+  picker.hidden = !open
+  if (open) {
+    const search = el('editor-ex-search')
+    if (search) {
+      search.value = ''
+      void refreshEditorCatalogResults('')
+      search.focus()
+    }
+  }
+}
+
+async function refreshEditorCatalogResults(query) {
+  const host = el('editor-ex-results')
+  if (!host) return
+  host.replaceChildren()
+  if (!isSignedInAccount()) {
+    const tip = document.createElement('p')
+    tip.className = 'muted'
+    tip.textContent = 'Entrá a tu cuenta para usar el catálogo.'
+    host.append(tip)
+    return
+  }
+  const loading = document.createElement('p')
+  loading.className = 'muted'
+  loading.textContent = 'Buscando…'
+  host.append(loading)
+  const client = await getClient()
+  const result = await searchExerciseCards(client, { query, limit: 20 })
+  host.replaceChildren()
+  if (!result.ok) {
+    const err = document.createElement('p')
+    err.className = 'muted'
+    err.textContent = 'No se pudo cargar el catálogo.'
+    host.append(err)
+    return
+  }
+  if (!result.rows.length) {
+    const empty = document.createElement('p')
+    empty.className = 'muted'
+    empty.textContent = query ? 'Sin coincidencias.' : 'Catálogo vacío.'
+    host.append(empty)
+    return
+  }
+  for (const row of result.rows) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'btn block'
+    button.style.marginTop = '6px'
+    button.textContent = row.title || row.slug || 'Ejercicio'
+    button.addEventListener('click', () => {
+      syncEditorExercisesFromDom()
+      const blank = blankOwnedExercise(editorExercises)
+      blank.name = String(row.title || row.slug || 'Ejercicio').slice(0, 40)
+      if (row.exercise_id) blank.catalogExerciseId = row.exercise_id
+      editorExercises.push(blank)
+      renderEditorExerciseList()
+      setEditorPickerOpen(false)
+      updateEditorPreview()
+    })
+    host.append(button)
+  }
+}
+
+function addCustomEditorExercise() {
+  syncEditorExercisesFromDom()
+  editorExercises.push(blankOwnedExercise(editorExercises))
+  renderEditorExerciseList()
+  setEditorPickerOpen(false)
+  updateEditorPreview()
+  const host = el('editor-ex-list')
+  const last = host?.querySelector('.ex-edit:last-child [data-ex-name]')
+  last?.focus()
+}
+
 function readDraft() {
   const includeCardio = editorHasCardio()
   const includeStrength = editorHasStrength()
@@ -2563,7 +2767,8 @@ function readDraft() {
         document.querySelectorAll('input[name="editor-strength-venue"]:checked'),
         (input) => input.value,
       ),
-      usePlan: true,
+      usePlan: false,
+      exercises: syncEditorExercisesFromDom().map((item) => structuredClone(item)),
     }
     : null
   return {
@@ -2615,6 +2820,7 @@ function showEditorErrors(errors) {
     paintFieldError(inputId, errId, hintId, errors[key] || '')
   }
   paintFieldError(null, 'e-venues', null, errors.venues || errors.usePlan || '')
+  paintFieldError(null, 'e-exercises', null, errors.exercises || '')
 }
 
 function updateHints(draft) {
@@ -2678,8 +2884,13 @@ function renderEditor(id) {
   editorKind = createKind || kindOf(routine) || 'cardio'
   const fill = (isNew ? cardioOf(SEED_ROUTINES[0]) : cardioOf(routine)) || cardioOf(SEED_ROUTINES[0])
   const strength = isNew
-    ? (editorKind === 'cardio' ? null : { venues: ['bars', 'bodyweight'], usePlan: true, legsWeek: 1 })
+    ? (editorKind === 'cardio'
+      ? null
+      : ownedStrengthFromPlan(store.getPlan(), { legsWeek: 1, venues: ['bars', 'bodyweight'] }))
     : routine.strength
+  editorExercises = Array.isArray(strength?.exercises)
+    ? strength.exercises.map((item) => structuredClone(item))
+    : []
   setText(el('editor-title'), isNew ? 'Nueva rutina' : 'Editar rutina')
   el('editor-delete').hidden = isNew
   el('f-name').value = isNew ? (NEW_ROUTINE_NAME[editorKind] || '') : routine.name
@@ -2692,6 +2903,8 @@ function renderEditor(id) {
   el('cool-fixed').checked = !libre
   el('f-cool').value = String(fill.cooldownSec ?? 120)
   fillEditorVenues(strength?.venues || (editorKind === 'cardio' ? [] : ['bars']))
+  renderEditorExerciseList()
+  setEditorPickerOpen(false)
   syncEditorParts()
   syncCoolField()
   updateEditorPreview()
@@ -4715,9 +4928,13 @@ function beginRun(mode, routine) {
     skipped: settings.skippedSlots,
   })
   sessionState = session.start(dayRoutine?.id || `level-${levelId}`, now, { mode, planSnapshot: snap, plannedFor })
+  const ownedExercises = Array.isArray(dayRoutine?.strength?.exercises)
+    ? dayRoutine.strength.exercises
+    : null
   live.strength = createStrengthState({
     planSnapshot: snap,
     legsWeek: legsWeekForRoutine(dayRoutine, settings.legsWeek),
+    routineExercises: ownedExercises,
   })
   live.gapsRun = []
   live.rest = null
@@ -7274,6 +7491,22 @@ function boot() {
   el('editor-form').addEventListener('input', () => {
     syncCoolField()
     updateEditorPreview()
+  })
+  el('editor-ex-add')?.addEventListener('click', () => {
+    if (!isSignedInAccount()) {
+      openAccountGate()
+      return
+    }
+    setEditorPickerOpen(true)
+  })
+  el('editor-ex-picker-close')?.addEventListener('click', () => setEditorPickerOpen(false))
+  el('editor-ex-custom')?.addEventListener('click', () => addCustomEditorExercise())
+  el('editor-ex-search')?.addEventListener('input', () => {
+    window.clearTimeout(editorPickerTimer)
+    const value = el('editor-ex-search')?.value || ''
+    editorPickerTimer = window.setTimeout(() => {
+      void refreshEditorCatalogResults(value)
+    }, 200)
   })
   el('editor-form').addEventListener('change', () => {
     syncCoolField()

@@ -1,3 +1,5 @@
+import { ARMANDO_PLAN, ownedStrengthFromPlan } from './plan.js'
+
 const CARDIO_KEYS = ['warmupSec', 'jogSec', 'walkSec', 'blocks', 'cooldownSec']
 
 function cloneCardio(cardio) {
@@ -19,8 +21,8 @@ function withCardioAliases(id, name, cardio, strength = null) {
 
 const CARDIO_L1 = { warmupSec: 300, jogSec: 30, walkSec: 90, blocks: 4, cooldownSec: null }
 const CARDIO_L2 = { warmupSec: 300, jogSec: 45, walkSec: 90, blocks: 4, cooldownSec: null }
-const STRENGTH_S1 = { venues: ['bars', 'bodyweight'], usePlan: true, legsWeek: 1 }
-const STRENGTH_S2 = { venues: ['bars', 'bodyweight'], usePlan: true, legsWeek: 2 }
+const STRENGTH_S1 = ownedStrengthFromPlan(ARMANDO_PLAN, { legsWeek: 1 })
+const STRENGTH_S2 = ownedStrengthFromPlan(ARMANDO_PLAN, { legsWeek: 2 })
 
 /** Semillas genéricas (perfil nuevo). Cardio = niveles 1/2; ya no se llaman «Semana N». */
 export const SEED_ROUTINES = [

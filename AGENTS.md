@@ -24,6 +24,8 @@ Viewports: movil-primero
 
 `account_profiles.blob` es espejo legacy (SYNC_FIELDS) hasta el cutover. Las tablas canónicas (`routines`/`weeks`/`plan_*`/`sessions` + catálogo `exercises`) son la fuente; UI de catálogo/media queda backlog. Sync local↔remoto (biblioteca Armando 2→6 + no pisar blob remoto rico) ya está en JS (Fase 4).
 
+**Rutina dueña de ejercicios**: cada rutina de biblioteca con fuerza guarda `strength.usePlan: false` + `strength.exercises[]` (lista propia). La sesión lee esa lista; el plan de Perfil solo siembra al **crear** fuerza/mixta (plantilla), no es fuente en sesión. Catálogo picker: `exercise_card_v`. Espejo SQL: `routine_exercises` + `profile_blob_v`.
+
 ## Convenciones visuales
 
 Tokens `:root` del prototipo aprobado:
@@ -94,7 +96,7 @@ Paleta de pitidos (`src/cues.js`): `count` (3, 2 y 1), `start` (el «0» hacia t
 
 ## Ajustes permanentes (no borrar)
 
-Sonido, Permisos, Instalación, **Testeo** (`test-count`, `test-start`, `test-finish`, `test-demo`, `test-cycle-start`, `test-cycle-finish`), Este dispositivo, **Reportar bug** (`report-bug`, `dlg-bug`, `bug-text`, `bug-submit`, `diag` oculto para el informe, `check-update`) y acento de perfil son secciones permanentes de **Configuración** (`#ajustes`). Cuenta, selector de perfiles, rutinas recientes e historial viven en **Perfil**. Biblioteca (`#rutinas`) vs Semanas (`#rutina` / `#semana`): la biblioteca define partes `cardio`/`strength` (opcional `legsWeek` 1|2); la semana activa asigna esas rutinas a días 0–6 (`getUTCDay`: Dom=0, Lun=1 … Sáb=6; default lun/jue = `[1, 4]`). Señales en el editor de semana; Plan/tramos/Partner/commute en Perfil. Conservar los `id` de controles: `mode-seg`, `engine-seg`, `vol`, `test-sound`, `grant`, `reopen-install`. Keepalive GitHub Actions: **1×/semana** (`15 12 * * 1`) + `workflow_dispatch`.
+Sonido, Permisos, Instalación, **Testeo** (`test-count`, `test-start`, `test-finish`, `test-demo`, `test-cycle-start`, `test-cycle-finish`), Este dispositivo, **Reportar bug** (`report-bug`, `dlg-bug`, `bug-text`, `bug-submit`, `diag` oculto para el informe, `check-update`) y acento de perfil son secciones permanentes de **Configuración** (`#ajustes`). Cuenta, selector de perfiles, rutinas recientes e historial viven en **Perfil**. Biblioteca (`#rutinas`) vs Semanas (`#rutina` / `#semana`): la biblioteca define partes `cardio`/`strength` (`strength.exercises[]` propia; `legsWeek` solo legado `usePlan`); la semana activa asigna esas rutinas a días 0–6 (`getUTCDay`: Dom=0, Lun=1 … Sáb=6; default lun/jue = `[1, 4]`). Señales en el editor de semana; Plan/tramos/Partner/commute en Perfil. Conservar los `id` de controles: `mode-seg`, `engine-seg`, `vol`, `test-sound`, `grant`, `reopen-install`. Keepalive GitHub Actions: **1×/semana** (`15 12 * * 1`) + `workflow_dispatch`.
 
 ## Partner
 

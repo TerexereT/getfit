@@ -300,6 +300,22 @@ function strengthEqual(left, right) {
   }
 }
 
+/** Misma plantilla de fuerza aunque sanitize haya normalizado side/cue. */
+function strengthSeedLike(local, seed) {
+  if (strengthEqual(local, seed)) return true
+  if (!local || !seed || typeof local !== 'object' || typeof seed !== 'object') return false
+  if (JSON.stringify(local.venues || []) !== JSON.stringify(seed.venues || [])) return false
+  if (local.usePlan === false && seed.usePlan === false) {
+    const localIds = (Array.isArray(local.exercises) ? local.exercises : []).map((item) => item?.id)
+    const seedIds = (Array.isArray(seed.exercises) ? seed.exercises : []).map((item) => item?.id)
+    return localIds.length > 0 && JSON.stringify(localIds) === JSON.stringify(seedIds)
+  }
+  if (local.usePlan === true && seed.usePlan === true) {
+    return (local.legsWeek || 1) === (seed.legsWeek || 1)
+  }
+  return false
+}
+
 /** Biblioteca ya completada por list()/getSettings() (par legacy → 6 seeds) sin edits reales fuera de s1/s2. */
 function isSeedOnlyArmandoLibrary(routines) {
   if (!Array.isArray(routines) || routines.length !== ARMANDO_SEED_ROUTINES.length) return false
@@ -311,7 +327,7 @@ function isSeedOnlyArmandoLibrary(routines) {
     if (seed.id === 's1' || seed.id === 's2') continue
     if (local.name !== seed.name) return false
     if (!cardioEqual(cardioOf(local), cardioOf(seed))) return false
-    if (!strengthEqual(local.strength, seed.strength)) return false
+    if (!strengthSeedLike(local.strength, seed.strength)) return false
   }
   return true
 }
