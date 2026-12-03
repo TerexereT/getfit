@@ -850,6 +850,15 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
   width: min(360px, calc(100vw - 40px)); padding: var(--sp-6); border-radius: var(--radius);
   border: 1px solid var(--line-2); background: var(--surface-2); color: var(--fg);
   box-shadow: 0 30px 80px color-mix(in srgb, black 60%, transparent);
+  max-height: min(
+    100%,
+    calc(var(--app-height, 100dvh) - var(--sat) - var(--sab) - 40px),
+    calc(100dvh - var(--sat) - var(--sab) - 40px)
+  );
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 .modal-card h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-xl); overflow-wrap: anywhere; }
 .modal-card p { margin: 0 0 22px; color: var(--muted); font-size: var(--fs-md); line-height: 1.45; }

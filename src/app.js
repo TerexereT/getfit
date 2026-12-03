@@ -8354,16 +8354,34 @@ function boot() {
     if (!open.length) return
     closeDialogs({ fromHistory: true })
   })
+  function ensureFieldVisible(field) {
+    if (!field?.isConnected) return
+    const scroller = field.closest('.sheet-body, .modal-card, .screen.scroll')
+    if (!scroller) return
+    const vv = window.visualViewport
+    const visibleBottom = (vv?.height || window.innerHeight) + (vv?.offsetTop || 0) - 16
+    const form = field.closest('form')
+    const submit = form?.querySelector('button[type="submit"], .btn.primary')
+    const fieldBottom = field.getBoundingClientRect().bottom
+    const submitBottom = submit?.getBoundingClientRect().bottom || 0
+    const targetBottom = Math.max(fieldBottom, submitBottom)
+    if (targetBottom > visibleBottom) scroller.scrollTop += targetBottom - visibleBottom + 24
+  }
   document.addEventListener('focusin', (event) => {
     const field = event.target
     if (!field?.matches?.('input, textarea, select')) return
-    const scroller = field.closest('.screen.scroll, .modal-card, .sheet')
-    if (!scroller) return
-    requestAnimationFrame(() => {
-      const rect = field.getBoundingClientRect()
-      const visibleBottom = (window.visualViewport?.height || window.innerHeight) - 16
-      if (rect.bottom > visibleBottom) scroller.scrollTop += rect.bottom - visibleBottom + 24
-    })
+    requestAnimationFrame(() => ensureFieldVisible(field))
+    const vv = window.visualViewport
+    if (!vv) return
+    const onResize = () => {
+      ensureFieldVisible(field)
+      vv.removeEventListener('resize', onResize)
+    }
+    vv.addEventListener('resize', onResize)
+    setTimeout(() => {
+      ensureFieldVisible(field)
+      vv.removeEventListener('resize', onResize)
+    }, 350)
   })
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return
