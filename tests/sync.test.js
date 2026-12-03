@@ -33,6 +33,7 @@ import {
   signUp,
   recoverPassword,
   updatePassword,
+  runPasswordChange,
   generateSuggestedPassword,
   GETFIT_PROD_URL,
   appAuthRedirectUrl,
@@ -306,7 +307,89 @@ test('cambiar contraseña usa updateUser y muestra error de Auth', async () => {
   }
   const result = await updatePassword('nueva-clave', fake)
   assert.equal(result.ok, false)
+  assert.equal(result.error.message, 'Invalid login credentials')
   assert.equal(getAccountStatus(), 'Correo o clave incorrectos.')
+})
+
+test('cambio de clave coincidente llama una vez y cierra', async () => {
+  let calls = 0
+  const fake = {
+    auth: {
+      updateUser: async ({ password }) => {
+        calls += 1
+        assert.equal(password, 'clave-ok1')
+        return { error: null }
+      },
+    },
+  }
+  const outcome = await runPasswordChange(
+    'clave-ok1',
+    'clave-ok1',
+    (password) => updatePassword(password, fake),
+  )
+  assert.equal(calls, 1)
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.called, true)
+  assert.equal(outcome.close, true)
+  assert.equal(outcome.message, 'Contraseña actualizada.')
+  assert.equal(outcome.error, undefined)
+  assert.equal(getAccountStatus(), 'Contraseña actualizada.')
+})
+
+test('clave corta, distinta o rechazada queda en error y no cierra', async () => {
+  let calls = 0
+  const update = async () => {
+    calls += 1
+    return { ok: true }
+  }
+  const short = await runPasswordChange('1234567', '1234567', update)
+  const empty = await runPasswordChange('', '', update)
+  const mismatch = await runPasswordChange('clave-ok1', 'clave-ok2', update)
+  assert.equal(calls, 0)
+  for (const outcome of [short, empty, mismatch]) {
+    assert.equal(outcome.ok, false)
+    assert.equal(outcome.called, false)
+    assert.equal(outcome.close, false)
+    assert.equal(typeof outcome.error, 'string')
+    assert.ok(outcome.error)
+  }
+  assert.match(short.error, /8/)
+  assert.match(mismatch.error, /coinciden/)
+
+  const fake = {
+    auth: {
+      updateUser: async () => {
+        calls += 1
+        return { error: { message: 'Invalid login credentials' } }
+      },
+    },
+  }
+  const rejected = await runPasswordChange(
+    'clave-ok1',
+    'clave-ok1',
+    (password) => updatePassword(password, fake),
+  )
+  assert.equal(calls, 1)
+  assert.equal(rejected.ok, false)
+  assert.equal(rejected.called, true)
+  assert.equal(rejected.close, false)
+  assert.equal(rejected.error, 'Correo o clave incorrectos.')
+
+  const offline = {
+    auth: {
+      updateUser: async () => {
+        throw new TypeError('Failed to fetch')
+      },
+    },
+  }
+  const net = await runPasswordChange(
+    'clave-ok1',
+    'clave-ok1',
+    (password) => updatePassword(password, offline),
+  )
+  assert.equal(net.ok, false)
+  assert.equal(net.close, false)
+  assert.match(net.error, /Sin red/)
 })
 
 test('signIn ok no se tira si sync falla; space y keys quedan de cuenta', async () => {

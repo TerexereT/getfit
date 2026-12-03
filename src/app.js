@@ -130,6 +130,7 @@ import {
   onSignedOut,
   recoverPassword as cuentaRecover,
   updatePassword as cuentaUpdatePassword,
+  runPasswordChange,
   generateSuggestedPassword,
   getSignedInUser,
   getClient,
@@ -3171,6 +3172,7 @@ function renderCap(id, ok, yes, no) {
 }
 
 function renderSettings() {
+  renderCuenta()
   const settings = store.getSettings()
   const caps = capabilities()
   const env = currentEnv()
@@ -7253,7 +7255,46 @@ function renderProfile() {
   }
 }
 
+function resetPasswordToggles() {
+  el('dlg-password')?.querySelectorAll('[data-reveal]').forEach((button) => {
+    const input = el(button.getAttribute('data-reveal'))
+    if (input) input.type = 'password'
+    button.textContent = 'Mostrar'
+    button.setAttribute('aria-pressed', 'false')
+  })
+}
+
+function setPasswordDialogStatus(text, error) {
+  const node = el('password-status')
+  if (!node) return
+  node.textContent = text || ''
+  if (error && text) node.dataset.error = 'true'
+  else delete node.dataset.error
+}
+
+function announcePasswordUpdated(message) {
+  const perfilVisible = document.querySelector('[data-screen="perfil"]:not([hidden])')
+  if (perfilVisible) return
+  const node = el('password-announce')
+  if (!node) return
+  node.textContent = ''
+  node.textContent = message
+}
+
+function openPasswordDialog() {
+  if (!getSignedInUser()) return
+  el('password-form')?.reset()
+  resetPasswordToggles()
+  setPasswordDialogStatus('')
+  openDialog('dlg-password')
+  el('new-password')?.focus()
+}
+
 function openAccountForm(name) {
+  if (name === 'password') {
+    openPasswordDialog()
+    return
+  }
   if (name === 'login') {
     getExerciseQuota({ storage: localStorage }).clearPendingKind()
   }
@@ -7261,7 +7302,6 @@ function openAccountForm(name) {
     login: el('account-login'),
     signup: el('account-signup'),
     recover: el('account-recover'),
-    password: el('account-password'),
   }
   for (const [key, form] of Object.entries(forms)) {
     if (!form) continue
@@ -7572,7 +7612,6 @@ function boot() {
     if (hadRecovery) {
       url.searchParams.delete('recovery')
       openRecovery = true
-      if (!authHash && (!url.hash || url.hash === '#')) url.hash = '#perfil'
     }
     if (hadUp || hadRecovery) {
       history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
@@ -8073,15 +8112,34 @@ function boot() {
       await cuentaRecover(form.elements.email?.value)
     })
   })
-  el('account-password')?.addEventListener('submit', (event) => {
+  el('dlg-password')?.addEventListener('click', (event) => {
+    const toggle = event.target.closest('[data-reveal]')
+    if (!toggle) return
+    const input = el(toggle.getAttribute('data-reveal'))
+    if (!input) return
+    const reveal = input.type === 'password'
+    input.type = reveal ? 'text' : 'password'
+    toggle.textContent = reveal ? 'Ocultar' : 'Mostrar'
+    toggle.setAttribute('aria-pressed', reveal ? 'true' : 'false')
+  })
+  el('password-form')?.addEventListener('submit', (event) => {
     event.preventDefault()
     const form = event.currentTarget
     void withBusy(form, async () => {
-      const result = await cuentaUpdatePassword(form.elements.password?.value)
-      if (result.ok) {
-        form.reset()
-        openAccountForm('')
+      const outcome = await runPasswordChange(
+        el('new-password')?.value,
+        el('confirm-password')?.value,
+        (password) => cuentaUpdatePassword(password),
+      )
+      if (!outcome.close) {
+        setPasswordDialogStatus(outcome.error, true)
+        return
       }
+      form.reset()
+      resetPasswordToggles()
+      setPasswordDialogStatus('')
+      closeModal(el('dlg-password'))
+      announcePasswordUpdated(outcome.message)
     })
   })
   el('account-signout')?.addEventListener('click', () => {
@@ -8277,10 +8335,13 @@ function boot() {
     restoreOrRoute()
     if (!openRecovery) return
     if (getSignedInUser()) {
-      const url = new URL(location.href)
-      history.replaceState(null, '', `${url.pathname}${url.search}#perfil`)
+      try {
+        const url = new URL(location.href)
+        const authHash = /access_token=/.test(url.hash) || /(?:^|#|&)type=recovery(?:&|$)/.test(url.hash)
+        if (authHash) history.replaceState(null, '', `${url.pathname}${url.search}`)
+      } catch { /* ignore */ }
       route()
-      openAccountForm('password')
+      openPasswordDialog()
       return
     }
     setAccountStatus('El enlace de recuperación no se pudo usar. Pedí uno nuevo.', { error: true })

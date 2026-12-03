@@ -96,6 +96,7 @@
 </svg>
 
 <div class="app" id="app" data-tabs="0">
+  <p id="password-announce" class="sr-only" aria-live="polite"></p>
   <section class="screen scroll install" data-screen="instalar" aria-label="Instalar" hidden>
     <div class="brand">
       <svg aria-hidden="true"><use href="#i-runner"/></svg>
@@ -739,12 +740,6 @@
             <button class="btn" type="button" data-account-form="password">Cambiar contraseña</button>
             <button class="btn ghost" type="button" id="account-signout">Cerrar sesión</button>
           </div>
-          <form id="account-password" class="form-stack" method="post" action="#" aria-label="Cambiar contraseña" hidden>
-            <label for="new-password">Contraseña nueva
-              <input class="input" id="new-password" name="password" type="password" autocomplete="new-password" minlength="8" required>
-            </label>
-            <button class="btn primary" type="submit" id="cuenta-password-save">Guardar contraseña</button>
-          </form>
           <p class="account-feedback" id="cuenta-status" data-account-status aria-live="polite"></p>
         </div>
       </div>
@@ -892,6 +887,12 @@
     </div>
     <p class="muted" style="margin:0 0 8px;font-size:15px">Tema, sonido, permisos y este dispositivo. Biblioteca y Semanas están en Rutina; plan/partner en Perfil.</p>
 
+    <div class="eyebrow section-label">Cuenta</div>
+    <div class="set-card card glass" id="settings-account" hidden>
+      <p class="account-address" id="settings-account-address" hidden></p>
+      <button class="btn block" type="button" data-account-form="password">Cambiar contraseña</button>
+    </div>
+
     <div class="eyebrow section-label">Tema</div>
     <fieldset class="set-card card glass" id="profile-theme" aria-labelledby="theme-title">
       <legend class="sr-only" id="theme-title">Acento</legend>
@@ -1020,6 +1021,32 @@
   </div>
 </div>
 
+<div class="modal" id="dlg-password" role="dialog" aria-modal="true" aria-labelledby="dlg-password-t" hidden>
+  <div class="modal-card glass">
+    <span class="eyebrow">Cuenta</span>
+    <h2 id="dlg-password-t">Nueva contraseña</h2>
+    <form id="password-form" class="form-stack" method="post" action="#" novalidate>
+      <label for="new-password">Contraseña nueva
+        <span class="field-pw">
+          <input class="input" id="new-password" name="password" type="password" autocomplete="new-password" autocapitalize="off" minlength="8" enterkeyhint="next" required>
+          <button type="button" class="btn pw-toggle" data-reveal="new-password" aria-pressed="false" aria-controls="new-password">Mostrar</button>
+        </span>
+      </label>
+      <label for="confirm-password">Confirmar
+        <span class="field-pw">
+          <input class="input" id="confirm-password" name="confirm" type="password" autocomplete="new-password" autocapitalize="off" minlength="8" enterkeyhint="done" required>
+          <button type="button" class="btn pw-toggle" data-reveal="confirm-password" aria-pressed="false" aria-controls="confirm-password">Mostrar</button>
+        </span>
+      </label>
+      <p class="set-help">Mínimo 8 caracteres. Solo cambia la tuya.</p>
+      <p class="account-feedback" id="password-status" aria-live="polite"></p>
+      <div class="dlg-actions">
+        <button class="btn" type="button" data-close>Cancelar</button>
+        <button class="btn primary" type="submit">Guardar</button>
+      </div>
+    </form>
+  </div>
+</div>
 <div class="modal" id="dlg-jornada" role="dialog" aria-modal="true" aria-labelledby="dlg-j-t" hidden>
   <div class="modal-card glass glow">
     <span class="eyebrow">Jornada de hoy</span>

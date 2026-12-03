@@ -316,16 +316,49 @@ function show(id, visible) {
   if (node) node.hidden = !visible
 }
 
+function paintAccountAddress(id, inSession) {
+  const addr = document.getElementById(id)
+  if (!addr) return
+  addr.hidden = !inSession || !signedInUser?.email
+  addr.textContent = inSession ? (signedInUser.email || '') : ''
+}
+
 export function renderCuenta() {
   const inSession = Boolean(signedInUser)
   show('cuenta-card', inSession)
   show('account-member', inSession)
-  if (!inSession) show('account-password', false)
+  show('settings-account', inSession)
+  if (!inSession) show('dlg-password', false)
   if (typeof document === 'undefined') return
-  const addr = document.getElementById('account-address')
-  if (!addr) return
-  addr.hidden = !inSession || !signedInUser.email
-  addr.textContent = inSession ? (signedInUser.email || '') : ''
+  paintAccountAddress('account-address', inSession)
+  paintAccountAddress('settings-account-address', inSession)
+}
+
+const PASSWORD_UPDATED = 'Contraseña actualizada.'
+
+/** Validación de cliente y una sola llamada a `update`. Confirmación no viaja. */
+export async function runPasswordChange(password, confirm, update) {
+  const next = String(password ?? '')
+  const again = String(confirm ?? '')
+  if (next.length < 8 || again.length < 8) {
+    return { ok: false, called: false, close: false, error: 'Mínimo 8 caracteres.' }
+  }
+  if (next !== again) {
+    return { ok: false, called: false, close: false, error: 'Las contraseñas no coinciden.' }
+  }
+  let result
+  try {
+    result = await update(next)
+  } catch (err) {
+    return { ok: false, called: true, close: false, error: formatSyncError(err) }
+  }
+  if (result?.ok) {
+    return { ok: true, called: true, close: true, message: PASSWORD_UPDATED }
+  }
+  const error = result?.error
+    ? formatSyncError(result.error)
+    : (getAccountStatus() || 'No se pudo actualizar la contraseña.')
+  return { ok: false, called: true, close: false, error }
 }
 
 async function listRemoteProfiles(client, uid) {
@@ -956,7 +989,7 @@ export async function updatePassword(password, clientOverride) {
       setAccountStatus(formatSyncError(error), { error: true })
       return { ok: false, error }
     }
-    setAccountStatus('Contraseña actualizada.')
+    setAccountStatus(PASSWORD_UPDATED)
     renderCuenta()
     return { ok: true }
   } catch (err) {
