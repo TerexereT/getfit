@@ -34,7 +34,7 @@ Viewports: movil-primero. Referencia: iPhone 13 Pro Max 428×926 (safe 47/34) y 
 
 Único repo autorizado a usar el MCP Supabase de getFit. Config versionada (sin secretos): `.cursor/mcp.json`. Permisos y reglas para cualquier IA: skill `.cursor/skills/supabase-mcp/SKILL.md` (leelo antes de tocar schema, SQL, functions o branches). Auth OAuth local del cliente; nunca secretos en el repo.
 
-`account_profiles.blob` es espejo legacy (SYNC_FIELDS) hasta el cutover. Las tablas canónicas (`routines`/`weeks`/`plan_*`/`sessions` + catálogo `exercises`) son la fuente; UI de catálogo/media queda backlog. Sync local↔remoto une por `id` y no deja un perfil sin subir.
+`account_profiles.blob` es espejo legacy (SYNC_FIELDS) hasta el cutover. Las tablas canónicas (`routines`/`weeks`/`plan_*`/`sessions` + catálogo `exercises`) son la fuente; UI de catálogo/media queda backlog. Sync local↔remoto une por `id` y no deja un perfil sin subir. Si el remoto Armando trae ≥6 routines + `w-armando` y el local es solo legacy `s1`/`s2` (o seed-only tras `getSettings()`), adoptar con merge de biblioteca/semana — no LWW ni push del pobre. `mergeSeedLibrary` completa plantilla Armando solo si la biblioteca local es exactamente ese par legacy.
 
 **Rutina dueña de ejercicios**: cada rutina de biblioteca con fuerza guarda `strength.usePlan: false` + `strength.exercises[]` (lista propia). La sesión lee esa lista; el plan de Perfil solo siembra al **crear** fuerza/mixta (plantilla), no es fuente en sesión. Catálogo picker: `exercise_card_v`. Espejo SQL: `routine_exercises` + `profile_blob_v`.
 
