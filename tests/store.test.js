@@ -770,6 +770,56 @@ test('rename Semana 1/2 a Intervalos queda en memoria y no se escribe', () => {
   assert.equal(storage.getItem(STORAGE_KEYS.routines), raw)
 })
 
+test('create/update/remove no persisten rename ni nested de hermanas', () => {
+  const flat = [{
+    id: 's1',
+    name: 'Semana 1',
+    warmupSec: 300,
+    jogSec: 30,
+    walkSec: 90,
+    blocks: 4,
+    cooldownSec: null,
+  }]
+  const storage = memory({ [STORAGE_KEYS.routines]: JSON.stringify(flat) })
+  const store = createStore(storage)
+  assert.equal(store.list()[0].name, 'Intervalos 30/90')
+  assert.ok(store.list()[0].cardio)
+
+  const created = store.create({
+    name: 'Mia',
+    warmupSec: 10,
+    jogSec: 10,
+    walkSec: 20,
+    blocks: 2,
+    cooldownSec: null,
+  })
+  assert.equal(created.ok, true)
+  let persisted = JSON.parse(storage.getItem(STORAGE_KEYS.routines))
+  const s1AfterCreate = persisted.find((routine) => routine.id === 's1')
+  assert.equal(s1AfterCreate.name, 'Semana 1')
+  assert.equal(s1AfterCreate.cardio, undefined)
+  assert.equal(s1AfterCreate.jogSec, 30)
+
+  assert.equal(store.update(created.routine.id, {
+    name: 'Mia 2',
+    warmupSec: 10,
+    jogSec: 12,
+    walkSec: 20,
+    blocks: 2,
+    cooldownSec: null,
+  }).ok, true)
+  persisted = JSON.parse(storage.getItem(STORAGE_KEYS.routines))
+  assert.equal(persisted.find((routine) => routine.id === 's1').name, 'Semana 1')
+  assert.equal(persisted.find((routine) => routine.id === 's1').cardio, undefined)
+
+  assert.equal(store.remove(created.routine.id).ok, true)
+  persisted = JSON.parse(storage.getItem(STORAGE_KEYS.routines))
+  assert.equal(persisted.length, 1)
+  assert.equal(persisted[0].name, 'Semana 1')
+  assert.equal(persisted[0].cardio, undefined)
+  assert.equal(persisted[0].jogSec, 30)
+})
+
 test('perfil nuevo: plantilla 30/90, semana y queda listo para empezar', () => {
   const store = createStore(memory())
   const stateOf = () => trainingState({
