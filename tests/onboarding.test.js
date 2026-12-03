@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { META_KEY, ONBOARDING_KEY, accountSpaceId, onboardingKeyFor } from '../src/config.js'
+import { GUEST_SPACE, META_KEY, ONBOARDING_KEY, accountSpaceId, onboardingKeyFor } from '../src/config.js'
 import { createUser, migrateLegacyIfNeeded, setAccountContext } from '../src/users.js'
 import {
   isOnboardingSeen,
@@ -60,26 +60,29 @@ test('tutorial ya visto sin perfiles no reabre', () => {
   assert.equal(isOnboardingSeen(storage), true)
 })
 
-test('con perfiles no muestra tutorial aunque seen sea false', () => {
+test('el tutorial se muestra una vez por dispositivo aunque ya haya perfiles', () => {
   const storage = memory()
   migrateLegacyIfNeeded(storage)
   const created = createUser(storage, 'Ana')
   assert.equal(created.ok, true)
   assert.equal(isOnboardingSeen(storage), false)
-  assert.equal(shouldShowOnboarding(storage), false)
+  assert.equal(shouldShowOnboarding(storage), true)
 })
 
-test('clave de cuenta no comparte el flag del invitado', () => {
+test('el tutorial visto en el dispositivo no se repite al abrir una cuenta', () => {
   const storage = memory()
   migrateLegacyIfNeeded(storage)
   markOnboardingSeen(storage)
   assert.equal(shouldShowOnboarding(storage), false)
   const spaceId = setAccountContext(storage, 'uid-new')
-  assert.equal(shouldShowOnboarding(storage, spaceId), true)
-  markOnboardingSeen(storage, spaceId)
-  assert.deepEqual(JSON.parse(storage.getItem(onboardingKeyFor(spaceId))), { seen: true })
   assert.equal(shouldShowOnboarding(storage, spaceId), false)
   assert.deepEqual(JSON.parse(storage.getItem(ONBOARDING_KEY)), { seen: true })
+  const other = memory()
+  migrateLegacyIfNeeded(other)
+  const accountOnly = setAccountContext(other, 'uid-2')
+  markOnboardingSeen(other, accountOnly)
+  assert.equal(shouldShowOnboarding(other), true)
+  assert.equal(isOnboardingSeen(other, GUEST_SPACE), false)
 })
 
 test('HTML del tutorial: 4 slides, pager, Saltar, Anterior, Siguiente y engranaje a ajustes', () => {

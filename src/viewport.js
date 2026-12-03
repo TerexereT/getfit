@@ -214,6 +214,10 @@ export function applyViewport() {
   })
 
   if (standalone && height != null) {
+    // El teclado encoge visualViewport; el pin solo sube o se resetea al rotar.
+    if (pinnedStandaloneHeight != null && width === pinnedStandaloneWidth) {
+      height = Math.max(height, pinnedStandaloneHeight)
+    }
     pinnedStandaloneHeight = height
     pinnedStandaloneWidth = width
   }

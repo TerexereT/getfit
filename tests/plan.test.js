@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ARMANDO_PLAN, GENERIC_PLAN, SEED_PLAN, snapshotPlan, plannedJogSec, replaceStrengthList, blankStrengthExercise, isGenericPlan } from '../src/plan.js'
+import { GENERIC_PLAN, snapshotPlan, plannedJogSec, replaceStrengthList, blankStrengthExercise, isGenericPlan } from '../src/plan.js'
+import { ARMANDO_PLAN, SEED_PLAN } from './fixtures/plan-completo.js'
 import { EXERCISE_REF_SCHEMA, EXERCISEAPI_PROVIDER, buildExerciseRef } from '../src/exerciseMatch.js'
 import { HELP_SUMMARY_SCHEMA, compactHelpSummary } from '../src/exerciseHelp.js'
 import { createStrengthState } from '../src/strength.js'

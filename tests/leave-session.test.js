@@ -68,12 +68,13 @@ test('openJornadaDialog con sesión abre la sesión, no el diálogo', () => {
   assert.ok(body.indexOf('if (sessionState)') < body.indexOf("openDialog('dlg-jornada')"))
 })
 
-test('boot espera bootCuenta antes de restoreOrRoute', () => {
+test('boot pinta antes de bootCuenta y vuelve a enrutar cuando termina', () => {
   const body = fnBody('boot')
   const awaitAt = body.indexOf('await bootCuenta')
-  const restoreAt = body.lastIndexOf('restoreOrRoute')
+  const early = body.indexOf('restoreOrRoute')
   assert.ok(awaitAt >= 0, 'boot debe await bootCuenta')
-  assert.ok(restoreAt > awaitAt, 'restoreOrRoute va después de await bootCuenta')
+  assert.ok(early >= 0 && early < awaitAt, 'con perfiles locales se pinta sin esperar la red')
+  assert.ok(body.indexOf('restoreOrRoute', awaitAt) > awaitAt)
   assert.match(body, /rebindFromMeta\s*\(/)
 })
 

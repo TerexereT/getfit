@@ -1,13 +1,16 @@
-/** Salidas suaves en America/Montevideo. No toca intervalos ni dosis de piernas. */
+/** Salidas suaves en la zona del dispositivo. No toca intervalos ni dosis de piernas. */
 
-export const TIME_ZONE = 'America/Montevideo'
+function deviceTimeZone() {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    if (typeof zone === 'string' && zone.trim()) return zone.trim()
+  } catch {
+    /* sin ICU */
+  }
+  return 'UTC'
+}
 
-const SEED_YMD = [
-  [2026, 11, 30],
-  [2026, 12, 3],
-  [2026, 12, 7],
-  [2026, 12, 10],
-]
+export const TIME_ZONE = deviceTimeZone()
 
 const DEFAULT_TIME = { hour: 16, minute: 30 }
 const LOOKAHEAD_DAYS = 60
@@ -165,12 +168,6 @@ function findAlternative(occupied, fromYmd, hour, minute, timeZone, now) {
   return null
 }
 
-export function seedCalendar(clock = {}) {
-  const timeZone = resolveZone(clock)
-  const time = parseTime(clock.time)
-  return SEED_YMD.map(([year, month, day]) => makeSoft(ymdKey(year, month, day), time.hour, time.minute, timeZone))
-}
-
 /**
  * Agrega un día suave si no queda contiguo a otro trote.
  * No muta `dates` ni toca intervalos/piernas.
@@ -216,16 +213,14 @@ function ymdFromMs(ms, timeZone) {
   return ymdKey(Number(parts.year), Number(parts.month), Number(parts.day))
 }
 
-/** Días 0–6 enteros. Si la lista no es válida, el default del producto: lun y jue. */
+/** Días 0–6 enteros. Lista vacía o inválida → conjunto vacío. */
 function scheduleDaySet(scheduleDays) {
-  const fallback = new Set([1, 4])
-  if (!Array.isArray(scheduleDays) || scheduleDays.length === 0) return fallback
+  if (!Array.isArray(scheduleDays) || scheduleDays.length === 0) return new Set()
   const days = new Set()
   for (const day of scheduleDays) {
-    if (!Number.isInteger(day) || day < 0 || day > 6) return fallback
-    days.add(day)
+    if (Number.isInteger(day) && day >= 0 && day <= 6) days.add(day)
   }
-  return days.size > 0 ? days : fallback
+  return days
 }
 
 /**

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { META_KEY, ONBOARDING_KEY, STORAGE_KEYS, accountSpaceId, keysFor } from '../src/config.js'
 import { createStore } from '../src/store.js'
 import { listSessions, saveSession } from '../src/history.js'
-import { ARMANDO_PLAN, GENERIC_PLAN, snapshotPlan, SEED_PLAN } from '../src/plan.js'
+import { GENERIC_PLAN, snapshotPlan } from '../src/plan.js'
 import { seedFor } from '../src/routineConfig.js'
 import {
   migrateLegacyIfNeeded,
@@ -16,7 +16,6 @@ import {
   setGuestContext,
   updateProfile,
   removeLocalProfile,
-  retireObsoleteGuestBootstrap,
   listTombstones,
   copyProfileDomain,
 } from '../src/users.js'
@@ -63,7 +62,7 @@ test('keysFor namespacia sufijos de dominio y omite installSkip', () => {
   assert.equal('installSkip' in keys, false)
 })
 
-test('migración: claves globales van a armando y se crea novia', () => {
+test('migración: claves globales van a un perfil local sin semillas', () => {
   const routines = [{ id: 'r-old', name: 'Vieja', warmupSec: 10, jogSec: 20, walkSec: 30, blocks: 2, cooldownSec: null }]
   const history = [{ id: 'h-old', savedAt: 1, feel: 'comfortable', status: 'complete' }]
   const storage = memory({
@@ -71,54 +70,44 @@ test('migración: claves globales van a armando y se crea novia', () => {
     [STORAGE_KEYS.history]: JSON.stringify(history),
   })
   const meta = migrateLegacyIfNeeded(storage)
-  assert.equal(meta.activeUserId, 'armando')
-  assert.deepEqual(meta.users.map((user) => user.id), ['armando', 'novia'])
-  assert.equal(meta.users.find((user) => user.id === 'armando').name, 'Armando')
-  assert.equal(meta.users.find((user) => user.id === 'novia').name, 'Novia')
-  const armando = keysFor('armando')
-  assert.deepEqual(JSON.parse(storage.getItem(armando.routines)), routines)
-  assert.deepEqual(JSON.parse(storage.getItem(armando.history)), history)
+  assert.equal(meta.activeUserId, 'local')
+  assert.deepEqual(meta.users.map((user) => user.id), ['local'])
+  assert.equal(meta.users[0].name, 'Mi perfil')
+  const local = keysFor('local')
+  assert.deepEqual(JSON.parse(storage.getItem(local.routines)), routines)
+  assert.deepEqual(JSON.parse(storage.getItem(local.history)), history)
   assert.equal(storage.getItem(STORAGE_KEYS.routines), null)
   assert.equal(storage.getItem(STORAGE_KEYS.history), null)
-  assert.equal(storage.getItem(keysFor('novia').history), null)
-  assert.deepEqual(listSessions(storage, keysFor('novia')), [])
+  assert.equal(storage.getItem(local.routineConfig), null)
+  assert.equal(storage.getItem(local.plan), null)
 })
 
-test('install limpio no crea armando ni novia', () => {
+test('install limpio no crea perfiles', () => {
   const storage = memory()
   const meta = migrateLegacyIfNeeded(storage)
   assert.equal(meta.activeUserId, null)
   assert.deepEqual(meta.users, [])
-  assert.equal(meta.users.some((user) => user.id === 'armando'), false)
-  assert.equal(meta.users.some((user) => user.id === 'novia'), false)
   assert.deepEqual(loadMeta(storage), { activeUserId: null, users: [] })
   assert.deepEqual(JSON.parse(storage.getItem(ONBOARDING_KEY)), { seen: false })
-  assert.equal(storage.getItem(keysFor('armando').routineConfig), null)
-  assert.equal(storage.getItem(keysFor('armando').plan), null)
+  assert.equal(storage.getItem(keysFor('local').routineConfig), null)
+  assert.equal(storage.getItem(keysFor('local').plan), null)
   assert.equal(storage.getItem(STORAGE_KEYS.routines), null)
   const again = migrateLegacyIfNeeded(storage)
   assert.deepEqual(again, { activeUserId: null, users: [] })
 })
 
-test('guest bootstrap Armando/Novia sin historial se retira a vacío', () => {
+test('meta existente no se borra por el nombre del perfil', () => {
   const storage = memory({
     [META_KEY]: JSON.stringify({
-      activeUserId: 'armando',
-      users: [
-        { id: 'armando', name: 'Armando', updatedAt: 1, theme: 'lima' },
-        { id: 'novia', name: 'Novia', updatedAt: 1, theme: 'rosa' },
-      ],
+      activeUserId: 'demo',
+      users: [{ id: 'demo', name: 'Demo', updatedAt: 1, theme: 'lima' }],
     }),
-    [keysFor('armando').routines]: JSON.stringify([
-      { id: 's1', name: 'Intervalos 30/90', cardio: { warmupSec: 300, jogSec: 30, walkSec: 90, blocks: 4, cooldownSec: null }, strength: null },
-      { id: 's2', name: 'Intervalos 45/90', cardio: { warmupSec: 300, jogSec: 45, walkSec: 90, blocks: 4, cooldownSec: null }, strength: null },
-    ]),
+    [keysFor('demo').routines]: JSON.stringify([{ id: 's1', name: 'Intervalos 30/90' }]),
   })
-  const meta = retireObsoleteGuestBootstrap(storage)
-  assert.equal(meta.activeUserId, null)
-  assert.deepEqual(meta.users, [])
-  assert.equal(storage.getItem(keysFor('armando').routines), null)
-  assert.deepEqual(loadMeta(storage), { activeUserId: null, users: [] })
+  const meta = migrateLegacyIfNeeded(storage)
+  assert.equal(meta.activeUserId, 'demo')
+  assert.deepEqual(meta.users.map((user) => user.id), ['demo'])
+  assert.equal(JSON.parse(storage.getItem(keysFor('demo').routines))[0].id, 's1')
 })
 
 test('createUser recibe GENERIC_PLAN y cfg neutra, no el catálogo Armando', () => {
@@ -159,9 +148,9 @@ test('re-migración: meta existente no copia residual ni duplica armando', () =>
   migrateLegacyIfNeeded(storage)
   storage.setItem(STORAGE_KEYS.routines, JSON.stringify([{ id: 'r-residual' }]))
   const again = migrateLegacyIfNeeded(storage)
-  assert.deepEqual(again.users.map((user) => user.id), ['armando', 'novia'])
-  assert.equal(again.users.filter((user) => user.id === 'armando').length, 1)
-  assert.deepEqual(JSON.parse(storage.getItem(keysFor('armando').routines)), routines)
+  assert.deepEqual(again.users.map((user) => user.id), ['local'])
+  assert.equal(again.users.filter((user) => user.id === 'local').length, 1)
+  assert.deepEqual(JSON.parse(storage.getItem(keysFor('local').routines)), routines)
   assert.deepEqual(JSON.parse(storage.getItem(STORAGE_KEYS.routines)), [{ id: 'r-residual' }])
 })
 
@@ -177,7 +166,7 @@ test('aislamiento: rutina e historial de A no se ven en B', () => {
   const made = storeA.create(validRoutine({ name: 'Rutina A' }))
   assert.equal(made.ok, true)
   saveSession(storage, {
-    planSnapshot: snapshotPlan(SEED_PLAN),
+    planSnapshot: snapshotPlan(GENERIC_PLAN),
     levelId: 1,
     cardio: { actualJogMs: 1000 },
     strength: [],
@@ -218,6 +207,20 @@ test('borrar otro perfil elimina solo sus claves', () => {
   assert.equal(storage.getItem(keys.routines), null)
   assert.deepEqual(JSON.parse(storage.getItem(armandoHistory)), [{ id: 'h-keep' }])
   assert.equal(listUsers(storage).some((user) => user.id === created.user.id), false)
+})
+
+test('recrear un id de cuenta limpia el tombstone pendiente', () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Ana', {}, spaceId)
+  createUser(storage, 'Beto', {}, spaceId)
+  const removed = deleteUser(storage, 'ana', spaceId)
+  assert.equal(removed.ok, true)
+  assert.ok(listTombstones(storage, spaceId).some((row) => row.profile_id === 'ana'))
+  const again = createUser(storage, 'Ana', {}, spaceId)
+  assert.equal(again.ok, true)
+  assert.equal(again.user.id, 'ana')
+  assert.equal(listTombstones(storage, spaceId).some((row) => row.profile_id === 'ana'), false)
 })
 
 test('el nombre se puede repetir; el id no', () => {
@@ -312,16 +315,30 @@ test('copyProfileDomain no pisa plan titular con GENERIC del guest', () => {
   const src = keysFor('armando')
   const destKeep = keysFor('armando', accountSpaceId('uid-keep'))
   const destEmpty = keysFor('armando', accountSpaceId('uid-empty'))
+  const titular = { version: 2, levels: [{ id: 9, jogSec: 12, walkSec: 40, blocks: 2, warmupSec: 60, maxJogSec: 30 }] }
   storage.setItem(src.plan, JSON.stringify(GENERIC_PLAN))
-  storage.setItem(destKeep.plan, JSON.stringify(ARMANDO_PLAN))
+  storage.setItem(destKeep.plan, JSON.stringify(titular))
   copyProfileDomain(storage, src, destKeep)
-  assert.deepEqual(
-    JSON.parse(storage.getItem(destKeep.plan)),
-    JSON.parse(JSON.stringify(ARMANDO_PLAN)),
-  )
+  assert.deepEqual(JSON.parse(storage.getItem(destKeep.plan)), titular)
   copyProfileDomain(storage, src, destEmpty)
   assert.deepEqual(
     JSON.parse(storage.getItem(destEmpty.plan)),
     JSON.parse(JSON.stringify(GENERIC_PLAN)),
   )
+})
+
+test('entrar a una cuenta no borra el perfil sin cuenta del teléfono', () => {
+  const storage = memory()
+  const guest = createUser(storage, 'Mi perfil')
+  assert.equal(guest.ok, true)
+  const keys = keysFor(guest.user.id)
+  storage.setItem(keys.routines, JSON.stringify([{ id: 'r1', name: 'Local' }]))
+  storage.setItem(keys.history, JSON.stringify([{ id: 'h1' }]))
+  setAccountContext(storage, 'uid-nueva')
+  assert.equal(listUsers(storage).length, 0)
+  setGuestContext(storage)
+  const again = listUsers(storage)
+  assert.deepEqual(again.map((user) => user.id), [guest.user.id])
+  assert.equal(JSON.parse(storage.getItem(keys.routines)).length, 1)
+  assert.equal(JSON.parse(storage.getItem(keys.history)).length, 1)
 })

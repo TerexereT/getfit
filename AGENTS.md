@@ -2,16 +2,28 @@
 
 PWA de trote suave y barras (MVP). Stack: HTML + CSS + JavaScript en ES modules, sin build y sin dependencias. Tests con `node --test`.
 
-Pantallas: **Hoy · Historial · Play (diálogo) · Rutina · Perfil · Jornada** (`#jornada/<id>`: detalle de una salida guardada). Play abre el diálogo de jornada sin cambiar el hash. La pestaña **Rutina** abre la **biblioteca** (`#rutinas`: cardio / fuerza / mixtas) y **Semanas** (`#rutina`: solo lista + ✓; `+` crea/edita en `#semana/<id>`). Notificaciones de horario se configuran en el editor de semana. Partner, plan, fuerza, tramos y commute viven en **Perfil › Entrenamiento**. Hoy/Empezar: día 0–6 de la semana activa → `routineId` de biblioteca (fallback ✓). Perfil Armando siembra Intervalos/Fuerza/Jornada S1–S2 y la semana «Mi semana» (Lun/Jue → Jornada S1). **Configuración** = engranaje (`#ajustes`). El flujo principal sigue siendo plan de niveles + fuerza (`strength-only` sin cardio). El detalle de jornada (`src/outing.js` + `renderJornada`) muestra resumen, chips, línea de tiempo y series; la portada se cambia con el botón portaretrato (no tocando el banner). El ciclo UI es `COVER_CYCLE_UI` (foto/lima/aurora/dusk/pista): no incluir `custom`/file picker en el ciclo o se traba al final (backlog `getfit-portada-foto-custom`).
+Pantallas: **Hoy · Historial · Play (diálogo) · Rutina · Perfil · Jornada** (`#jornada/<id>`: detalle de una salida guardada). Play abre el diálogo de jornada sin cambiar el hash. La pestaña **Rutina** abre la **biblioteca** (`#rutinas`: cardio / fuerza / mixtas) y **Semanas** (`#rutina`: solo lista + ✓; `+` crea/edita en `#semana/<id>`). Notificaciones de horario se configuran en el editor de semana. Partner, plan, fuerza, tramos y commute viven en **Perfil › Entrenamiento**. Hoy/Empezar: día 0–6 de la semana activa → `routineId` de biblioteca (fallback ✓). No hay semillas por persona: una cuenta nueva entra vacía y arma sus rutinas. **Configuración** = engranaje (`#ajustes`). El flujo principal sigue siendo plan de niveles + fuerza (`strength-only` sin cardio). El detalle de jornada (`src/outing.js` + `renderJornada`) muestra resumen, chips, línea de tiempo y series; la portada se cambia con el botón portaretrato (no tocando el banner). El ciclo UI es `COVER_CYCLE_UI` (foto/lima/aurora/dusk/pista): no incluir `custom`/file picker en el ciclo o se traba al final (backlog `getfit-portada-foto-custom`).
 
-Perfiles locales por espacio guest/cuenta (`getfit.meta.v1` + claves `getfit.u.<id>.*.v1`). El `activeUserId` de meta se respeta en cada arranque/update: el gate «Quién entrena» no repregunta si ya hay activo válido (sí se puede abrir a mano desde el chip de Historial). Perfiles: uno local `isDefault`, opcionales con `email` (externos). Crear perfil abre `#dlg-profile-create` (Interno / Con correo). Sync opcional Supabase por fila `account_profiles` `(user_id, profile_id)` + revisión; `user_blobs` solo lectura legado. Sin URL/anon key el boot no falla. Acento (`--accent`) por perfil (Lima/Rosa/Azul/Rojo sobre negro) y viaja en sync. Install limpio: meta vacía + tutorial (`getfit.onboarding.v1` / por espacio); perfiles nuevos usan `GENERIC_PLAN` (no `ARMANDO_PLAN`). Auth: re-signup de usuario ya confirmado muestra «Revisá el correo» sin mail → Entrar o borrar Auth; Chrome y PWA home screen no comparten sesión.
+Perfiles locales por espacio guest/cuenta (`getfit.meta.v1` + claves `getfit.u.<id>.*.v1`). El `activeUserId` de meta se respeta en cada arranque/update: el gate «Quién entrena» no repregunta si ya hay activo válido (sí se puede abrir a mano desde el chip de Historial). Perfiles: uno local `isDefault`, opcionales con `email` (externos). Crear perfil abre `#dlg-profile-create` (Interno / Con correo). La cuenta sincroniza por fila `account_profiles` `(user_id, profile_id)` + revisión; `user_blobs` solo lectura legado. Sin URL/anon key el boot no falla. Acento (`--accent`) por perfil (Lima/Rosa/Azul/Rojo sobre negro) y viaja en sync. Install limpio: meta vacía + tutorial (`getfit.onboarding.v1` / por espacio); perfiles nuevos usan `GENERIC_PLAN`. Auth: re-signup de usuario ya confirmado muestra «Revisá el correo» sin mail → Entrar o borrar Auth; Chrome y PWA home screen no comparten sesión.
+
+## Cuenta, estados y datos
+
+La app no se usa sin cuenta. Orden de arranque: instalar (si corresponde) → tutorial una vez por dispositivo → acceso. `src/appState.js` decide la pantalla antes que el hash: `acceso | cargando | sin-conexion | importar | crear-perfil | elegir-perfil | app`. Con perfiles locales de la cuenta se entra sin esperar la red; sin perfiles locales no se muestra crear-perfil hasta un pull correcto. Sesión nula por error de red no cierra la cuenta. Salir deja el espacio sin cuenta.
+
+Dentro de la app, `trainingState`: `sin-rutinas` → `sin-semana` → `listo` ⇄ `en-salida`. Hoy y el botón central siguen esa tabla (crear rutina, armar semana, empezar, continuar).
+
+Lecturas puras: `list`, `getSettings`, `getPlan`, `getCalendar`, `listHistory` no escriben ni suben revisión. Normalizar formato viejo ocurre en memoria y se persiste en la próxima edición. Sin días, semana ni distancia por defecto.
+
+Conflictos: rutinas, semanas e historial se unen por `id` (mismo id → el `updatedAt` más reciente). El resto del blob queda del lado más reciente. Antes de aplicar se guarda el perdedor en `getfit.acct.<uid>.backup.<perfil>.v1` (3 últimas) y la revisión sube `max(local, remota) + 1`.
+
+Zona horaria: la del dispositivo (`Intl`, fallback `UTC`). No hay zona fija en código ni en la interfaz.
 
 ## Comandos
 
 - `npm test` — ejecuta `node --test "./tests/*.test.js"` (el glob cubre `leave-session.test.js`; `node --test tests/` en Windows lo omitía)
 - `node --check src/<archivo>.js` — revisa la sintaxis de cada módulo
 
-Viewports: movil-primero
+Viewports: movil-primero. Referencia: iPhone 13 Pro Max 428×926 (safe 47/34) y Redmi Note 15 393×870 (panel 1080×2392; gesture bar). Piso de stress: 360×800.
 
 ## Git
 
@@ -22,44 +34,15 @@ Viewports: movil-primero
 
 Único repo autorizado a usar el MCP Supabase de getFit. Config versionada (sin secretos): `.cursor/mcp.json`. Permisos y reglas para cualquier IA: skill `.cursor/skills/supabase-mcp/SKILL.md` (leelo antes de tocar schema, SQL, functions o branches). Auth OAuth local del cliente; nunca secretos en el repo.
 
-`account_profiles.blob` es espejo legacy (SYNC_FIELDS) hasta el cutover. Las tablas canónicas (`routines`/`weeks`/`plan_*`/`sessions` + catálogo `exercises`) son la fuente; UI de catálogo/media queda backlog. Sync local↔remoto (biblioteca Armando 2→6 + no pisar blob remoto rico) ya está en JS (Fase 4).
+`account_profiles.blob` es espejo legacy (SYNC_FIELDS) hasta el cutover. Las tablas canónicas (`routines`/`weeks`/`plan_*`/`sessions` + catálogo `exercises`) son la fuente; UI de catálogo/media queda backlog. Sync local↔remoto une por `id` y no deja un perfil sin subir.
 
 **Rutina dueña de ejercicios**: cada rutina de biblioteca con fuerza guarda `strength.usePlan: false` + `strength.exercises[]` (lista propia). La sesión lee esa lista; el plan de Perfil solo siembra al **crear** fuerza/mixta (plantilla), no es fuente en sesión. Catálogo picker: `exercise_card_v`. Espejo SQL: `routine_exercises` + `profile_blob_v`.
 
 ## Convenciones visuales
 
-Tokens `:root` del prototipo aprobado:
+Reglas de UI, tokens y checklist en [`DESIGN.md`](DESIGN.md). Leerlo antes de prototipar o tocar interfaz; los valores base viven en `:root` de `styles.css`.
 
-```css
-:root {
-  --bg: #080a09;
-  --fg: #f4f7f4;
-  --accent: #a8f052;          /* lima: CTA, marca, trote */
-  --jog: #a8f052;
-  --walk: #3fc5ae;
-  --cool: #7aa2ff;
-  --on-accent: #0a1004;
-  --surface: #0f1211;
-  --surface-2: #171b19;
-  --surface-3: #1f2421;
-  --line: rgba(255,255,255,.07);
-  --line-2: rgba(255,255,255,.12);
-  --muted: #9aa39e;
-  --faint: #5f6863;
-  --danger: #ff6b6b;
-  --warn: #ffcf5c;
-  --ok: #a8f052;
-  --radius: 22px;
-  --tap: 56px;
-  --sat: env(safe-area-inset-top, 0px);
-  --sab: env(safe-area-inset-bottom, 0px);
-  --sal: env(safe-area-inset-left, 0px);
-  --sar: env(safe-area-inset-right, 0px);
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
-```
-
-Botones de al menos `--tap` (56 px). Los tiempos usan `font-variant-numeric: tabular-nums`.
+Botones de al menos `--tap` (56 px); compactos de cabecera ≥ 44 px. Los tiempos usan `font-variant-numeric: tabular-nums`.
 
 ## Rutas
 
@@ -92,7 +75,7 @@ Reanudación suave (`unlockAudio({ soft: true })`): al desbloquear la UI o tocar
 
 Paleta de pitidos (`src/cues.js`): `count` (3, 2 y 1), `start` (el «0» hacia trote/caminata, misma duración que `finish`), `finish` (el «0» al cerrar un trote o al cerrar hacia enfriamiento/fin, grave). En cardio, el «0» de un segmento `jog` es siempre `finish`; en el resto mira el siguiente (`jog`/`walk` → `start`, si no → `finish`). La secuencia arranca a −3 s y el cierre cae en el límite del segmento. Ajustes › **Testeo** reproduce tipos unitarios, Demo 3-2-1-0 y los ciclos de inicio/fin (`test-cycle-start`, `test-cycle-finish`) sin crear sesión.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v76`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v78`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
 
 ## Ajustes permanentes (no borrar)
 
@@ -120,4 +103,4 @@ En iOS/Android sin instalar, la pantalla `instalar` ofrece la guía. «Entrar de
 
 ## Cupos biblioteca (desarrollo)
 
-Buscador: al elegir un hit se carga el detalle (`getExercise`) con video + ficha antes de «Confirmar y guardar». `src/exerciseQuota.js`: invitado 0, prueba 1, registrado 3; el email titular `armando130694@gmail.com` no tiene tope (`UNLIMITED_QUOTA_EMAILS`). Un signup nuevo es **registered** salvo marca de prueba (`#gate-trial` → `pendingKind` solo en `signUp` / `signupMetadataForKind`, o `user.user_metadata.getfit_account_kind=trial`). Login sin marca Auth/persistida = registered. Usos en `getfit.exerciseQuota.v1` por uid. `consume()` solo si `quotaCounts` (red); cache hit 24h no suma. Al agotar: aviso «Estamos en desarrollo», no paywall. El `videoUrl` del resumen viaja con `helpSummary` (Exercise API); un cache hit 24h no consume cupo.
+Buscador: al elegir un hit se carga el detalle (`getExercise`) con video + ficha antes de «Confirmar y guardar». `src/exerciseQuota.js`: sin sesión el cupo es 0; con cuenta, prueba 1 y registrada 3. El correo titular `armando130694@gmail.com` no tiene tope (`UNLIMITED_QUOTA_EMAILS`). Un signup nuevo es **registered**. No hay alta de cuenta de prueba en la UI; una marca vieja `getfit_account_kind=trial` conserva su cupo. Login sin marca Auth/persistida = registered. Usos en `getfit.exerciseQuota.v1` por uid. `consume()` solo si `quotaCounts` (red); cache hit 24h no suma. Al agotar: aviso «Estamos en desarrollo», no paywall. El `videoUrl` del resumen viaja con `helpSummary` (Exercise API); un cache hit 24h no consume cupo.

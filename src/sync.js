@@ -133,6 +133,108 @@ export function mergeByUpdatedAt(local, remote) {
   return local
 }
 
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function cloneData(value) {
+  if (value == null) return value ?? null
+  return JSON.parse(JSON.stringify(value))
+}
+
+function sideUpdatedAt(blob) {
+  if (!isPlainObject(blob)) return null
+  const n = Number(blob.updatedAt)
+  // 0 / ausente = sin marca (el contrato trata eso como “sin updatedAt”).
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
+/**
+ * Lado que gana los campos que no se unen.
+ * Sin `updatedAt` local gana el remoto. Empate de fechas → local.
+ */
+export function conflictWinner(local, remote) {
+  const localAt = sideUpdatedAt(local)
+  const remoteAt = sideUpdatedAt(remote)
+  if (localAt == null) return 'remote'
+  if (remoteAt == null) return 'local'
+  if (remoteAt > localAt) return 'remote'
+  return 'local'
+}
+
+function itemStamp(item, sideAt) {
+  const n = Number(item?.updatedAt)
+  if (Number.isFinite(n)) return n
+  return sideAt == null ? Number.NEGATIVE_INFINITY : sideAt
+}
+
+function itemId(item) {
+  return typeof item?.id === 'string' && item.id ? item.id : ''
+}
+
+/** Unión por `id`. El primario ordena; el mismo id se queda con el `updatedAt` mayor. */
+function unionById(primaryList, secondaryList, primaryAt, secondaryAt) {
+  if (!Array.isArray(primaryList) && !Array.isArray(secondaryList)) return null
+  const chosen = new Map()
+  const order = []
+  const extras = []
+  function take(item, sideAt, isPrimary) {
+    if (!isPlainObject(item)) return
+    const id = itemId(item)
+    if (!id) {
+      if (isPrimary) extras.push(cloneData(item))
+      return
+    }
+    const at = itemStamp(item, sideAt)
+    const prev = chosen.get(id)
+    if (!prev) {
+      chosen.set(id, { item: cloneData(item), at })
+      order.push(id)
+      return
+    }
+    if (at > prev.at) chosen.set(id, { item: cloneData(item), at })
+  }
+  for (const item of Array.isArray(primaryList) ? primaryList : []) take(item, primaryAt, true)
+  for (const item of Array.isArray(secondaryList) ? secondaryList : []) take(item, secondaryAt, false)
+  return order.map((id) => chosen.get(id).item).concat(extras)
+}
+
+function mergeSettings(winnerSettings, loserSettings, winnerAt, loserAt) {
+  const winnerWeeks = isPlainObject(winnerSettings) ? winnerSettings.weeks : null
+  const loserWeeks = isPlainObject(loserSettings) ? loserSettings.weeks : null
+  const hasWeeks = Array.isArray(winnerWeeks) || Array.isArray(loserWeeks)
+  if (!isPlainObject(winnerSettings) && !hasWeeks) return winnerSettings ?? null
+  const base = isPlainObject(winnerSettings) ? cloneData(winnerSettings) : {}
+  if (hasWeeks) base.weeks = unionById(winnerWeeks, loserWeeks, winnerAt, loserAt)
+  return base
+}
+
+/**
+ * Conflicto: rutinas, semanas e historial se unen por `id`;
+ * el resto de campos sale del lado más reciente. Pura: no escribe.
+ */
+export function mergeConflict(local, remote) {
+  const left = isPlainObject(local) ? local : {}
+  const right = isPlainObject(remote) ? remote : {}
+  const winnerSide = conflictWinner(left, right)
+  const winner = winnerSide === 'remote' ? right : left
+  const loser = winnerSide === 'remote' ? left : right
+  const winnerAt = sideUpdatedAt(winner)
+  const loserAt = sideUpdatedAt(loser)
+  const merged = {}
+  for (const field of SYNC_FIELDS) {
+    merged[field] = cloneData(winner[field] ?? null)
+  }
+  merged.routines = unionById(winner.routines, loser.routines, winnerAt, loserAt)
+  merged.history = unionById(winner.history, loser.history, winnerAt, loserAt)
+  merged.settings = mergeSettings(winner.settings, loser.settings, winnerAt, loserAt)
+  const at = winnerAt != null ? winnerAt : loserAt
+  if (at != null) merged.updatedAt = at
+  const rev = Number(winner.revision)
+  if (Number.isFinite(rev)) merged.revision = rev
+  return merged
+}
+
 /** Escribe el blob en las claves de dominio. Nunca toca `session` ni `live`. */
 export function applyBlob(storage, keys, blob, extras = {}) {
   if (!blob || typeof blob !== 'object' || Array.isArray(blob)) return

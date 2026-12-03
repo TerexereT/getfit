@@ -8,11 +8,14 @@ import {
   normalizeTheme,
   parseKeys,
   readSpaceId,
+  readSpaceUid,
 } from './config.js'
 import {
   applyBlob,
   bumpUpdatedAt,
+  conflictWinner,
   detectRevisionConflict,
+  mergeConflict,
   onUpdatedAtBump,
   pickSyncBlob,
   readLastRemoteRevision,
@@ -23,9 +26,6 @@ import {
   SYNC_FIELDS,
 } from './sync.js'
 import { isGenericPlan } from './plan.js'
-import { ARMANDO_SEED_ROUTINES, ARMANDO_SEED_WEEK, SEED_ROUTINES, cardioOf } from './routine.js'
-import { hasApplicableStrength } from './strength.js'
-import { sanitizeConfig } from './routineConfig.js'
 import {
   clearTombstone,
   copyProfileDomain,
@@ -35,7 +35,6 @@ import {
   loadImportMap,
   loadMeta,
   removeLocalProfile,
-  retireObsoleteGuestBootstrap,
   saveImportMap,
   setAccountContext,
   setGuestContext,
@@ -54,6 +53,20 @@ let lastStatus = ''
 let lastStatusError = false
 const pendingPushes = new Map()
 let lastConflicts = []
+const signedOutListeners = new Set()
+
+/** La app cancela recordatorios al cerrar sesión (este módulo no importa la UI). */
+export function onSignedOut(fn) {
+  if (typeof fn !== 'function') return () => {}
+  signedOutListeners.add(fn)
+  return () => signedOutListeners.delete(fn)
+}
+
+function notifySignedOut() {
+  for (const fn of signedOutListeners) {
+    try { fn() } catch { /* el cliente reporta */ }
+  }
+}
 
 export function hasPublicConfig(url = SUPABASE_URL, anon = SUPABASE_ANON_KEY) {
   return typeof url === 'string' && url.trim() !== '' && typeof anon === 'string' && anon.trim() !== ''
@@ -67,11 +80,18 @@ export function setAccountStatus(text, { error = false } = {}) {
   lastStatus = text == null ? '' : String(text)
   lastStatusError = Boolean(error)
   if (typeof document === 'undefined') return
-  const node = document.getElementById('cuenta-status')
-  if (!node) return
-  node.textContent = lastStatus
-  if (lastStatus) node.hidden = false
-  node.dataset.error = error ? 'true' : 'false'
+  const nodes = typeof document.querySelectorAll === 'function'
+    ? [...document.querySelectorAll('[data-account-status], #cuenta-status')]
+    : []
+  if (!nodes.length && typeof document.getElementById === 'function') {
+    const legacy = document.getElementById('cuenta-status')
+    if (legacy) nodes.push(legacy)
+  }
+  for (const node of nodes) {
+    node.textContent = lastStatus
+    if (lastStatus) node.hidden = false
+    node.dataset.error = error ? 'true' : 'false'
+  }
 }
 
 const SYNC_WAIT_LABEL = 'Sincronizando…'
@@ -250,185 +270,6 @@ function blobsDiffer(local, remote, { ignore = [] } = {}) {
   return false
 }
 
-function routinesOf(blob) {
-  return Array.isArray(blob?.routines) ? blob.routines : []
-}
-
-function isLegacyPairRoutines(routines) {
-  if (!Array.isArray(routines) || routines.length !== 2) return false
-  const ids = new Set(routines.map((routine) => routine?.id))
-  return ids.has('s1') && ids.has('s2') && !ids.has('f-s1') && !ids.has('j-s1')
-}
-
-function remoteHasRichArmando(blob) {
-  if (routinesOf(blob).length < 6) return false
-  const weeks = blob?.settings?.weeks
-  return Array.isArray(weeks) && weeks.some((week) => week && week.id === 'w-armando')
-}
-
-function cardioEqual(left, right) {
-  if (!left && !right) return true
-  if (!left || !right) return false
-  return left.warmupSec === right.warmupSec
-    && left.jogSec === right.jogSec
-    && left.walkSec === right.walkSec
-    && left.blocks === right.blocks
-    && (left.cooldownSec ?? null) === (right.cooldownSec ?? null)
-}
-
-function isLegacySeedName(routine) {
-  const name = typeof routine?.name === 'string' ? routine.name.trim() : ''
-  if (routine?.id === 's1') return name === 'Semana 1' || name === 'Intervalos 30/90'
-  if (routine?.id === 's2') return name === 'Semana 2' || name === 'Intervalos 45/90'
-  return false
-}
-
-function isSeedLikeLegacyRoutine(routine) {
-  const seed = SEED_ROUTINES.find((item) => item.id === routine?.id)
-  if (!seed || !isLegacySeedName(routine)) return false
-  if (!cardioEqual(cardioOf(routine), cardioOf(seed))) return false
-  const strength = routine.strength
-  if (strength != null && typeof strength === 'object' && !Array.isArray(strength)) return false
-  return true
-}
-
-function strengthEqual(left, right) {
-  try {
-    return JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
-  } catch {
-    return false
-  }
-}
-
-/** Misma plantilla de fuerza aunque sanitize haya normalizado side/cue. */
-function strengthSeedLike(local, seed) {
-  if (strengthEqual(local, seed)) return true
-  if (!local || !seed || typeof local !== 'object' || typeof seed !== 'object') return false
-  if (JSON.stringify(local.venues || []) !== JSON.stringify(seed.venues || [])) return false
-  if (local.usePlan === false && seed.usePlan === false) {
-    const localIds = (Array.isArray(local.exercises) ? local.exercises : []).map((item) => item?.id)
-    const seedIds = (Array.isArray(seed.exercises) ? seed.exercises : []).map((item) => item?.id)
-    return localIds.length > 0 && JSON.stringify(localIds) === JSON.stringify(seedIds)
-  }
-  if (local.usePlan === true && seed.usePlan === true) {
-    return (local.legsWeek || 1) === (seed.legsWeek || 1)
-  }
-  return false
-}
-
-/** Biblioteca ya completada por list()/getSettings() (par legacy → 6 seeds) sin edits reales fuera de s1/s2. */
-function isSeedOnlyArmandoLibrary(routines) {
-  if (!Array.isArray(routines) || routines.length !== ARMANDO_SEED_ROUTINES.length) return false
-  const byId = new Map(routines.map((routine) => [routine?.id, routine]))
-  for (const seed of ARMANDO_SEED_ROUTINES) {
-    const local = byId.get(seed.id)
-    if (!local) return false
-    // s1/s2: rename/edit overlayable; el resto debe coincidir con la plantilla.
-    if (seed.id === 's1' || seed.id === 's2') continue
-    if (local.name !== seed.name) return false
-    if (!cardioEqual(cardioOf(local), cardioOf(seed))) return false
-    if (!strengthSeedLike(local.strength, seed.strength)) return false
-  }
-  return true
-}
-
-function isSeedOnlyArmandoWeek(settings) {
-  const weeks = settings?.weeks
-  // Solo la plantilla: una semana extra local no debe perderse en la adopción.
-  if (!Array.isArray(weeks) || weeks.length !== 1) return false
-  if (settings?.activeWeekId !== ARMANDO_SEED_WEEK.id) return false
-  const week = weeks[0]
-  if (!week || week.id !== ARMANDO_SEED_WEEK.id) return false
-  try {
-    return JSON.stringify(week.assignments || {}) === JSON.stringify({ ...ARMANDO_SEED_WEEK.assignments })
-  } catch {
-    return false
-  }
-}
-
-/**
- * Local pobre o auto-completado por boot (getSettings antes del pull) → adoptar remoto rico.
- * No aplica si la biblioteca Armando ya tiene edits reales fuera de s1/s2.
- */
-function shouldAdoptRichArmandoRemote(profileId, local, remote) {
-  if (profileId !== 'armando' || !remoteHasRichArmando(remote)) return false
-  const routines = routinesOf(local)
-  if (isLegacyPairRoutines(routines)) return true
-  return isSeedOnlyArmandoLibrary(routines) && isSeedOnlyArmandoWeek(local?.settings)
-}
-
-function overlayLegacyRoutineEdits(localRoutines, remoteRoutines) {
-  const localById = new Map((localRoutines || []).map((row) => [row?.id, row]))
-  let dirty = false
-  const routines = (remoteRoutines || []).map((remote) => {
-    if (remote?.id !== 's1' && remote?.id !== 's2') return remote
-    const local = localById.get(remote.id)
-    if (!local || isSeedLikeLegacyRoutine(local)) return remote
-    dirty = true
-    return local
-  })
-  return { routines, dirty }
-}
-
-const ADOPT_KEEP_LOCAL_FIELDS = Object.freeze([
-  'history',
-  'calendar',
-  'plan',
-  'routineConfig',
-  'gaps',
-  'spoter',
-])
-
-function fieldHasKeepableLocalData(field, value) {
-  if (value == null) return false
-  if (field === 'history') return Array.isArray(value) && value.length > 0
-  if (field === 'plan') {
-    return typeof value === 'object' && !Array.isArray(value) && !isGenericPlan(value)
-  }
-  if (Array.isArray(value)) return value.length > 0
-  if (typeof value === 'object') return Object.keys(value).length > 0
-  return true
-}
-
-function valuesDiffer(left, right) {
-  try {
-    return JSON.stringify(left ?? null) !== JSON.stringify(right ?? null)
-  } catch {
-    return true
-  }
-}
-
-/** Adopta routines+semana del remoto; conserva history/calendar/plan/… locales con datos. */
-function mergeRichArmandoAdoption(local, remote) {
-  const overlay = overlayLegacyRoutineEdits(routinesOf(local), routinesOf(remote))
-  const localSettings = local?.settings && typeof local.settings === 'object' && !Array.isArray(local.settings)
-    ? local.settings
-    : {}
-  const remoteSettings = remote?.settings && typeof remote.settings === 'object' && !Array.isArray(remote.settings)
-    ? remote.settings
-    : {}
-  const settings = {
-    ...localSettings,
-    weeks: remoteSettings.weeks,
-    activeWeekId: remoteSettings.activeWeekId,
-    selectedRoutineId: remoteSettings.selectedRoutineId,
-    scheduleDays: remoteSettings.scheduleDays,
-    scheduleTime: remoteSettings.scheduleTime,
-  }
-  const blob = {
-    ...remote,
-    routines: overlay.routines,
-    settings,
-  }
-  let keptLocal = overlay.dirty
-  for (const field of ADOPT_KEEP_LOCAL_FIELDS) {
-    if (!fieldHasKeepableLocalData(field, local?.[field])) continue
-    blob[field] = local[field]
-    if (valuesDiffer(local[field], remote?.[field])) keptLocal = true
-  }
-  return { blob, keptLocal }
-}
-
 function rowBlob(row) {
   const blob = row?.blob && typeof row.blob === 'object' && !Array.isArray(row.blob)
     ? { ...row.blob }
@@ -475,43 +316,49 @@ function show(id, visible) {
   if (node) node.hidden = !visible
 }
 
+function paintAccountAddress(id, inSession) {
+  const addr = document.getElementById(id)
+  if (!addr) return
+  addr.hidden = !inSession || !signedInUser?.email
+  addr.textContent = inSession ? (signedInUser.email || '') : ''
+}
+
 export function renderCuenta() {
-  const configured = hasPublicConfig()
-  show('cuenta-setup', !configured)
   const inSession = Boolean(signedInUser)
-  show('account-guest', configured && !inSession)
-  show('account-member', configured && inSession)
+  show('cuenta-card', inSession)
+  show('account-member', inSession)
+  show('settings-account', inSession)
+  if (!inSession) show('dlg-password', false)
   if (typeof document === 'undefined') return
-  if (!configured || inSession) {
-    show('account-login', false)
-    show('account-signup', false)
-    show('account-recover', false)
-    document.getElementById('account-login')?.reset()
-    document.getElementById('account-signup')?.reset()
-    document.getElementById('account-recover')?.reset()
+  paintAccountAddress('account-address', inSession)
+  paintAccountAddress('settings-account-address', inSession)
+}
+
+const PASSWORD_UPDATED = 'Contraseña actualizada.'
+
+/** Validación de cliente y una sola llamada a `update`. Confirmación no viaja. */
+export async function runPasswordChange(password, confirm, update) {
+  const next = String(password ?? '')
+  const again = String(confirm ?? '')
+  if (next.length < 8 || again.length < 8) {
+    return { ok: false, called: false, close: false, error: 'Mínimo 8 caracteres.' }
   }
-  if (!configured || !inSession) {
-    show('account-password', false)
-    document.getElementById('account-password')?.reset()
+  if (next !== again) {
+    return { ok: false, called: false, close: false, error: 'Las contraseñas no coinciden.' }
   }
-  const addr = document.getElementById('account-address')
-  const state = document.getElementById('account-state')
-  const help = document.getElementById('account-help')
-  if (inSession) {
-    if (addr) {
-      addr.hidden = !signedInUser.email
-      addr.textContent = signedInUser.email || ''
-    }
-    if (state) state.textContent = 'Sesión activa'
-    if (help) help.textContent = 'Los perfiles de esta cuenta se sincronizan.'
-  } else {
-    if (addr) {
-      addr.hidden = true
-      addr.textContent = ''
-    }
-    if (state) state.textContent = 'Sin sesión'
-    if (help) help.textContent = 'Podés entrenar con tus perfiles locales.'
+  let result
+  try {
+    result = await update(next)
+  } catch (err) {
+    return { ok: false, called: true, close: false, error: formatSyncError(err) }
   }
+  if (result?.ok) {
+    return { ok: true, called: true, close: true, message: PASSWORD_UPDATED }
+  }
+  const error = result?.error
+    ? formatSyncError(result.error)
+    : (getAccountStatus() || 'No se pudo actualizar la contraseña.')
+  return { ok: false, called: true, close: false, error }
 }
 
 async function listRemoteProfiles(client, uid) {
@@ -594,8 +441,128 @@ async function readRemoteProfile(client, uid, profileId) {
   }
 }
 
-function conflictForProfile(profileId) {
-  return getSyncConflicts().some((row) => row.profileId === profileId)
+const CONFLICT_BACKUP_LIMIT = 3
+
+function conflictBackupKey(uid, profileId) {
+  return `getfit.acct.${uid}.backup.${profileId}.v1`
+}
+
+function preEstadosKey(uid, profileId) {
+  return `getfit.backup.pre-estados.${uid}.${profileId}`
+}
+
+function readJsonArray(storage, key) {
+  try {
+    const data = JSON.parse(storage.getItem(key) || '[]')
+    return Array.isArray(data) ? data : []
+  } catch {
+    return []
+  }
+}
+
+function rememberConflictBackup(storage, uid, profileId, blob) {
+  if (!storage || !uid || !profileId || blob == null) return
+  const key = conflictBackupKey(uid, profileId)
+  const list = readJsonArray(storage, key)
+  const snapshot = { savedAt: Date.now(), blob }
+  const last = list[list.length - 1]
+  try {
+    if (last && JSON.stringify(last.blob) === JSON.stringify(snapshot.blob)) return
+  } catch { /* sigue y guarda */ }
+  list.push(snapshot)
+  while (list.length > CONFLICT_BACKUP_LIMIT) list.shift()
+  storage.setItem(key, JSON.stringify(list))
+}
+
+function snapshotPreEstados(storage, uid, spaceId) {
+  if (!storage || !uid) return
+  for (const user of listUsers(storage, spaceId)) {
+    const key = preEstadosKey(uid, user.id)
+    if (storage.getItem(key) != null) continue
+    storage.setItem(key, JSON.stringify({
+      savedAt: Date.now(),
+      blob: pickSyncBlob(storage, keysFor(user.id, spaceId)),
+    }))
+  }
+}
+
+function profileNeedsMerge(storage, keys, local, remote) {
+  if (!remote || remote.deleted) return false
+  const lastRemote = readLastRemoteRevision(storage, keys)
+  const localRev = readRevision(storage, keys)
+  const remoteRev = Number(remote.revision) || 0
+  if (detectRevisionConflict(localRev, lastRemote, remoteRev)) return true
+  const remoteBlob = rowBlob(remote)
+  const dirty = lastRemote == null ? blobHasUserData(local) : localRev > lastRemote
+  const remoteChanged = lastRemote == null ? blobHasData(remoteBlob) : remoteRev !== lastRemote
+  return Boolean(dirty && remoteChanged && (lastRemote != null || blobsDiffer(local, remoteBlob)))
+}
+
+async function uploadMergedProfile(client, storage, uid, user, keys, remoteRow, local, remoteBlob) {
+  const localRev = readRevision(storage, keys)
+  const remoteRev = Number(remoteRow?.revision) || 0
+  const winner = conflictWinner(local, remoteBlob)
+  rememberConflictBackup(storage, uid, user.id, winner === 'remote' ? local : remoteBlob)
+  const nextRev = Math.max(localRev, remoteRev) + 1
+  const now = Date.now()
+  const blob = { ...mergeConflict(local, remoteBlob), updatedAt: now, revision: nextRev }
+  const row = {
+    user_id: uid,
+    profile_id: user.id,
+    display_name: user.name,
+    city: user.city ?? null,
+    sex: user.sex ?? null,
+    theme: normalizeTheme(user.theme),
+    revision: nextRev,
+    updated_at_ms: now,
+    deleted: false,
+    blob,
+    legacy_blob_imported: Boolean(user.legacyBlobImported || remoteRow?.legacy_blob_imported),
+  }
+  const { error } = await upsertProfileRow(client, row)
+  if (error) return { ok: false, error }
+  applyBlob(storage, keys, blob, { revision: nextRev, lastRemoteRevision: nextRev })
+  pendingPushes.delete(pendingPushKey(uid, user.id))
+  const rest = getSyncConflicts().filter((item) => item.profileId !== user.id)
+  if (rest.length !== getSyncConflicts().length) writeConflicts(storage, uid, rest)
+  return { ok: true, revision: nextRev }
+}
+
+function supabaseAuthTokenKey() {
+  try {
+    const ref = new URL(SUPABASE_URL).hostname.split('.')[0]
+    return ref ? `sb-${ref}-auth-token` : null
+  } catch {
+    return null
+  }
+}
+
+function clearLocalAuthToken(storage) {
+  if (!storage || typeof storage.removeItem !== 'function') return
+  const key = supabaseAuthTokenKey()
+  if (key) {
+    storage.removeItem(key)
+    storage.removeItem(`${key}-code-verifier`)
+  }
+  if (typeof storage.key !== 'function' || typeof storage.length !== 'number') return
+  const extra = []
+  for (let i = 0; i < storage.length; i += 1) {
+    const name = storage.key(i)
+    if (name && name.startsWith('sb-') && name.includes('auth-token')) extra.push(name)
+  }
+  for (const name of extra) storage.removeItem(name)
+}
+
+function releaseLocalAccount(storage) {
+  signedInUser = null
+  lastConflicts = []
+  if (storage) {
+    const uid = readSpaceUid(storage)
+    setGuestContext(storage)
+    clearLocalAuthToken(storage)
+    if (uid) writeConflicts(storage, uid, [])
+  }
+  notifySignedOut()
 }
 
 export async function pullMergePush(storage, keys, client, session) {
@@ -605,6 +572,7 @@ export async function pullMergePush(storage, keys, client, session) {
   const spaceId = setAccountContext(storage, uid)
   beginSyncWait()
   try {
+  snapshotPreEstados(storage, uid, spaceId)
   const { rows, error } = await listRemoteProfiles(client, uid)
   if (error) {
     setAccountStatus(formatSyncError(error))
@@ -664,7 +632,7 @@ export async function pullMergePush(storage, keys, client, session) {
     remoteById.delete(user.id)
 
     if (!remote || remote.deleted) {
-      if (remote?.deleted) {
+      if (remote?.deleted && lastRemote != null) {
         removeLocalProfile(storage, user.id, spaceId)
         continue
       }
@@ -678,43 +646,25 @@ export async function pullMergePush(storage, keys, client, session) {
       continue
     }
 
-    const remoteRev = Number(remote.revision) || 0
-    const remoteBlob = rowBlob(remote)
-    if (shouldAdoptRichArmandoRemote(user.id, local, remoteBlob)) {
-      const merged = mergeRichArmandoAdoption(local, remoteBlob)
-      applyRemoteProfile(storage, spaceId, { ...remote, blob: merged.blob })
-      if (merged.keptLocal) bumpUpdatedAt(storage, profileKeys)
-      appliedRemote += 1
-      continue
-    }
-    const conflictInfo = {
-      profileId: user.id,
-      conflict: true,
-      using: 'local',
-      local: { revision: localRev, blob: local, display_name: user.name, theme: user.theme, city: user.city, sex: user.sex },
-      remote: {
-        revision: remoteRev,
-        blob: remoteBlob,
-        display_name: remote.display_name,
-        theme: remote.theme,
-        city: remote.city,
-        sex: remote.sex,
-      },
-    }
-    if (detectRevisionConflict(localRev, lastRemote, remoteRev)) {
-      conflicts.push(conflictInfo)
+    if (profileNeedsMerge(storage, profileKeys, local, remote)) {
+      const merged = await uploadMergedProfile(
+        client, storage, uid, user, profileKeys, remote, local, rowBlob(remote),
+      )
+      if (!merged.ok) {
+        if (isNetworkError(merged.error)) markPending(uid, user.id, storage, profileKeys)
+        setAccountStatus(formatSyncError(merged.error))
+        return { ok: false, error: merged.error, conflicts }
+      }
+      appliedLocal += 1
       continue
     }
 
-    // Primer sync: plan/cfg semilla (GENERIC/NEUTRAL) no cuentan como dirty de usuario
-    // (si no, el guest pisa el blob remoto del titular en el conflicto LWW).
+    const remoteRev = Number(remote.revision) || 0
+    const remoteBlob = rowBlob(remote)
+    // Primer sync: plan/cfg semilla (GENERIC/NEUTRAL) no cuentan como dirty de usuario.
     const dirty = lastRemote == null ? blobHasUserData(local) : localRev > lastRemote
     const remoteChanged = lastRemote == null ? blobHasData(remoteBlob) : remoteRev !== lastRemote
 
-    if (lastRemote == null && dirty && remoteChanged && blobsDiffer(local, remoteBlob)) {
-      conflicts.push(conflictInfo)
-      continue
-    }
     if (dirty && !remoteChanged) {
       const pushed = await pushProfileRow(client, storage, uid, user, profileKeys, {
         legacyBlobImported: Boolean(user.legacyBlobImported || remote.legacy_blob_imported),
@@ -732,10 +682,6 @@ export async function pullMergePush(storage, keys, client, session) {
       appliedRemote += 1
       continue
     }
-    if (dirty && remoteChanged) {
-      conflicts.push(conflictInfo)
-      continue
-    }
 
     setLastRemoteRevision(storage, profileKeys, remoteRev)
   }
@@ -746,7 +692,7 @@ export async function pullMergePush(storage, keys, client, session) {
     appliedRemote += 1
   }
 
-  writeConflicts(storage, uid, conflicts)
+  writeConflicts(storage, uid, [])
 
   let needsLegacyImport = false
   let legacyBlob = null
@@ -757,16 +703,14 @@ export async function pullMergePush(storage, keys, client, session) {
     needsLegacyImport = Boolean(legacyBlob)
   }
 
-  if (conflicts.length) {
-    setAccountStatus('Hay cambios locales y en la nube. Se conservan los de este teléfono hasta resolver.')
-  } else if (appliedRemote && !appliedLocal) {
+  if (appliedRemote && !appliedLocal) {
     setAccountStatus('Datos actualizados desde la nube.')
   } else {
     setAccountStatus('Cuenta vinculada.')
   }
 
-  const applied = conflicts.length
-    ? (appliedRemote || appliedLocal ? 'mixed' : 'conflict')
+  const applied = appliedRemote && appliedLocal
+    ? 'mixed'
     : appliedRemote && !appliedLocal ? 'remote' : 'local'
   return { ok: true, applied, conflicts, needsLegacyImport, legacyBlob }
   } finally {
@@ -853,7 +797,8 @@ export async function importSelectedProfiles(storage, client, session, { profile
     upsertLocalProfile(storage, { ...srcUser, id: destId }, destSpace)
   }
 
-  const result = await pullMergePush(storage, keysFor(selected[0] ? map[selected[0]] : 'armando', destSpace), client, session)
+  const anchorId = selected[0] ? map[selected[0]] : null
+  const result = await pullMergePush(storage, keysFor(anchorId || '_', destSpace), client, session)
   return { ok: result.ok, map, ...result }
 }
 
@@ -888,133 +833,6 @@ function parseStoredJson(storage, key) {
   }
 }
 
-function profileLooksLikeNovia(user) {
-  if (!user) return false
-  return user.id === 'novia' || String(user.name || '').trim() === 'Novia'
-}
-
-function profileLooksLikeMichelle(user) {
-  if (!user) return false
-  const name = String(user.name || '').trim()
-  return user.id === 'novia' || user.id === 'michelle' || name === 'Novia' || name === 'Michelle'
-}
-
-function profileLooksLikeArmando(user) {
-  if (!user) return false
-  return user.id === 'armando' || String(user.name || '').trim() === 'Armando'
-}
-
-function storedStrengthUseful(plan) {
-  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return false
-  if (!plan.strength) return false
-  return hasApplicableStrength(plan)
-}
-
-function strengthOnlyFromArmando(routines) {
-  if (!Array.isArray(routines)) return []
-  return routines
-    .filter((routine) => routine && (routine.id === 'f-s1' || routine.id === 'f-s2'))
-    .map((routine) => structuredClone(routine))
-}
-
-function copyArmandoStrengthToMichelle(storage, spaceId, armandoId, destId) {
-  const srcKeys = keysFor(armandoId, spaceId)
-  const destKeys = keysFor(destId, spaceId)
-  const srcPlan = parseStoredJson(storage, srcKeys.plan)
-  const destPlan = parseStoredJson(storage, destKeys.plan)
-  const srcRoutines = parseStoredJson(storage, srcKeys.routines)
-  const fuerza = strengthOnlyFromArmando(srcRoutines)
-  const destRoutines = parseStoredJson(storage, destKeys.routines)
-  const destHasFuerza = Array.isArray(destRoutines)
-    && destRoutines.some((routine) => routine && (routine.id === 'f-s1' || routine.id === 'f-s2'))
-  if (!storedStrengthUseful(destPlan) && storedStrengthUseful(srcPlan)) {
-    const next = destPlan && !Array.isArray(destPlan)
-      ? { ...destPlan, strength: structuredClone(srcPlan.strength) }
-      : structuredClone(srcPlan)
-    storage.setItem(destKeys.plan, JSON.stringify(next))
-  }
-  if (!destHasFuerza && fuerza.length) {
-    storage.setItem(destKeys.routines, JSON.stringify(fuerza))
-    const settings = parseStoredJson(storage, destKeys.settings) || {}
-    storage.setItem(destKeys.settings, JSON.stringify({
-      ...settings,
-      selectedRoutineId: 'f-s1',
-      activeWeekId: 'w-michelle',
-      scheduleDays: [1, 4],
-      scheduleTime: settings.scheduleTime || '16:30',
-      weeks: [{
-        id: 'w-michelle',
-        name: 'Mi semana',
-        goal: 'Fuerza S1',
-        scheduleTime: settings.scheduleTime || '16:30',
-        assignments: { 1: 'f-s1', 4: 'f-s1' },
-      }],
-    }))
-  }
-  const destCfg = sanitizeConfig(parseStoredJson(storage, destKeys.routineConfig) || {})
-  destCfg.order = 'strength_only'
-  destCfg.cardio = 'none'
-  destCfg.commute = 'none'
-  if (!destCfg.strengthVenues.length) {
-    const srcCfg = sanitizeConfig(parseStoredJson(storage, srcKeys.routineConfig) || {})
-    destCfg.strengthVenues = srcCfg.strengthVenues.length ? srcCfg.strengthVenues : ['bars']
-  }
-  storage.setItem(destKeys.routineConfig, JSON.stringify(destCfg))
-  bumpUpdatedAt(storage, destKeys)
-}
-
-function applyImportedNoviaFixes(storage, spaceId) {
-  for (const user of listUsers(storage, spaceId)) {
-    if (profileLooksLikeNovia(user) && String(user.name).trim() !== 'Michelle') {
-      updateProfile(storage, user.id, { name: 'Michelle' }, spaceId)
-    }
-  }
-  const users = listUsers(storage, spaceId)
-  const dest = users.find(profileLooksLikeMichelle)
-  const armando = users.find(profileLooksLikeArmando)
-  if (dest && armando && dest.id !== armando.id) {
-    copyArmandoStrengthToMichelle(storage, spaceId, armando.id, dest.id)
-  }
-}
-
-async function importGuestProfilesIfEmptyAccount(storage, client, session) {
-  const uid = session?.user?.id
-  if (!storage || !uid) return
-  const guests = listUsers(storage, GUEST_SPACE)
-  if (!guests.length) return
-  const map = loadImportMap(storage, uid)
-  const destSpace = accountSpaceId(uid)
-  const destUsers = listUsers(storage, destSpace)
-  const destIds = new Set(destUsers.map((user) => user.id))
-  const accountEmpty = destIds.size === 0
-  const toImport = guests
-    .filter((user) => {
-      const destId = map[user.id] || user.id
-      if (destIds.has(destId)) {
-        return readUpdatedAt(storage, keysFor(user.id, GUEST_SPACE))
-          > readUpdatedAt(storage, keysFor(destId, destSpace))
-      }
-      // Cuenta ya tiene perfiles remotos: no colar el bootstrap Armando del guest
-      // (pasaba con mcuccillom en un teléfono que tenía guest Armando).
-      if (!accountEmpty && profileLooksLikeArmando(user)) return false
-      if (accountEmpty) return true
-      return profileLooksLikeMichelle(user) || profileLooksLikeNovia(user)
-    })
-    .map((user) => user.id)
-  if (!toImport.length) return
-  await importSelectedProfiles(storage, client, session, {
-    profileIds: toImport,
-    sourceSpaceId: GUEST_SPACE,
-  })
-  applyImportedNoviaFixes(storage, destSpace)
-  await pullMergePush(
-    storage,
-    keysFor(toImport[0] || 'armando', destSpace),
-    client,
-    session,
-  )
-}
-
 async function afterAuth(session, ctx, client) {
   signedInUser = session?.user || null
   rememberStorage(ctx?.storage)
@@ -1026,13 +844,6 @@ async function afterAuth(session, ctx, client) {
   try {
     const c = client || await getClient()
     const result = await pullMergePush(ctx.storage, keys, c, session)
-    if (result?.ok !== false) {
-      try {
-        await importGuestProfilesIfEmptyAccount(ctx.storage, c, session)
-      } catch {
-        /* el import del dispositivo no bloquea el login */
-      }
-    }
     renderCuenta()
     return syncFields(result)
   } catch (err) {
@@ -1097,26 +908,24 @@ export async function signUp(email, password, ctx, clientOverride) {
 }
 
 export async function signOut(clientOverride, storageOverride) {
+  const storage = storageOverride || lastStorage
+  let sdkError = null
   try {
-    const client = clientOverride || await getClient()
+    const client = clientOverride === undefined ? await getClient() : clientOverride
     // scope: 'local' para no revocar las sesiones de otros dispositivos.
     if (client) await client.auth.signOut({ scope: 'local' })
-    signedInUser = null
-    const storage = storageOverride || lastStorage
-    if (storage) {
-      setGuestContext(storage)
-      // Guest = lienzo vacío si solo quedaba el bootstrap Armando/Novia.
-      // Los datos de cuenta siguen en acct.{uid}.
-      retireObsoleteGuestBootstrap(storage)
-    }
-    lastConflicts = []
-    setAccountStatus('Sesión cerrada. Los datos de este teléfono siguen.')
-    renderCuenta()
-    return { ok: true }
   } catch (err) {
-    setAccountStatus(formatSyncError(err))
-    return { ok: false, error: err }
+    sdkError = err
   }
+  releaseLocalAccount(storage)
+  if (sdkError) {
+    setAccountStatus(formatSyncError(sdkError))
+    renderCuenta()
+    return { ok: false, error: sdkError }
+  }
+  setAccountStatus('Sesión cerrada. Los datos de este teléfono siguen.')
+  renderCuenta()
+  return { ok: true }
 }
 
 /**
@@ -1180,7 +989,7 @@ export async function updatePassword(password, clientOverride) {
       setAccountStatus(formatSyncError(error), { error: true })
       return { ok: false, error }
     }
-    setAccountStatus('Contraseña actualizada.')
+    setAccountStatus(PASSWORD_UPDATED)
     renderCuenta()
     return { ok: true }
   } catch (err) {
@@ -1193,8 +1002,6 @@ export async function pushLocalBlob(storage, keys, clientOverride) {
   try {
     const parsed = parseKeys(keys)
     if (!parsed.userId || isGuestSpace(parsed.spaceId)) return { ok: true, skipped: true }
-    beginSyncWait()
-    try {
     const client = clientOverride || await getClient()
     if (!client) return { ok: true, skipped: true }
     const { data: { session } } = await client.auth.getSession()
@@ -1205,27 +1012,24 @@ export async function pushLocalBlob(storage, keys, clientOverride) {
     const spaceId = parsed.spaceId
     const user = listUsers(storage, spaceId).find((row) => row.id === parsed.userId)
     if (!user) return { ok: true, skipped: true }
-    if (conflictForProfile(parsed.userId)) {
-      setAccountStatus('Hay cambios locales y en la nube. Se conservan los de este teléfono hasta resolver.')
-      return { ok: true, skipped: true, conflict: true }
-    }
+    beginSyncWait()
+    try {
     const lastRemote = readLastRemoteRevision(storage, keys)
-    const localRev = readRevision(storage, keys)
+    const local = pickSyncBlob(storage, keys)
     const remote = await readRemoteProfile(client, uid, parsed.userId)
-    const remoteRev = remote == null ? null : Number(remote.revision) || 0
-    if (remote && detectRevisionConflict(localRev, lastRemote, remoteRev)) {
-      writeConflicts(storage, uid, [
-        ...getSyncConflicts().filter((row) => row.profileId !== parsed.userId),
-        {
-          profileId: parsed.userId,
-          conflict: true,
-          using: 'local',
-          local: { revision: localRev, blob: pickSyncBlob(storage, keys), display_name: user.name, theme: user.theme },
-          remote: { revision: remoteRev, blob: rowBlob(remote), display_name: remote.display_name, theme: remote.theme },
-        },
-      ])
-      setAccountStatus('Hay cambios locales y en la nube. Se conservan los de este teléfono hasta resolver.')
-      return { ok: true, skipped: true, conflict: true }
+    if (remote?.deleted && lastRemote != null) {
+      // Misma baja que pullMergePush: perfil ya sincronizado y borrado en la nube.
+      removeLocalProfile(storage, parsed.userId, spaceId)
+      return { ok: true, deleted: true }
+    }
+    if (remote && profileNeedsMerge(storage, keys, local, remote)) {
+      const merged = await uploadMergedProfile(client, storage, uid, user, keys, remote, local, rowBlob(remote))
+      if (!merged.ok) {
+        if (isNetworkError(merged.error)) markPending(uid, user.id, storage, keys)
+        setAccountStatus(formatSyncError(merged.error))
+        return { ok: false, error: merged.error }
+      }
+      return { ok: true, merged: true }
     }
     const pushed = await pushProfileRow(client, storage, uid, user, keys)
     if (!pushed.ok) {
@@ -1293,15 +1097,16 @@ export async function bootCuenta(ctx, { onApplied } = {}) {
     if (!hasPublicConfig()) return { ok: true, configured: false }
     const client = await getClient()
     if (!client) return { ok: true, configured: true }
-    const { data: { session } } = await client.auth.getSession()
+    const sessionResult = await client.auth.getSession()
+    const session = sessionResult?.data?.session
     if (!session?.user) {
-      signedInUser = null
-      if (ctx?.storage) {
-        setGuestContext(ctx.storage)
-        retireObsoleteGuestBootstrap(ctx.storage)
+      if (isNetworkError(sessionResult?.error)) {
+        return { ok: false, configured: true, offline: true, error: sessionResult.error }
       }
+      signedInUser = null
+      if (ctx?.storage) setGuestContext(ctx.storage)
       renderCuenta()
-      return { ok: true, configured: true }
+      return { ok: true, configured: true, access: 'acceso' }
     }
     signedInUser = session.user
     if (ctx?.storage) setAccountContext(ctx.storage, session.user.id)

@@ -51,29 +51,13 @@ const NEUTRAL = {
   source: 'config',
 }
 
-const SEEDS = {
-  armando: {
-    commute: 'home_park',
-    commuteModes: ['walk'],
-    cardio: 'outdoor_intervals',
-    strengthVenues: ['bars'],
-    order: 'cardio_then_strength',
-    timeBudgetMin: 30,
-    intensity: 'easy',
-    daysPerWeek: 3,
-    source: 'config',
-  },
-  novia: {
-    commute: 'home_work',
-    commuteModes: ['walk'],
-    cardio: 'none',
-    strengthVenues: [],
-    order: 'cardio_then_strength',
-    timeBudgetMin: 20,
-    intensity: 'easy',
-    daysPerWeek: 5,
-    source: 'config',
-  },
+const ARRIVE_LABEL = {
+  park: 'Llegué al parque',
+  gym: 'Llegué al gym',
+  work: 'Llegué al trabajo',
+  home: 'Llegué a casa',
+  bars: 'Llegué a las barras',
+  machine: 'Llegué a la cinta',
 }
 
 function pick(value, allowed, fallback) {
@@ -130,10 +114,24 @@ function dayPatternFor(nDays) {
   return dayPattern
 }
 
-/** `armando`/`novia` solo para esos ids (migración/import titular). Cualquier otro perfil: NEUTRAL. */
-export function seedFor(userId) {
-  const seed = SEEDS[userId] || NEUTRAL
-  return sanitizeConfig(seed)
+/** Config inicial de cualquier perfil. El id no cambia la semilla. */
+export function seedFor() {
+  return sanitizeConfig(NEUTRAL)
+}
+
+/** Texto de salida y botón de llegada según `commute`. `none` oculta la copia. */
+export function commutePresentation(commute) {
+  const value = pick(commute, COMMUTE, 'none')
+  if (value === 'none') return { hidden: true, copy: '', arriveLabel: 'Llegué' }
+  const map = COMMUTE_MAP[value]
+  if (!map) return { hidden: true, copy: '', arriveLabel: 'Llegué' }
+  const fromName = PLACE[map.from] || map.from
+  const destName = PLACE[map.to] || map.to
+  return {
+    hidden: false,
+    copy: `${fromName} → ${destName}`,
+    arriveLabel: ARRIVE_LABEL[map.to] || 'Llegué',
+  }
 }
 
 function pickMany(values, legacy, allowed, fallback) {

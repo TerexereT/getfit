@@ -1,0 +1,1384 @@
+{
+  "schema": "getfit.cuenta-existente.v1",
+  "note": "Blob anonimizado (forma real; notas, cues, timestamps e ids de catálogo ficticios).",
+  "profile": {
+    "id": "demo",
+    "name": "Demo",
+    "theme": "lima",
+    "revision": 99,
+    "updated_at_ms": 1796242571219,
+    "blob": {
+      "gaps": null,
+      "plan": {
+        "levels": [
+          {
+            "id": 1,
+            "blocks": 4,
+            "jogSec": 30,
+            "walkSec": 90,
+            "maxJogSec": 120,
+            "warmupSec": 300
+          },
+          {
+            "id": 2,
+            "blocks": 4,
+            "jogSec": 45,
+            "walkSec": 90,
+            "maxJogSec": 180,
+            "warmupSec": 300
+          },
+          {
+            "id": 3,
+            "blocks": 4,
+            "jogSec": 60,
+            "walkSec": 90,
+            "maxJogSec": 240,
+            "warmupSec": 300
+          }
+        ],
+        "version": 1,
+        "strength": {
+          "lower": {
+            "semana1": [
+              {
+                "id": "box-squat",
+                "cue": "Nota de ejemplo",
+                "name": "Sentadilla a banco",
+                "sets": 1,
+                "side": null,
+                "repsMax": 8,
+                "repsMin": 8,
+                "restSec": 75,
+                "exerciseRef": {
+                  "schema": "getfit.exerciseRef.v1",
+                  "localId": "box-squat",
+                  "localName": "Sentadilla a banco",
+                  "providers": {
+                    "exerciseapi.dev": {
+                      "id": "Box_Squat",
+                      "name": "Box Squat",
+                      "matchedAt": "2026-12-01T18:29:36.208Z",
+                      "matchMethod": "search"
+                    }
+                  },
+                  "canonicalName": "Box Squat"
+                }
+              },
+              {
+                "id": "glute-bridge",
+                "cue": "Nota de ejemplo",
+                "name": "Puente de glúteos",
+                "sets": 1,
+                "side": null,
+                "repsMax": 10,
+                "repsMin": 10,
+                "restSec": 75,
+                "exerciseRef": {
+                  "schema": "getfit.exerciseRef.v1",
+                  "localId": "glute-bridge",
+                  "localName": "Puente de glúteos",
+                  "providers": {
+                    "exerciseapi.dev": {
+                      "id": "Glute_Bridge",
+                      "name": "Glute Bridge",
+                      "matchedAt": "2026-11-30T21:13:37.860Z",
+                      "matchMethod": "search"
+                    }
+                  },
+                  "canonicalName": "Glute Bridge"
+                },
+                "helpSummary": {
+                  "name": "Ejercicio demo",
+                  "howTo": [
+                    "Paso uno.",
+                    "Paso dos."
+                  ],
+                  "schema": "getfit.helpSummary.v1",
+                  "overview": "Resumen ficticio.",
+                  "fetchedAt": "2026-11-30T21:13:58.833Z",
+                  "providerId": "Glute_Bridge"
+                }
+              },
+              {
+                "id": "reverse-lunge",
+                "cue": "Nota de ejemplo",
+                "name": "Zancada hacia atrás con apoyo",
+                "sets": 1,
+                "side": "LR",
+                "repsMax": 5,
+                "repsMin": 5,
+                "restSec": 75,
+                "exerciseRef": {
+                  "schema": "getfit.exerciseRef.v1",
+                  "localId": "reverse-lunge",
+                  "localName": "Zancada hacia atrás con apoyo",
+                  "providers": {
+                    "exerciseapi.dev": {
+                      "id": "Reverse_Lunge",
+                      "name": "Reverse Lunge",
+                      "matchedAt": "2026-11-30T21:17:06.385Z",
+                      "matchMethod": "search"
+                    }
+                  },
+                  "canonicalName": "Reverse Lunge"
+                },
+                "helpSummary": {
+                  "name": "Ejercicio demo",
+                  "howTo": [
+                    "Paso uno.",
+                    "Paso dos."
+                  ],
+                  "schema": "getfit.helpSummary.v1",
+                  "overview": "Resumen ficticio.",
+                  "fetchedAt": "2026-11-30T21:17:10.025Z",
+                  "providerId": "Reverse_Lunge"
+                }
+              },
+              {
+                "id": "calf-raise",
+                "cue": "Nota de ejemplo",
+                "name": "Elevación de talones",
+                "sets": 1,
+                "side": null,
+                "repsMax": 10,
+                "repsMin": 10,
+                "restSec": 75,
+                "exerciseRef": {
+                  "schema": "getfit.exerciseRef.v1",
+                  "localId": "calf-raise",
+                  "localName": "Elevación de talones",
+                  "providers": {
+                    "exerciseapi.dev": {
+                      "id": "Standing_Calf_Raises",
+                      "name": "Standing Calf Raises",
+                      "matchedAt": "2026-12-01T18:31:39.403Z",
+                      "matchMethod": "search"
+                    }
+                  },
+                  "canonicalName": "Standing Calf Raises"
+                }
+              }
+            ],
+            "semana2": [
+              {
+                "id": "box-squat",
+                "cue": "Nota de ejemplo",
+                "name": "Sentadilla a banco",
+                "sets": 2,
+                "side": null,
+                "repsMax": 8,
+                "repsMin": 8,
+                "restSec": 75,
+                "exerciseRef": {
+                  "schema": "getfit.exerciseRef.v1",
+                  "localId": "box-squat",
+                  "localName": "Sentadilla a banco",
+                  "providers": {
+                    "exerciseapi.dev": {
+                      "id": "Box_Squat",
+                      "name": "Box Squat",
+                      "matchedAt": "2026-12-01T18:31:52.855Z",
+                      "matchMethod": "search"
+                    }
+                  },
+                  "canonicalName": "Box Squat"
+                }
+              },
+              {
+                "id": "reverse-lunge",
+                "cue": "Nota de ejemplo",
+                "name": "Zancada hacia atrás con apoyo",
+                "sets": 1,
+                "side": "LR",
+                "repsMax": 6,
+                "repsMin": 6,
+                "restSec": 75,
+                "exerciseRef": {
+                  "schema": "getfit.exerciseRef.v1",
+                  "localId": "reverse-lunge",
+                  "localName": "Zancada hacia atrás con apoyo",
+                  "providers": {
+                    "exerciseapi.dev": {
+                      "id": "Reverse_Lunge",
+                      "name": "Reverse Lunge",
+                      "matchedAt": "2026-12-01T18:32:21.136Z",
+                      "matchMethod": "search"
+                    }
+                  },
+                  "canonicalName": "Reverse Lunge"
+                }
+              },
+              {
+                "id": "glute-bridge",
+                "cue": "Nota de ejemplo",
+                "name": "Puente de glúteos",
+                "sets": 2,
+                "side": null,
+                "repsMax": 10,
+                "repsMin": 10,
+                "restSec": 75,
+                "exerciseRef": {
+                  "schema": "getfit.exerciseRef.v1",
+                  "localId": "glute-bridge",
+                  "localName": "Puente de glúteos",
+                  "providers": {
+                    "exerciseapi.dev": {
+                      "id": "Glute_Bridge",
+                      "name": "Glute Bridge",
+                      "matchedAt": "2026-12-01T18:32:29.624Z",
+                      "matchMethod": "search"
+                    }
+                  },
+                  "canonicalName": "Glute Bridge"
+                }
+              },
+              {
+                "id": "calf-raise",
+                "cue": "Nota de ejemplo",
+                "name": "Elevación de talones",
+                "sets": 1,
+                "side": null,
+                "repsMax": 12,
+                "repsMin": 12,
+                "restSec": 75
+              }
+            ]
+          },
+          "upper": [
+            {
+              "id": "assisted-pullup",
+              "cue": "Nota de ejemplo",
+              "name": "Dominada asistida",
+              "sets": 3,
+              "side": null,
+              "repsMax": 5,
+              "repsMin": 3,
+              "restSec": 150,
+              "variants": [
+                "assisted",
+                "negative",
+                "row"
+              ],
+              "exerciseRef": {
+                "schema": "getfit.exerciseRef.v1",
+                "localId": "assisted-pullup",
+                "localName": "Dominada asistida",
+                "providers": {
+                  "exerciseapi.dev": {
+                    "id": "Jump_Pull-Up",
+                    "name": "Jump Pull-Up",
+                    "matchedAt": "2026-12-01T18:26:53.658Z",
+                    "matchMethod": "search"
+                  }
+                },
+                "canonicalName": "Jump Pull-Up"
+              },
+              "helpSummary": {
+                "name": "Ejercicio demo",
+                "howTo": [
+                  "Paso uno.",
+                  "Paso dos."
+                ],
+                "schema": "getfit.helpSummary.v1",
+                "overview": "Resumen ficticio.",
+                "fetchedAt": "2026-12-01T20:52:53.687Z",
+                "providerId": "Jump_Pull-Up"
+              }
+            },
+            {
+              "id": "australian-row",
+              "cue": "Nota de ejemplo",
+              "name": "Remo australiano",
+              "sets": 2,
+              "side": null,
+              "repsMax": 10,
+              "repsMin": 6,
+              "restSec": 90,
+              "variants": [
+                "bent-knees",
+                "more-upright",
+                "omit"
+              ],
+              "exerciseRef": {
+                "schema": "getfit.exerciseRef.v1",
+                "localId": "australian-row",
+                "localName": "Remo australiano",
+                "providers": {
+                  "exerciseapi.dev": {
+                    "id": "Inverted_Row",
+                    "name": "Inverted Row",
+                    "matchedAt": "2026-11-30T21:05:56.974Z",
+                    "matchMethod": "search"
+                  }
+                },
+                "canonicalName": "Inverted Row"
+              },
+              "helpSummary": {
+                "name": "Ejercicio demo",
+                "howTo": [
+                  "Paso uno.",
+                  "Paso dos."
+                ],
+                "schema": "getfit.helpSummary.v1",
+                "overview": "Resumen ficticio.",
+                "fetchedAt": "2026-11-30T21:08:33.694Z",
+                "providerId": "Inverted_Row"
+              }
+            },
+            {
+              "id": "dips",
+              "cue": "Nota de ejemplo",
+              "name": "Fondos en paralelas",
+              "sets": 2,
+              "side": null,
+              "repsMax": 3,
+              "repsMin": 3,
+              "restSec": 150,
+              "variants": [
+                "assisted",
+                "omit-shoulder",
+                "incline-pushup"
+              ],
+              "exerciseRef": {
+                "schema": "getfit.exerciseRef.v1",
+                "localId": "dips",
+                "localName": "Fondos en paralelas",
+                "providers": {
+                  "exerciseapi.dev": {
+                    "id": "Dip",
+                    "name": "Dip",
+                    "matchedAt": "2026-12-01T18:27:32.363Z",
+                    "matchMethod": "search"
+                  }
+                },
+                "canonicalName": "Dip"
+              },
+              "helpSummary": {
+                "name": "Ejercicio demo",
+                "howTo": [
+                  "Paso uno.",
+                  "Paso dos."
+                ],
+                "schema": "getfit.helpSummary.v1",
+                "overview": "Resumen ficticio.",
+                "videoUrl": "https://example.com/demo.mp4",
+                "fetchedAt": "2026-12-01T20:36:06.611Z",
+                "providerId": "Dip"
+              }
+            },
+            {
+              "id": "pushup",
+              "cue": "Nota de ejemplo",
+              "name": "Flexiones",
+              "sets": 2,
+              "side": null,
+              "repsMax": 6,
+              "repsMin": 6,
+              "restSec": 90,
+              "variants": [
+                "standard",
+                "incline"
+              ],
+              "exerciseRef": {
+                "schema": "getfit.exerciseRef.v1",
+                "localId": "pushup",
+                "localName": "Flexiones",
+                "providers": {
+                  "exerciseapi.dev": {
+                    "id": "Pushups",
+                    "name": "Pushups",
+                    "matchedAt": "2026-12-01T18:28:53.126Z",
+                    "matchMethod": "search"
+                  }
+                },
+                "canonicalName": "Pushups"
+              },
+              "helpSummary": {
+                "name": "Ejercicio demo",
+                "howTo": [
+                  "Paso uno.",
+                  "Paso dos."
+                ],
+                "schema": "getfit.helpSummary.v1",
+                "overview": "Resumen ficticio.",
+                "videoUrl": "https://example.com/demo.mp4",
+                "fetchedAt": "2026-12-01T18:28:40.458Z",
+                "providerId": "Pushups"
+              }
+            }
+          ]
+        }
+      },
+      "spoter": {
+        "on": false,
+        "broId": null,
+        "broCanSave": false
+      },
+      "history": [
+        {
+          "id": "h-demo-1",
+          "feel": "comfortable",
+          "cover": {
+            "style": "lima"
+          },
+          "level": 1,
+          "cardio": {
+            "mode": "intervals",
+            "arrivedAt": 1700098283695,
+            "actualJogMs": 120000,
+            "jogEstimated": false
+          },
+          "status": "adapted",
+          "endedAt": 1700067998511,
+          "gapsRun": [
+            {
+              "id": "g-demo-0",
+              "cta": "Empezar fuerza",
+              "mode": "libre",
+              "after": "cardio",
+              "label": "Entre etapas",
+              "endedAt": 1700091967044,
+              "startedAt": 1700098283695
+            }
+          ],
+          "levelId": 1,
+          "savedAt": 1700067998512,
+          "legsWeek": 1,
+          "strength": [
+            {
+              "sets": [
+                {
+                  "reps": 3,
+                  "rest": {
+                    "endedAt": 1700006114937,
+                    "startedAt": 1700039361693
+                  },
+                  "endedAt": 1700039361716,
+                  "variant": "negative",
+                  "setIndex": 1,
+                  "startedAt": 1700091967044
+                },
+                {
+                  "reps": 3,
+                  "rest": {
+                    "endedAt": 1700050640182,
+                    "startedAt": 1700083886938
+                  },
+                  "endedAt": 1700083886940,
+                  "variant": "negative",
+                  "setIndex": 2,
+                  "startedAt": 1700006110132
+                },
+                {
+                  "reps": 2,
+                  "rest": {
+                    "endedAt": 1700093866002,
+                    "startedAt": 1700028324929
+                  },
+                  "endedAt": 1700028324930,
+                  "variant": "negative",
+                  "setIndex": 3,
+                  "startedAt": 1700050615196
+                }
+              ],
+              "variant": "negative",
+              "exerciseId": "assisted-pullup"
+            },
+            {
+              "sets": [
+                {
+                  "reps": 2,
+                  "rest": {
+                    "endedAt": 1700035775600,
+                    "startedAt": 1700069022356
+                  },
+                  "endedAt": 1700069022380,
+                  "variant": "assisted",
+                  "setIndex": 1,
+                  "startedAt": 1700093841016
+                },
+                {
+                  "reps": 2,
+                  "rest": {
+                    "endedAt": 1700079442615,
+                    "startedAt": 1700012689371
+                  },
+                  "endedAt": 1700012689372,
+                  "variant": "assisted",
+                  "setIndex": 2,
+                  "startedAt": 1700035750614
+                }
+              ],
+              "variant": "assisted",
+              "exerciseId": "dips"
+            },
+            {
+              "sets": [
+                {
+                  "reps": 6,
+                  "rest": {
+                    "endedAt": 1700046975290,
+                    "startedAt": 1700055286979
+                  },
+                  "endedAt": 1700055286981,
+                  "variant": "standard",
+                  "setIndex": 1,
+                  "startedAt": 1700079417629
+                },
+                {
+                  "reps": 5,
+                  "rest": {
+                    "endedAt": 1700095518449,
+                    "startedAt": 1700023224079
+                  },
+                  "endedAt": 1700023224081,
+                  "variant": "standard",
+                  "setIndex": 2,
+                  "startedAt": 1700046970485
+                }
+              ],
+              "variant": "standard",
+              "exerciseId": "pushup"
+            },
+            {
+              "sets": [
+                {
+                  "reps": 3,
+                  "rest": {
+                    "endedAt": 1700040889537,
+                    "startedAt": 1700068595167
+                  },
+                  "endedAt": 1700068595170,
+                  "variant": "bent-knees",
+                  "setIndex": 1,
+                  "startedAt": 1700095493463
+                },
+                {
+                  "reps": 5,
+                  "rest": {
+                    "endedAt": 1700008216924,
+                    "startedAt": 1700037134725
+                  },
+                  "endedAt": 1700037134727,
+                  "variant": "more-upright",
+                  "setIndex": 2,
+                  "startedAt": 1700040884732
+                }
+              ],
+              "variant": "more-upright",
+              "exerciseId": "australian-row"
+            },
+            {
+              "sets": [
+                {
+                  "reps": 12,
+                  "rest": {
+                    "endedAt": 1700053905299,
+                    "startedAt": 1700080538453
+                  },
+                  "endedAt": 1700080538456,
+                  "variant": "box-squat",
+                  "setIndex": 1,
+                  "startedAt": 1700008212119
+                }
+              ],
+              "variant": "box-squat",
+              "exerciseId": "box-squat"
+            },
+            {
+              "sets": [
+                {
+                  "reps": 10,
+                  "rest": {
+                    "endedAt": 1700017679381,
+                    "startedAt": 1700024292983
+                  },
+                  "endedAt": 1700024292984,
+                  "variant": "glute-bridge",
+                  "setIndex": 1,
+                  "startedAt": 1700053900494
+                }
+              ],
+              "variant": "glute-bridge",
+              "exerciseId": "glute-bridge"
+            },
+            {
+              "sets": [
+                {
+                  "reps": 5,
+                  "rest": {
+                    "endedAt": 1700037675179,
+                    "startedAt": 1700011667636
+                  },
+                  "side": "L",
+                  "endedAt": 1700011667634,
+                  "variant": "reverse-lunge",
+                  "setIndex": 1,
+                  "startedAt": 1700017674576
+                },
+                {
+                  "reps": 5,
+                  "rest": {
+                    "endedAt": 1700038568912,
+                    "startedAt": 1700038538315
+                  },
+                  "side": "R",
+                  "endedAt": 1700038538314,
+                  "variant": "reverse-lunge",
+                  "setIndex": 2,
+                  "startedAt": 1700037700165
+                }
+              ],
+              "variant": "reverse-lunge",
+              "exerciseId": "reverse-lunge"
+            },
+            {
+              "sets": [
+                {
+                  "reps": 10,
+                  "rest": {
+                    "endedAt": 1700066332259,
+                    "startedAt": 1700066209193
+                  },
+                  "endedAt": 1700066209191,
+                  "variant": "calf-raise",
+                  "setIndex": 1,
+                  "startedAt": 1700038568912
+                }
+              ],
+              "variant": "calf-raise",
+              "exerciseId": "calf-raise"
+            }
+          ],
+          "startedAt": 1700008195914,
+          "discomfort": false,
+          "plannedFor": "2026-01-15T12:00:00.000Z",
+          "planVersion": 1,
+          "planSnapshot": {
+            "levels": [
+              {
+                "id": 1,
+                "blocks": 4,
+                "jogSec": 30,
+                "walkSec": 90,
+                "maxJogSec": 120,
+                "warmupSec": 300
+              },
+              {
+                "id": 2,
+                "blocks": 4,
+                "jogSec": 45,
+                "walkSec": 90,
+                "maxJogSec": 180,
+                "warmupSec": 300
+              },
+              {
+                "id": 3,
+                "blocks": 4,
+                "jogSec": 60,
+                "walkSec": 90,
+                "maxJogSec": 240,
+                "warmupSec": 300
+              }
+            ],
+            "source": "manual",
+            "levelId": 1,
+            "version": 1,
+            "legsWeek": 1,
+            "strength": {
+              "lower": {
+                "semana1": [
+                  {
+                    "id": "box-squat",
+                    "cue": "Nota de ejemplo",
+                    "name": "Sentadilla a banco",
+                    "sets": 1,
+                    "side": null,
+                    "repsMax": 8,
+                    "repsMin": 8,
+                    "restSec": 75
+                  },
+                  {
+                    "id": "glute-bridge",
+                    "cue": "Nota de ejemplo",
+                    "name": "Puente de glúteos",
+                    "sets": 1,
+                    "side": null,
+                    "repsMax": 10,
+                    "repsMin": 10,
+                    "restSec": 75
+                  },
+                  {
+                    "id": "reverse-lunge",
+                    "cue": "Nota de ejemplo",
+                    "name": "Zancada hacia atrás con apoyo",
+                    "sets": 1,
+                    "side": "LR",
+                    "repsMax": 5,
+                    "repsMin": 5,
+                    "restSec": 75
+                  },
+                  {
+                    "id": "calf-raise",
+                    "cue": "Nota de ejemplo",
+                    "name": "Elevación de talones",
+                    "sets": 1,
+                    "side": null,
+                    "repsMax": 10,
+                    "repsMin": 10,
+                    "restSec": 75
+                  }
+                ],
+                "semana2": [
+                  {
+                    "id": "box-squat",
+                    "cue": "Nota de ejemplo",
+                    "name": "Sentadilla a banco",
+                    "sets": 2,
+                    "side": null,
+                    "repsMax": 8,
+                    "repsMin": 8,
+                    "restSec": 75
+                  },
+                  {
+                    "id": "reverse-lunge",
+                    "cue": "Nota de ejemplo",
+                    "name": "Zancada hacia atrás con apoyo",
+                    "sets": 1,
+                    "side": "LR",
+                    "repsMax": 6,
+                    "repsMin": 6,
+                    "restSec": 75
+                  },
+                  {
+                    "id": "glute-bridge",
+                    "cue": "Nota de ejemplo",
+                    "name": "Puente de glúteos",
+                    "sets": 2,
+                    "side": null,
+                    "repsMax": 10,
+                    "repsMin": 10,
+                    "restSec": 75
+                  },
+                  {
+                    "id": "calf-raise",
+                    "cue": "Nota de ejemplo",
+                    "name": "Elevación de talones",
+                    "sets": 1,
+                    "side": null,
+                    "repsMax": 12,
+                    "repsMin": 12,
+                    "restSec": 75
+                  }
+                ]
+              },
+              "upper": [
+                {
+                  "id": "assisted-pullup",
+                  "cue": "Nota de ejemplo",
+                  "name": "Dominada asistida",
+                  "sets": 3,
+                  "repsMax": 5,
+                  "repsMin": 3,
+                  "restSec": 150,
+                  "variants": [
+                    "assisted",
+                    "negative",
+                    "row"
+                  ]
+                },
+                {
+                  "id": "dips",
+                  "cue": "Nota de ejemplo",
+                  "name": "Fondos en paralelas",
+                  "sets": 2,
+                  "repsMax": 3,
+                  "repsMin": 3,
+                  "restSec": 150,
+                  "variants": [
+                    "assisted",
+                    "omit-shoulder",
+                    "incline-pushup"
+                  ]
+                },
+                {
+                  "id": "pushup",
+                  "cue": "Nota de ejemplo",
+                  "name": "Flexiones",
+                  "sets": 2,
+                  "repsMax": 6,
+                  "repsMin": 6,
+                  "restSec": 90,
+                  "variants": [
+                    "standard",
+                    "incline"
+                  ]
+                },
+                {
+                  "id": "australian-row",
+                  "cue": "Nota de ejemplo",
+                  "name": "Remo australiano",
+                  "sets": 2,
+                  "repsMax": 10,
+                  "repsMin": 6,
+                  "restSec": 90,
+                  "variants": [
+                    "bent-knees",
+                    "more-upright",
+                    "omit"
+                  ]
+                }
+              ]
+            },
+            "selectedRoutineId": "s1"
+          },
+          "strengthStartedAt": 1796071391907
+        }
+      ],
+      "calendar": [
+        {
+          "id": "soft-2026-11-30",
+          "kind": "soft",
+          "atIso": "2026-01-01T12:00:00.000Z"
+        },
+        {
+          "id": "soft-2026-12-03",
+          "kind": "soft",
+          "atIso": "2026-01-03T12:00:00.000Z"
+        },
+        {
+          "id": "soft-2026-12-07",
+          "kind": "soft",
+          "atIso": "2026-01-05T12:00:00.000Z"
+        },
+        {
+          "id": "soft-2026-12-10",
+          "kind": "soft",
+          "atIso": "2026-01-04T12:00:00.000Z"
+        }
+      ],
+      "revision": 98,
+      "routines": [
+        {
+          "id": "s1",
+          "name": "Intervalos 30/90",
+          "blocks": 4,
+          "cardio": {
+            "blocks": 4,
+            "jogSec": 30,
+            "walkSec": 90,
+            "warmupSec": 300,
+            "cooldownSec": null
+          },
+          "jogSec": 30,
+          "walkSec": 90,
+          "strength": null,
+          "warmupSec": 300,
+          "cooldownSec": null
+        },
+        {
+          "id": "s2",
+          "name": "Intervalos 45/90",
+          "blocks": 4,
+          "cardio": {
+            "blocks": 4,
+            "jogSec": 45,
+            "walkSec": 90,
+            "warmupSec": 300,
+            "cooldownSec": null
+          },
+          "jogSec": 45,
+          "walkSec": 90,
+          "strength": null,
+          "warmupSec": 300,
+          "cooldownSec": null
+        },
+        {
+          "id": "f-s1",
+          "name": "Fuerza S1",
+          "cardio": null,
+          "strength": {
+            "venues": [
+              "bars",
+              "bodyweight"
+            ],
+            "usePlan": false,
+            "legsWeek": 1,
+            "exercises": [
+              {
+                "id": "assisted-pullup-f-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Dominada asistida",
+                "sets": 3,
+                "group": "upper",
+                "repsMax": 5,
+                "repsMin": 3,
+                "restSec": 150,
+                "catalogExerciseId": "00000000-0000-4000-8000-001671287469"
+              },
+              {
+                "id": "australian-row-f-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Remo australiano",
+                "sets": 2,
+                "group": "upper",
+                "repsMax": 10,
+                "repsMin": 6,
+                "restSec": 90,
+                "catalogExerciseId": "00000000-0000-4000-8000-001574280691"
+              },
+              {
+                "id": "dips-f-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Fondos en paralelas",
+                "sets": 2,
+                "group": "upper",
+                "repsMax": 3,
+                "repsMin": 3,
+                "restSec": 150,
+                "catalogExerciseId": "00000000-0000-4000-8000-002058020786"
+              },
+              {
+                "id": "pushup-f-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Flexiones",
+                "sets": 2,
+                "group": "upper",
+                "repsMax": 6,
+                "repsMin": 6,
+                "restSec": 90,
+                "catalogExerciseId": "00000000-0000-4000-8000-001671113758"
+              },
+              {
+                "id": "box-squat-f-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Sentadilla a banco",
+                "sets": 1,
+                "group": "lower",
+                "repsMax": 8,
+                "repsMin": 8,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-000097385609"
+              },
+              {
+                "id": "glute-bridge-f-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Puente de glúteos",
+                "sets": 1,
+                "group": "lower",
+                "repsMax": 10,
+                "repsMin": 10,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-000364020801"
+              },
+              {
+                "id": "reverse-lunge-f-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Zancada hacia atrás con apoyo",
+                "sets": 1,
+                "side": "LR",
+                "group": "lower",
+                "repsMax": 5,
+                "repsMin": 5,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-001592213523"
+              },
+              {
+                "id": "calf-raise-f-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Elevación de talones",
+                "sets": 1,
+                "group": "lower",
+                "repsMax": 10,
+                "repsMin": 10,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-000782545951"
+              }
+            ]
+          }
+        },
+        {
+          "id": "f-s2",
+          "name": "Fuerza S2",
+          "cardio": null,
+          "strength": {
+            "venues": [
+              "bars",
+              "bodyweight"
+            ],
+            "usePlan": false,
+            "legsWeek": 2,
+            "exercises": [
+              {
+                "id": "assisted-pullup-f-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Dominada asistida",
+                "sets": 3,
+                "group": "upper",
+                "repsMax": 5,
+                "repsMin": 3,
+                "restSec": 150,
+                "catalogExerciseId": "00000000-0000-4000-8000-001671287469"
+              },
+              {
+                "id": "australian-row-f-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Remo australiano",
+                "sets": 2,
+                "group": "upper",
+                "repsMax": 10,
+                "repsMin": 6,
+                "restSec": 90,
+                "catalogExerciseId": "00000000-0000-4000-8000-001574280691"
+              },
+              {
+                "id": "dips-f-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Fondos en paralelas",
+                "sets": 2,
+                "group": "upper",
+                "repsMax": 3,
+                "repsMin": 3,
+                "restSec": 150,
+                "catalogExerciseId": "00000000-0000-4000-8000-002058020786"
+              },
+              {
+                "id": "pushup-f-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Flexiones",
+                "sets": 2,
+                "group": "upper",
+                "repsMax": 6,
+                "repsMin": 6,
+                "restSec": 90,
+                "catalogExerciseId": "00000000-0000-4000-8000-001671113758"
+              },
+              {
+                "id": "box-squat-f-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Sentadilla a banco",
+                "sets": 2,
+                "group": "lower",
+                "repsMax": 8,
+                "repsMin": 8,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-000097385609"
+              },
+              {
+                "id": "reverse-lunge-f-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Zancada hacia atrás con apoyo",
+                "sets": 1,
+                "side": "LR",
+                "group": "lower",
+                "repsMax": 6,
+                "repsMin": 6,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-001592213523"
+              },
+              {
+                "id": "glute-bridge-f-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Puente de glúteos",
+                "sets": 2,
+                "group": "lower",
+                "repsMax": 10,
+                "repsMin": 10,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-000364020801"
+              },
+              {
+                "id": "calf-raise-f-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Elevación de talones",
+                "sets": 1,
+                "group": "lower",
+                "repsMax": 12,
+                "repsMin": 12,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-000782545951"
+              }
+            ]
+          }
+        },
+        {
+          "id": "j-s1",
+          "name": "Jornada S1",
+          "blocks": 4,
+          "cardio": {
+            "blocks": 4,
+            "jogSec": 30,
+            "walkSec": 90,
+            "warmupSec": 300,
+            "cooldownSec": null
+          },
+          "jogSec": 30,
+          "walkSec": 90,
+          "strength": {
+            "venues": [
+              "bars",
+              "bodyweight"
+            ],
+            "usePlan": false,
+            "legsWeek": 1,
+            "exercises": [
+              {
+                "id": "assisted-pullup-j-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Dominada asistida",
+                "sets": 3,
+                "group": "upper",
+                "repsMax": 5,
+                "repsMin": 3,
+                "restSec": 150,
+                "catalogExerciseId": "00000000-0000-4000-8000-001671287469"
+              },
+              {
+                "id": "australian-row-j-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Remo australiano",
+                "sets": 2,
+                "group": "upper",
+                "repsMax": 10,
+                "repsMin": 6,
+                "restSec": 90,
+                "catalogExerciseId": "00000000-0000-4000-8000-001574280691"
+              },
+              {
+                "id": "dips-j-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Fondos en paralelas",
+                "sets": 2,
+                "group": "upper",
+                "repsMax": 3,
+                "repsMin": 3,
+                "restSec": 150,
+                "catalogExerciseId": "00000000-0000-4000-8000-002058020786"
+              },
+              {
+                "id": "pushup-j-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Flexiones",
+                "sets": 2,
+                "group": "upper",
+                "repsMax": 6,
+                "repsMin": 6,
+                "restSec": 90,
+                "catalogExerciseId": "00000000-0000-4000-8000-001671113758"
+              },
+              {
+                "id": "box-squat-j-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Sentadilla a banco",
+                "sets": 1,
+                "group": "lower",
+                "repsMax": 8,
+                "repsMin": 8,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-000097385609"
+              },
+              {
+                "id": "glute-bridge-j-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Puente de glúteos",
+                "sets": 1,
+                "group": "lower",
+                "repsMax": 10,
+                "repsMin": 10,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-000364020801"
+              },
+              {
+                "id": "reverse-lunge-j-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Zancada hacia atrás con apoyo",
+                "sets": 1,
+                "side": "LR",
+                "group": "lower",
+                "repsMax": 5,
+                "repsMin": 5,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-001592213523"
+              },
+              {
+                "id": "calf-raise-j-s1",
+                "cue": "Nota de ejemplo",
+                "name": "Elevación de talones",
+                "sets": 1,
+                "group": "lower",
+                "repsMax": 10,
+                "repsMin": 10,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-000782545951"
+              }
+            ]
+          },
+          "warmupSec": 300,
+          "cooldownSec": null
+        },
+        {
+          "id": "j-s2",
+          "name": "Jornada S2",
+          "blocks": 4,
+          "cardio": {
+            "blocks": 4,
+            "jogSec": 45,
+            "walkSec": 90,
+            "warmupSec": 300,
+            "cooldownSec": null
+          },
+          "jogSec": 45,
+          "walkSec": 90,
+          "strength": {
+            "venues": [
+              "bars",
+              "bodyweight"
+            ],
+            "usePlan": false,
+            "legsWeek": 2,
+            "exercises": [
+              {
+                "id": "assisted-pullup-j-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Dominada asistida",
+                "sets": 3,
+                "group": "upper",
+                "repsMax": 5,
+                "repsMin": 3,
+                "restSec": 150,
+                "catalogExerciseId": "00000000-0000-4000-8000-001671287469"
+              },
+              {
+                "id": "australian-row-j-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Remo australiano",
+                "sets": 2,
+                "group": "upper",
+                "repsMax": 10,
+                "repsMin": 6,
+                "restSec": 90,
+                "catalogExerciseId": "00000000-0000-4000-8000-001574280691"
+              },
+              {
+                "id": "dips-j-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Fondos en paralelas",
+                "sets": 2,
+                "group": "upper",
+                "repsMax": 3,
+                "repsMin": 3,
+                "restSec": 150,
+                "catalogExerciseId": "00000000-0000-4000-8000-002058020786"
+              },
+              {
+                "id": "pushup-j-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Flexiones",
+                "sets": 2,
+                "group": "upper",
+                "repsMax": 6,
+                "repsMin": 6,
+                "restSec": 90,
+                "catalogExerciseId": "00000000-0000-4000-8000-001671113758"
+              },
+              {
+                "id": "box-squat-j-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Sentadilla a banco",
+                "sets": 2,
+                "group": "lower",
+                "repsMax": 8,
+                "repsMin": 8,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-000097385609"
+              },
+              {
+                "id": "reverse-lunge-j-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Zancada hacia atrás con apoyo",
+                "sets": 1,
+                "side": "LR",
+                "group": "lower",
+                "repsMax": 6,
+                "repsMin": 6,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-001592213523"
+              },
+              {
+                "id": "glute-bridge-j-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Puente de glúteos",
+                "sets": 2,
+                "group": "lower",
+                "repsMax": 10,
+                "repsMin": 10,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-000364020801"
+              },
+              {
+                "id": "calf-raise-j-s2",
+                "cue": "Nota de ejemplo",
+                "name": "Elevación de talones",
+                "sets": 1,
+                "group": "lower",
+                "repsMax": 12,
+                "repsMin": 12,
+                "restSec": 75,
+                "catalogExerciseId": "00000000-0000-4000-8000-000782545951"
+              }
+            ]
+          },
+          "warmupSec": 300,
+          "cooldownSec": null
+        }
+      ],
+      "settings": {
+        "weeks": [
+          {
+            "id": "w-demo-1",
+            "goal": "Meta de ejemplo",
+            "name": "Semana demo",
+            "assignments": {
+              "1": "j-s1",
+              "4": "j-s1"
+            },
+            "scheduleTime": "16:30"
+          }
+        ],
+        "engine": "webaudio",
+        "volume": 1,
+        "legsWeek": 1,
+        "audioMode": "ambient",
+        "levelPinned": false,
+        "activeWeekId": "w-demo-1",
+        "historyGrain": "day",
+        "scheduleDays": [
+          1,
+          4
+        ],
+        "scheduleTime": "16:30",
+        "skippedSlots": [],
+        "activeLevelId": 1,
+        "remindersEnabled": false,
+        "selectedRoutineId": "j-s1"
+      },
+      "updatedAt": 1796239691817,
+      "routineConfig": {
+        "name": "",
+        "order": "cardio_then_strength",
+        "cardio": "outdoor_intervals",
+        "source": "manual",
+        "commute": "none",
+        "intensity": "easy",
+        "daysPerWeek": 3,
+        "commuteModes": [
+          "walk"
+        ],
+        "timeBudgetMin": 30,
+        "strengthVenues": [
+          "bars"
+        ]
+      }
+    }
+  }
+}

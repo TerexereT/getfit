@@ -1,8 +1,8 @@
+import './helpers/tz.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   TIME_ZONE,
-  seedCalendar,
   addSoftDay,
   localYmd,
   localTime,
@@ -41,8 +41,22 @@ function assertLocal(iso, year, month, day, hour, minute) {
 
 const CLOCK = { now: () => Date.UTC(2026, 10, 1, 12, 0, 0), timeZone: TIME_ZONE }
 
-test('semilla 30/11, 3/12, 7/12 y 10/12 a las 16:30 en America/Montevideo', () => {
-  const dates = seedCalendar(CLOCK)
+function sampleDates() {
+  return [
+    [2026, 11, 30],
+    [2026, 12, 3],
+    [2026, 12, 7],
+    [2026, 12, 10],
+  ].map(([year, month, day]) => ({
+    id: `soft-${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    atIso: zonedIso(year, month, day, 16, 30),
+    kind: 'soft',
+  }))
+}
+
+test('TIME_ZONE es la zona del dispositivo y un instante 16:30 cae en esa zona', () => {
+  assert.equal(TIME_ZONE, Intl.DateTimeFormat().resolvedOptions().timeZone)
+  const dates = sampleDates()
   assert.equal(dates.length, 4)
   for (const day of dates) {
     assert.equal(day.kind, 'soft')
@@ -60,7 +74,7 @@ test('semilla 30/11, 3/12, 7/12 y 10/12 a las 16:30 en America/Montevideo', () =
 })
 
 test('addSoftDay acepta un hueco no contiguo y no muta el arreglo original', () => {
-  const dates = seedCalendar(CLOCK)
+  const dates = sampleDates()
   const copy = dates.map((day) => ({ ...day }))
   const result = addSoftDay(dates, { year: 2026, month: 12, day: 14, hour: 16, minute: 30 }, CLOCK)
   assert.equal(result.ok, true)
@@ -74,7 +88,7 @@ test('addSoftDay acepta un hueco no contiguo y no muta el arreglo original', () 
 })
 
 test('B2 3.er día consecutivo propone otro día', () => {
-  const dates = seedCalendar(CLOCK)
+  const dates = sampleDates()
   const result = addSoftDay(dates, { year: 2026, month: 12, day: 4, hour: 16, minute: 30 }, CLOCK)
   assert.equal(result.ok, false)
   assert.equal(result.reason, 'consecutive')
@@ -117,7 +131,7 @@ test('B2 tres días seguidos: el tercero se rechaza y se propone uno no contiguo
 })
 
 test('reloj inyectado: la alternativa no cae antes de now', () => {
-  const dates = seedCalendar(CLOCK)
+  const dates = sampleDates()
   const now = new Date(zonedIso(2026, 12, 5, 18, 0)).getTime()
   const result = addSoftDay(dates, { year: 2026, month: 12, day: 4, hour: 16, minute: 30 }, { now: () => now })
   assert.equal(result.ok, false)
@@ -129,17 +143,19 @@ test('reloj inyectado: la alternativa no cae antes de now', () => {
 })
 
 const DAY_MS = 24 * 60 * 60 * 1000
+const ZONE = 'America/Montevideo'
 
 test('S1 slots lun/jue 16:30 entre el 11 y el 21 dic 2026', () => {
   const scheduleDays = [1, 4]
   const snapshot = scheduleDays.slice()
-  const fromMs = Date.parse(zonedIso(2026, 12, 11, 0, 0))
-  const toMs = Date.parse(zonedIso(2026, 12, 21, 23, 59))
+  const fromMs = Date.parse(zonedIso(2026, 12, 11, 0, 0, ZONE))
+  const toMs = Date.parse(zonedIso(2026, 12, 21, 23, 59, ZONE))
   const slots = plannedSlots({
     scheduleDays,
     scheduleTime: '16:30',
     fromMs,
     toMs,
+    timeZone: ZONE,
   })
   assert.deepEqual(scheduleDays, snapshot)
   assert.deepEqual(slots.map((slot) => slot.id), [
@@ -163,34 +179,24 @@ test('S2 con reloj 2026-12-11 la próxima salida es el lun 14 a las 16:30', () =
     scheduleTime: '16:30',
     fromMs: now - 7 * DAY_MS,
     toMs: now + 60 * DAY_MS,
+    timeZone: ZONE,
   })
   const next = slots
     .filter((day) => Date.parse(day.atIso) >= now)
     .sort((a, b) => a.atIso.localeCompare(b.atIso))[0]
   assert.equal(next.id, 'slot-2026-12-14')
   assert.equal(next.atIso, '2026-12-14T19:30:00.000Z')
-  assert.equal(localYmd(next.atIso), '2026-12-14')
-  assert.deepEqual(localTime(next.atIso), { hour: 16, minute: 30 })
+  assert.equal(localYmd(next.atIso, ZONE), '2026-12-14')
+  assert.deepEqual(localTime(next.atIso, ZONE), { hour: 16, minute: 30 })
 })
 
-test('E1 scheduleDays y hora inválidos usan lun/jue y 16:30', () => {
+test('E1 scheduleDays inválido no inventa días; hora inválida sigue en 16:30', () => {
   const fromMs = Date.parse(zonedIso(2026, 12, 11, 0, 0))
   const toMs = Date.parse(zonedIso(2026, 12, 21, 23, 59))
-  let slots
-  assert.doesNotThrow(() => {
-    slots = plannedSlots({
-      scheduleDays: 'x',
-      scheduleTime: '99:99',
-      fromMs,
-      toMs,
-    })
-  })
-  assert.deepEqual(slots.map((slot) => slot.id), [
-    'slot-2026-12-14',
-    'slot-2026-12-17',
-    'slot-2026-12-21',
-  ])
-  assert.equal(slots[0].atIso, '2026-12-14T19:30:00.000Z')
+  assert.deepEqual(plannedSlots({ scheduleDays: [], scheduleTime: '16:30', fromMs, toMs }), [])
+  assert.deepEqual(plannedSlots({ scheduleDays: 'x', scheduleTime: '99:99', fromMs, toMs }), [])
+  const slots = plannedSlots({ scheduleDays: [1], scheduleTime: '99:99', fromMs, toMs })
+  assert.deepEqual(slots.map((slot) => slot.id), ['slot-2026-12-14', 'slot-2026-12-21'])
   assert.deepEqual(localTime(slots[0].atIso), { hour: 16, minute: 30 })
 })
 
@@ -201,10 +207,11 @@ test('B1 a las 23:30 del 30/11 en Montevideo el slot de ese día sigue presente'
     scheduleTime: '16:30',
     fromMs: now - 7 * DAY_MS,
     toMs: now,
+    timeZone: ZONE,
   })
   const slot = slots.find((item) => item.id === 'slot-2026-11-30')
   assert.ok(slot)
-  assert.equal(localYmd(slot.atIso), '2026-11-30')
+  assert.equal(localYmd(slot.atIso, ZONE), '2026-11-30')
   assert.equal(slot.atIso, '2026-11-30T19:30:00.000Z')
 })
 

@@ -1,5 +1,4 @@
-import { onboardingKeyFor, readSpaceId } from './config.js'
-import { listUsers } from './users.js'
+import { GUEST_SPACE, onboardingKeyFor, readSpaceId } from './config.js'
 
 function spaceOf(storage, spaceId) {
   return spaceId == null ? readSpaceId(storage) : spaceId
@@ -28,8 +27,7 @@ export function markOnboardingSeen(storage, spaceId) {
   storage.setItem(key, JSON.stringify({ seen: true }))
 }
 
-/** Overlay si el espacio no tiene perfiles y el tutorial no está marcado visto. */
-export function shouldShowOnboarding(storage, spaceId) {
-  if (isOnboardingSeen(storage, spaceId)) return false
-  return listUsers(storage, spaceId).length === 0
+/** Tutorial una vez por dispositivo (clave de invitado), antes del acceso. */
+export function shouldShowOnboarding(storage) {
+  return !isOnboardingSeen(storage, GUEST_SPACE)
 }
