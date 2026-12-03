@@ -1,6 +1,6 @@
 import { STORAGE_KEYS } from './config.js'
 import { seedCalendar, addSoftDay } from './calendar.js'
-import { GENERIC_PLAN, snapshotPlan } from './plan.js'
+import { GENERIC_PLAN, ownedStrengthFromPlan, snapshotPlan, validateStrengthExercise } from './plan.js'
 import { SEED_ROUTINES, ARMANDO_SEED_WEEK, cardioOf, seedRoutinesForProfile } from './routine.js'
 import { bumpUpdatedAt, SYNC_FIELDS } from './sync.js'
 
@@ -63,10 +63,56 @@ function validateCardioFields(cardio, errors) {
   }
 }
 
+function sanitizeOwnedExercise(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const id = typeof raw.id === 'string' ? raw.id.trim() : ''
+  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 40) : ''
+  if (!id || !name) return null
+  const sets = Number.isInteger(raw.sets) && raw.sets > 0 ? raw.sets : null
+  const repsMin = Number.isInteger(raw.repsMin) && raw.repsMin > 0 ? raw.repsMin : null
+  const repsMax = Number.isInteger(raw.repsMax) && raw.repsMax > 0 ? raw.repsMax : null
+  const restSec = Number.isInteger(raw.restSec) && raw.restSec > 0 ? raw.restSec : null
+  if (sets == null || repsMin == null || repsMax == null || restSec == null) return null
+  if (repsMin > repsMax) return null
+  const exercise = {
+    id,
+    name,
+    sets,
+    repsMin,
+    repsMax,
+    restSec,
+    group: raw.group === 'lower' ? 'lower' : 'upper',
+  }
+  if (raw.side === 'LR' || raw.side === 'L' || raw.side === 'R') exercise.side = raw.side
+  else exercise.side = null
+  if (typeof raw.cue === 'string' && raw.cue.trim()) exercise.cue = raw.cue.trim()
+  if (Array.isArray(raw.variants) && raw.variants.length) {
+    exercise.variants = raw.variants.filter((value) => typeof value === 'string')
+  }
+  if (raw.exerciseRef && typeof raw.exerciseRef === 'object') {
+    exercise.exerciseRef = structuredClone(raw.exerciseRef)
+  }
+  if (raw.helpSummary && typeof raw.helpSummary === 'object') {
+    exercise.helpSummary = structuredClone(raw.helpSummary)
+  }
+  if (typeof raw.catalogExerciseId === 'string' && raw.catalogExerciseId.trim()) {
+    exercise.catalogExerciseId = raw.catalogExerciseId.trim()
+  }
+  return exercise
+}
+
 function sanitizeStrength(raw) {
   if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return null
   const incoming = Array.isArray(raw.venues) ? raw.venues : []
   const venues = [...new Set(incoming.filter((value) => STRENGTH_VENUES.includes(value)))]
+  const hasExercises = Array.isArray(raw.exercises)
+  const wantsOwned = raw.usePlan === false || hasExercises
+  if (wantsOwned) {
+    const exercises = (hasExercises ? raw.exercises : [])
+      .map(sanitizeOwnedExercise)
+      .filter(Boolean)
+    return { venues, usePlan: false, exercises }
+  }
   const strength = { venues, usePlan: true }
   if (raw.legsWeek === 2) strength.legsWeek = 2
   else if (raw.legsWeek === 1) strength.legsWeek = 1
@@ -94,7 +140,19 @@ export function validateRoutine(routine) {
   if (hasStrength) {
     if (!Array.isArray(source.strength.venues)) errors.venues = MSG_VENUES
     else if (source.strength.venues.length < 1) errors.venues = 'Elegí al menos un lugar'
-    if (source.strength.usePlan !== true) errors.usePlan = MSG_USE_PLAN
+    const owned = source.strength.usePlan === false || Array.isArray(source.strength.exercises)
+    if (owned) {
+      if (!Array.isArray(source.strength.exercises) || source.strength.exercises.length < 1) {
+        errors.exercises = 'Agregá al menos un ejercicio'
+      } else {
+        source.strength.exercises.forEach((item, index) => {
+          const checked = validateStrengthExercise(item)
+          if (!checked.ok) errors[`exercises.${index}`] = checked.errors
+        })
+      }
+    } else if (source.strength.usePlan !== true) {
+      errors.usePlan = MSG_USE_PLAN
+    }
   }
   return { ok: Object.keys(errors).length === 0, errors }
 }
@@ -436,6 +494,42 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
     storage.setItem(keys.routines, JSON.stringify(routines.map(cloneRoutine)))
   }
 
+  function ensureOwnedStrength(routines) {
+    let dirty = false
+    let plan = null
+    const next = routines.map((routine) => {
+      const strength = routine.strength
+      if (!strength || typeof strength !== 'object') return routine
+      if (strength.usePlan === false && Array.isArray(strength.exercises) && strength.exercises.length > 0) {
+        return routine
+      }
+      if (Array.isArray(strength.exercises) && strength.exercises.length > 0) {
+        dirty = true
+        return {
+          ...routine,
+          strength: {
+            venues: strength.venues,
+            usePlan: false,
+            exercises: strength.exercises.map(sanitizeOwnedExercise).filter(Boolean),
+          },
+        }
+      }
+      // Legado usePlan:true → clonar plantilla del plan del perfil.
+      if (!plan) plan = getPlan()
+      const legsWeek = strength.legsWeek === 2 ? 2 : 1
+      const owned = ownedStrengthFromPlan(plan, {
+        legsWeek,
+        venues: Array.isArray(strength.venues) && strength.venues.length
+          ? strength.venues
+          : ['bars', 'bodyweight'],
+      })
+      if (!owned.exercises.length) return routine
+      dirty = true
+      return { ...routine, strength: owned }
+    })
+    return { routines: next, dirty }
+  }
+
   function list() {
     const found = readRawRoutines()
     // Biblioteca vacía = vacía. Las seeds solo entran por resetSeeds / datos sync,
@@ -445,9 +539,11 @@ export function createStore(storage, keys = STORAGE_KEYS, options = {}) {
     let dirty = found.some(needsMigration)
     const merged = mergeSeedLibrary(migrated, profileId)
     if (merged.dirty) dirty = true
-    if (dirty) writeRoutines(merged.routines)
-    if (merged.ensureArmandoWeek) writeArmandoSeedWeek(merged.routines)
-    return merged.routines.map(cloneRoutine)
+    const owned = ensureOwnedStrength(merged.routines)
+    if (owned.dirty) dirty = true
+    if (dirty) writeRoutines(owned.routines)
+    if (merged.ensureArmandoWeek) writeArmandoSeedWeek(owned.routines)
+    return owned.routines.map(cloneRoutine)
   }
 
   function get(id) {

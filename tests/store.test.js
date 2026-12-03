@@ -626,21 +626,50 @@ test('validateWeek exige nombre y al menos un día; goal ≤60', () => {
 
 test('create fuerza-sola y update plano conserva strength', () => {
   const store = createStore(memory())
+  const strengthBars = {
+    venues: ['bars'],
+    usePlan: false,
+    exercises: [{
+      id: 'ex-bars',
+      name: 'Flexiones',
+      sets: 2,
+      repsMin: 6,
+      repsMax: 8,
+      restSec: 90,
+      group: 'upper',
+      side: null,
+    }],
+  }
   const created = store.create({
     name: 'Mixta',
     cardio: { warmupSec: 10, jogSec: 10, walkSec: 20, blocks: 2, cooldownSec: null },
-    strength: { venues: ['bars'], usePlan: true },
+    strength: strengthBars,
   })
   assert.equal(created.ok, true)
   const onlyStrength = store.create({
     name: 'Solo fuerza',
     cardio: null,
-    strength: { venues: ['gym'], usePlan: true },
+    strength: {
+      venues: ['gym'],
+      usePlan: false,
+      exercises: [{
+        id: 'ex-gym',
+        name: 'Sentadilla',
+        sets: 3,
+        repsMin: 8,
+        repsMax: 10,
+        restSec: 75,
+        group: 'lower',
+        side: null,
+      }],
+    },
   })
   assert.equal(onlyStrength.ok, true)
   assert.equal(kindOf(onlyStrength.routine), 'strength')
   assert.equal(onlyStrength.routine.cardio, null)
   assert.equal(onlyStrength.routine.jogSec, undefined)
+  assert.equal(onlyStrength.routine.strength.usePlan, false)
+  assert.equal(onlyStrength.routine.strength.exercises.length, 1)
 
   const updated = store.update(created.routine.id, {
     name: 'Mixta',
@@ -652,7 +681,9 @@ test('create fuerza-sola y update plano conserva strength', () => {
   })
   assert.equal(updated.ok, true)
   assert.equal(kindOf(updated.routine), 'mixed')
-  assert.deepEqual(updated.routine.strength, { venues: ['bars'], usePlan: true })
+  assert.equal(updated.routine.strength.usePlan, false)
+  assert.deepEqual(updated.routine.strength.venues, ['bars'])
+  assert.equal(updated.routine.strength.exercises[0].id, 'ex-bars')
   assert.equal(updated.routine.warmupSec, 15)
   assert.equal(updated.routine.jogSec, 12)
 })
@@ -665,14 +696,43 @@ test('perfil armando vacío no siembra; resetSeeds planta plantilla personal', (
   assert.equal(listed.length, ARMANDO_SEED_ROUTINES.length)
   assert.ok(listed.some((routine) => routine.id === 'f-s1' && kindOf(routine) === 'strength'))
   assert.ok(listed.some((routine) => routine.id === 'j-s1' && kindOf(routine) === 'mixed'))
-  assert.equal(listed.find((routine) => routine.id === 'f-s1').strength.legsWeek, 1)
-  assert.equal(listed.find((routine) => routine.id === 'j-s2').strength.legsWeek, 2)
+  const f1 = listed.find((routine) => routine.id === 'f-s1')
+  const j2 = listed.find((routine) => routine.id === 'j-s2')
+  assert.equal(f1.strength.usePlan, false)
+  assert.ok(f1.strength.exercises.some((item) => item.group === 'lower'))
+  assert.equal(j2.strength.usePlan, false)
+  assert.ok(j2.strength.exercises.length > 0)
   const settings = store.getSettings()
   assert.equal(settings.selectedRoutineId, 'j-s1')
   assert.equal(resolveRoutineIdForDay(settings, 1), 'j-s1')
   assert.equal(resolveRoutineIdForDay(settings, 4), 'j-s1')
   assert.equal(activeWeekOf(settings).name, 'Mi semana')
   assert.equal(activeWeekOf(settings).goal, 'Lun y jue: jornada completa S1')
+})
+
+test('migra usePlan legado a lista propia desde el plan', () => {
+  const storage = memory({
+    [STORAGE_KEYS.routines]: JSON.stringify([{
+      id: 'f-legacy',
+      name: 'Fuerza legacy',
+      cardio: null,
+      strength: { venues: ['bars'], usePlan: true, legsWeek: 1 },
+    }]),
+  })
+  const listed = createStore(storage).list()
+  assert.equal(listed[0].strength.usePlan, false)
+  assert.ok(listed[0].strength.exercises.length >= 1)
+})
+
+test('fuerza sin exercises se rechaza', () => {
+  const store = createStore(memory())
+  const rejected = store.create({
+    name: 'Vacía',
+    cardio: null,
+    strength: { venues: ['bars'], usePlan: false, exercises: [] },
+  })
+  assert.equal(rejected.ok, false)
+  assert.equal(rejected.errors.exercises, 'Agregá al menos un ejercicio')
 })
 
 test('biblioteca existente no reinyecta seeds faltantes', () => {

@@ -253,6 +253,64 @@ export function collectStrengthItems(strength) {
   }
 }
 
+function cloneOwnedExerciseItem(item, group) {
+  const next = structuredClone(item && typeof item === 'object' ? item : {})
+  next.group = group === 'lower' ? 'lower' : 'upper'
+  return next
+}
+
+/**
+ * Copia el catálogo del plan a una lista plana dueña de la rutina.
+ * `legsWeek` elige semana1/semana2 de piernas; upper siempre entra.
+ */
+export function ownedStrengthFromPlan(plan, {
+  legsWeek = 1,
+  venues = ['bars', 'bodyweight'],
+} = {}) {
+  const { upper, semana1, semana2 } = collectStrengthItems(plan?.strength)
+  const lower = legsWeek === 2 ? semana2 : semana1
+  const safeVenues = Array.isArray(venues)
+    ? venues.filter((value) => value === 'bars' || value === 'gym' || value === 'bodyweight')
+    : ['bars', 'bodyweight']
+  return {
+    venues: safeVenues.length ? [...new Set(safeVenues)] : ['bars'],
+    usePlan: false,
+    exercises: [
+      ...upper.map((item) => cloneOwnedExerciseItem(item, 'upper')),
+      ...lower.map((item) => cloneOwnedExerciseItem(item, 'lower')),
+    ],
+  }
+}
+
+/** ID nuevo para un ítem de lista plana de rutina. */
+export function newOwnedExerciseId(exercises) {
+  const used = new Set(
+    (Array.isArray(exercises) ? exercises : [])
+      .map((item) => (typeof item?.id === 'string' ? item.id : ''))
+      .filter(Boolean),
+  )
+  let id = ''
+  do {
+    const stamp = Date.now().toString(36)
+    const rand = Math.random().toString(36).slice(2, 8).padEnd(6, '0')
+    id = `ex-${stamp}-${rand}`
+  } while (used.has(id))
+  return id
+}
+
+export function blankOwnedExercise(exercises) {
+  return {
+    id: newOwnedExerciseId(exercises),
+    name: 'Nuevo ejercicio',
+    sets: 1,
+    repsMin: 8,
+    repsMax: 8,
+    restSec: 90,
+    side: null,
+    group: 'upper',
+  }
+}
+
 function positiveInt(value) {
   return Number.isInteger(value) && value > 0
 }

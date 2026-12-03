@@ -87,12 +87,37 @@ function nextSetIndex(exercise) {
 }
 
 /**
- * Stepper inicial = reps prescritas del catálogo (repsMin), no las hechas.
- * `catalog` o `planSnapshot.strength`; si faltan, GENERIC_PLAN.strength.
+ * Stepper inicial = reps prescritas (repsMin), no las hechas.
+ * Preferencia: `routineExercises` (lista dueña de la rutina) → `catalog` plano o plan
+ * → `planSnapshot.strength` + legsWeek → GENERIC_PLAN.
  */
-export function createStrengthState({ planSnapshot, catalog, legsWeek } = {}) {
-  const strength = catalog ?? planSnapshot?.strength ?? GENERIC_PLAN.strength
+export function createStrengthState({
+  planSnapshot,
+  catalog,
+  legsWeek,
+  routineExercises,
+} = {}) {
   const week = legsWeek === 2 ? 2 : 1
+  if (Array.isArray(routineExercises) && routineExercises.length > 0) {
+    return {
+      legsWeek: week,
+      exercises: routineExercises.map((item) => (
+        toExercise(item, item?.group === 'lower' ? 'lower' : 'upper')
+      )),
+    }
+  }
+  // Catálogo plano (array) legado de tests / callers.
+  if (Array.isArray(catalog) && catalog.length > 0) {
+    return {
+      legsWeek: week,
+      exercises: catalog.map((item) => (
+        toExercise(item, item?.group === 'lower' ? 'lower' : 'upper')
+      )),
+    }
+  }
+  const strength = (catalog && !Array.isArray(catalog) ? catalog : null)
+    ?? planSnapshot?.strength
+    ?? GENERIC_PLAN.strength
   const upper = Array.isArray(strength?.upper) ? strength.upper : []
   const exercises = [
     ...upper.map((item) => toExercise(item, 'upper')),
