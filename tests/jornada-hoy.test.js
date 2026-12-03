@@ -42,7 +42,7 @@ test('renderHome pinta el slot y el aviso todayDone', () => {
   assert.match(body, /todayNote\.hidden = !todayDone/)
   assert.match(body, /Empezar otra/)
   assert.match(body, /formatOuting\(outing\.atIso\)/)
-  assert.match(body, /OUTING_DISTANCE_COPY/)
+  assert.match(body, /paintCommuteCopy\(el\('h-desc'\)\)/)
   assert.match(body, /resolveStartRoutine\(\)/)
   assert.match(body, /cardioOf\(dayRoutine\)/)
   assert.match(body, /hasStrengthPart\(dayRoutine\)/)
@@ -74,7 +74,7 @@ test('openJornadaDialog usa el slot de nextOuting y avisa si hoy ya está cubier
   assert.match(body, /Hoy ya registraste una salida/)
   assert.match(body, /formatOuting\(outing\.atIso\)/)
   assert.match(body, /plannedForStart\(/)
-  assert.match(body, /OUTING_DISTANCE_COPY/)
+  assert.match(body, /paintCommuteCopy\(el\('dlg-j-copy'\)\)/)
   assert.match(body, /resolveStartRoutine\(\)/)
   assert.match(body, /cardioOf\(dayRoutine\)/)
   assert.match(body, /plannedJogSec\(cardio \|\| level\)/)
@@ -90,7 +90,8 @@ test('formatOuting es compacto y el brand de Hoy no lleva subtítulo', () => {
   assert.match(html, /id="brand-name"/)
   assert.doesNotMatch(html, /Trote suave y barras/)
   assert.match(html, /id="h-desc"/)
-  assert.match(appSrc, /OUTING_DISTANCE_COPY\s*=\s*'1,5 km de ida al parque/)
+  assert.doesNotMatch(appSrc, /1,5 km de ida al parque/)
+  assert.match(html, /id="dlg-j-copy"><\/p>/)
 })
 
 test('detalle de jornada ofrece eliminar con diálogo propio', () => {

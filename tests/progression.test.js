@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SEED_PLAN, snapshotPlan } from '../src/plan.js'
+import { snapshotPlan } from '../src/plan.js'
+import { SEED_PLAN } from './fixtures/plan-completo.js'
 import { suggestNext } from '../src/progression.js'
 
 test('E3 dos sesiones level1 comfortable ofrecen nivel 2 y el plan no muta', () => {

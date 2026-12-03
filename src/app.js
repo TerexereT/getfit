@@ -89,6 +89,7 @@ import {
   resolveSpoterSaveBroId,
 } from './spoterSession.js'
 import {
+  commutePresentation,
   sanitizeConfig,
   seedFor,
   resolveRoutine,
@@ -121,6 +122,7 @@ import {
   signIn as cuentaSignIn,
   signUp as cuentaSignUp,
   signOut as cuentaSignOut,
+  onSignedOut,
   recoverPassword as cuentaRecover,
   updatePassword as cuentaUpdatePassword,
   generateSuggestedPassword,
@@ -639,10 +641,7 @@ function bindUser(userId) {
   if (historyFocus && historyFocus.profileId !== userId) historyFocus = null
   activeUserId = userId
   activeKeys = userId ? spaceKeys(userId) : keysFor('_', readSpaceId(localStorage))
-  store = createStore(localStorage, activeKeys, {
-    canCreateCustom: isSignedInAccount,
-    profileId: userId || null,
-  })
+  store = createStore(localStorage, activeKeys)
   histAnchorMs = Date.now()
   const user = listUsers(localStorage).find((row) => row.id === userId)
   applyDocumentTheme(document, user?.theme)
@@ -2002,6 +2001,11 @@ function cancelReminderTag(tag) {
   reminderTimers.delete(tag)
 }
 
+onSignedOut(() => {
+  for (const tag of [...reminderTimers.keys()]) cancelReminderTag(tag)
+  live.scheduledIds = []
+})
+
 function scheduleReminderTag(tag, fireAtMs) {
   cancelReminderTag(tag)
   const delay = fireAtMs - Date.now()
@@ -2241,7 +2245,17 @@ function nextOuting() {
   })
 }
 
-const OUTING_DISTANCE_COPY = '1,5 km de ida al parque (aprox., sin GPS)'
+function outingView() {
+  return commutePresentation(readRoutineConfig().commute)
+}
+
+function paintCommuteCopy(node) {
+  const view = outingView()
+  if (!node) return view
+  node.hidden = view.hidden
+  setText(node, view.hidden ? '' : view.copy)
+  return view
+}
 
 function formatOuting(iso) {
   try {
@@ -2302,7 +2316,7 @@ function renderHome() {
   const cardio = cardioOf(dayRoutine)
   const strengthOnly = sessionModeOf(dayRoutine) === 'strength-only'
   setText(el('h-title'), outing ? formatOuting(outing.atIso) : 'Sin salida planificada')
-  setText(el('h-desc'), OUTING_DISTANCE_COPY)
+  paintCommuteCopy(el('h-desc'))
   setText(el('h-level'), dayRoutine?.name || (strengthOnly ? 'Fuerza' : `Nivel ${level.id}`))
   setText(el('h-blocks'), cardio ? String(cardio.blocks) : '—')
   setText(el('h-jog'), cardio ? formatClock(plannedJogSec(cardio)) : '—')
@@ -4319,7 +4333,9 @@ function openJornadaDialog() {
   const cardio = cardioOf(dayRoutine)
   if (strengthOnly) {
     setText(el('dlg-j-t'), 'Fuerza')
-    setText(el('dlg-j-copy'), canStart
+    const copy = el('dlg-j-copy')
+    if (copy) copy.hidden = false
+    setText(copy, canStart
       ? 'Sin cronómetro de cardio. Abrís la fuerza del plan con la rutina del día.'
       : 'Agregá al menos un ejercicio de fuerza en Rutina para iniciar.')
     if (routineLabel) {
@@ -4331,7 +4347,7 @@ function openJornadaDialog() {
     setText(el('dlg-j-blocks'), '—')
   } else {
     setText(el('dlg-j-t'), outing ? formatOuting(outing.atIso) : (dayRoutine?.name || `Nivel ${level.id}`))
-    setText(el('dlg-j-copy'), OUTING_DISTANCE_COPY)
+    paintCommuteCopy(el('dlg-j-copy'))
     if (routineLabel) {
       routineLabel.textContent = routineSummaryText || ''
       routineLabel.hidden = !routineSummaryText
@@ -4523,7 +4539,10 @@ function liveMessage(pos, routine) {
   if (seg.kind === 'warmup') return 'Calentamiento.'
   if (seg.kind === 'jog') return `Trotar. Bloque ${seg.block} de ${routine.blocks}.`
   if (seg.kind === 'walk') return `Caminar. Bloque ${seg.block} de ${routine.blocks}.`
-  if (seg.durationMs == null) return 'Caminá hasta llegar. Sin temporizador. Tocá Llegué al parque para pasar a fuerza.'
+  if (seg.durationMs == null) {
+    const label = outingView().arriveLabel
+    return `Caminá hasta llegar. Sin temporizador. Tocá ${label} para pasar a fuerza.`
+  }
   return 'Enfriamiento.'
 }
 
@@ -4615,6 +4634,7 @@ function tileButton(label, icon, stop, onClick) {
 function syncControls(mode) {
   if (mode === controlsKey) return
   controlsKey = mode
+  const arriveLabel = outingView().arriveLabel
   const box = el('run-controls')
   box.replaceChildren()
   box.className = 'controls stack-2'
@@ -4627,7 +4647,7 @@ function syncControls(mode) {
     primary.append(
       tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
       goButton('Reanudar', 'i-play', false, resumeSession),
-      tileButton('Llegué al parque', 'i-flag', false, arriveSession),
+      tileButton(arriveLabel, 'i-flag', false, arriveSession),
     )
     secondary.append(
       tileButton('Saltar tramo', 'i-skip', false, skipCurrent),
@@ -4638,7 +4658,7 @@ function syncControls(mode) {
     primary.className = 'controls-row'
     primary.style.gridTemplateColumns = '1fr'
     primary.append(
-      goButton('Llegué al parque', 'i-flag', false, arriveSession),
+      goButton(arriveLabel, 'i-flag', false, arriveSession),
     )
     secondary.className = 'controls-row duo'
     secondary.append(
@@ -4649,7 +4669,7 @@ function syncControls(mode) {
     primary.append(
       tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
       goButton('Pausar', 'i-pause', true, pauseSession),
-      tileButton('Llegué al parque', 'i-flag', false, arriveSession),
+      tileButton(arriveLabel, 'i-flag', false, arriveSession),
     )
     secondary.append(
       tileButton('Saltar tramo', 'i-skip', false, skipCurrent),

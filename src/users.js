@@ -12,7 +12,7 @@ import {
   tombstoneKey,
   writeSpace,
 } from './config.js'
-import { ARMANDO_PLAN, GENERIC_PLAN, isGenericPlan, snapshotPlan } from './plan.js'
+import { GENERIC_PLAN, isGenericPlan, snapshotPlan } from './plan.js'
 import { seedFor } from './routineConfig.js'
 import { bumpUpdatedAt, lastRemoteRevisionKey, revisionKey, updatedAtKey } from './sync.js'
 
@@ -282,6 +282,11 @@ export function createUser(storage, name, extras = {}, spaceId) {
   saveMeta(storage, meta, space)
   writeSeedConfigIfMissing(storage, id, space)
   writeSeedPlanIfMissing(storage, id, space)
+  if (!isGuestSpace(space)) {
+    // Recrear el mismo id no debe reenviar el tombstone del borrado anterior.
+    clearTombstone(storage, id, space)
+    bumpUpdatedAt(storage, keysFor(id, space))
+  }
   return { ok: true, user: cloneUser(user) }
 }
 
@@ -456,60 +461,9 @@ function seedUser(id, name, now) {
   return { id, name, updatedAt: now, theme: normalizeTheme() }
 }
 
-const GUEST_BOOTSTRAP_IDS = new Set(['armando', 'novia', 'michelle', 'miche'])
-
-function guestProfileHasUserData(storage, userId) {
-  const keys = keysFor(userId, GUEST_SPACE)
-  for (const field of ['history', 'calendar', 'session', 'live', 'gaps']) {
-    const raw = storage.getItem(keys[field])
-    if (raw == null || String(raw).trim() === '') continue
-    try {
-      const data = JSON.parse(raw)
-      if (Array.isArray(data) && data.length > 0) return true
-      if (data && typeof data === 'object' && !Array.isArray(data) && Object.keys(data).length > 0) {
-        return true
-      }
-    } catch {
-      return true
-    }
-  }
-  const routinesRaw = storage.getItem(keys.routines)
-  if (routinesRaw == null || String(routinesRaw).trim() === '') return false
-  try {
-    const routines = JSON.parse(routinesRaw)
-    if (!Array.isArray(routines) || routines.length === 0) return false
-    // Seeds de plantilla no cuentan como dato de usuario en guest.
-    const seedIds = new Set(['s1', 's2', 'f-s1', 'f-s2', 'j-s1', 'j-s2'])
-    return routines.some((routine) => routine && !seedIds.has(routine.id))
-  } catch {
-    return true
-  }
-}
-
-/** Guest con solo perfiles bootstrap (Armando/Novia/Michelle) y sin historial propio → vacío. */
-export function retireObsoleteGuestBootstrap(storage) {
-  const meta = loadMeta(storage, GUEST_SPACE)
-  if (!meta || meta.users.length === 0) {
-    return { activeUserId: null, users: [] }
-  }
-  if (meta.users.some((user) => !GUEST_BOOTSTRAP_IDS.has(user.id))) {
-    return cloneMeta(meta)
-  }
-  if (meta.users.some((user) => guestProfileHasUserData(storage, user.id))) {
-    return cloneMeta(meta)
-  }
-  for (const user of meta.users) {
-    removeProfileKeys(storage, user.id, GUEST_SPACE)
-  }
-  const empty = { activeUserId: null, users: [] }
-  saveMeta(storage, empty, GUEST_SPACE)
-  ensureOnboardingPending(storage, GUEST_SPACE)
-  return cloneMeta(empty)
-}
-
 export function migrateLegacyIfNeeded(storage) {
   const existing = loadMeta(storage, GUEST_SPACE)
-  if (existing) return retireObsoleteGuestBootstrap(storage)
+  if (existing) return cloneMeta(existing)
 
   const now = Date.now()
   if (!hasGlobalDomain(storage)) {
@@ -519,17 +473,11 @@ export function migrateLegacyIfNeeded(storage) {
     return cloneMeta(meta)
   }
 
-  copyGlobalsTo(storage, 'armando')
+  copyGlobalsTo(storage, 'local')
   const meta = {
-    activeUserId: 'armando',
-    users: [
-      seedUser('armando', 'Armando', now),
-      seedUser('novia', 'Novia', now),
-    ],
+    activeUserId: 'local',
+    users: [seedUser('local', 'Mi perfil', now)],
   }
   saveMeta(storage, meta, GUEST_SPACE)
-  writeSeedConfigIfMissing(storage, 'armando', GUEST_SPACE, seedFor('armando'))
-  writeSeedConfigIfMissing(storage, 'novia', GUEST_SPACE, seedFor('novia'))
-  writeSeedPlanIfMissing(storage, 'armando', GUEST_SPACE, ARMANDO_PLAN)
   return cloneMeta(meta)
 }

@@ -4,11 +4,12 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { accountSpaceId, GUEST_SPACE, keysFor, readSpaceId } from '../src/config.js'
-import { ARMANDO_SEED_ROUTINES, ARMANDO_SEED_WEEK, SEED_ROUTINES } from '../src/routine.js'
 import { createStore } from '../src/store.js'
 import {
   pickSyncBlob,
   mergeByUpdatedAt,
+  mergeConflict,
+  conflictWinner,
   applyBlob,
   readBlob,
   readUpdatedAt,
@@ -40,6 +41,7 @@ import {
   importLegacyBlob,
   pullMergePush,
   pushLocalBlob,
+  onSignedOut,
   retryPendingPushes,
   formatSyncError,
   setSdkImport,
@@ -515,13 +517,15 @@ test('sync por profile_id no pisa otro perfil', async () => {
   assert.equal(upserts.some((row) => row.profile_id === 'michelle' && JSON.stringify(row.blob?.history) !== JSON.stringify([{ id: 'h-m' }])), false)
 })
 
-test('conflicto: remote revision mayor y local dirty conserva pending', async () => {
+test('conflicto une por id, guarda al perdedor y sube max+1', async () => {
   const storage = memory()
   const spaceId = setAccountContext(storage, 'uid-1')
   createUser(storage, 'Armando')
   const keys = keysFor('armando', spaceId)
   storage.setItem(keys.history, JSON.stringify([{ id: 'h-local' }]))
+  storage.setItem(keys.routines, JSON.stringify([{ id: 'r-local', name: 'Local' }]))
   storage.setItem(revisionKey(keys), '2')
+  storage.setItem(updatedAtKey(keys), '10')
   setLastRemoteRevision(storage, keys, 1)
   const upserts = []
   const fake = accountClient({
@@ -533,7 +537,11 @@ test('conflicto: remote revision mayor y local dirty conserva pending', async ()
       revision: 3,
       updated_at_ms: 30,
       deleted: false,
-      blob: { history: [{ id: 'h-remote' }], updatedAt: 30 },
+      blob: {
+        history: [{ id: 'h-remote' }],
+        routines: [{ id: 'r-remote', name: 'Remota' }],
+        updatedAt: 30,
+      },
     }],
     onUpsert: async (row) => {
       upserts.push(row)
@@ -542,12 +550,19 @@ test('conflicto: remote revision mayor y local dirty conserva pending', async ()
   })
   const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
   assert.equal(result.ok, true)
-  assert.equal(result.applied, 'conflict')
-  assert.equal(result.conflicts[0].using, 'local')
-  assert.equal(getSyncConflicts()[0].using, 'local')
-  assert.deepEqual(JSON.parse(storage.getItem(keys.history)), [{ id: 'h-local' }])
-  assert.equal(readRevision(storage, keys), 2)
-  assert.equal(upserts.length, 0)
+  assert.equal(result.conflicts.length, 0)
+  assert.equal(getSyncConflicts().length, 0)
+  assert.equal(upserts.length, 1)
+  assert.equal(upserts[0].revision, 4)
+  const history = JSON.parse(storage.getItem(keys.history))
+  const routines = JSON.parse(storage.getItem(keys.routines))
+  assert.deepEqual(history.map((row) => row.id).sort(), ['h-local', 'h-remote'])
+  assert.deepEqual(routines.map((row) => row.id).sort(), ['r-local', 'r-remote'])
+  assert.equal(readRevision(storage, keys), 4)
+  const backup = JSON.parse(storage.getItem('getfit.acct.uid-1.backup.armando.v1'))
+  assert.equal(backup.length, 1)
+  assert.deepEqual(backup[0].blob.history, [{ id: 'h-local' }])
+  assert.notEqual(getAccountStatus(), 'Hay cambios locales y en la nube. Se conservan los de este teléfono hasta resolver.')
 })
 
 test('import legacy idempotente marca legacy_blob_imported', async () => {
@@ -663,6 +678,7 @@ test('baja remota quita el perfil local sin tombstone', async () => {
   createUser(storage, 'Armando')
   createUser(storage, 'Michelle')
   const keysM = keysFor('michelle', spaceId)
+  setLastRemoteRevision(storage, keysM, 1)
   storage.setItem(keysM.history, JSON.stringify([{ id: 'h-m' }]))
   const fake = accountClient({
     profiles: [
@@ -690,6 +706,37 @@ test('baja remota quita el perfil local sin tombstone', async () => {
   })
   const result = await pullMergePush(storage, keysFor('armando', spaceId), fake, { user: { id: 'uid-1' } })
   assert.equal(result.ok, true)
+  assert.equal(listUsers(storage).some((user) => user.id === 'michelle'), false)
+  assert.equal(listUsers(storage).some((user) => user.id === 'armando'), true)
+  assert.equal(listTombstones(storage).length, 0)
+  assert.equal(storage.getItem(keysM.history), null)
+})
+
+test('pushLocalBlob baja el perfil local si el remoto ya está deleted', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  createUser(storage, 'Michelle')
+  const keysM = keysFor('michelle', spaceId)
+  setLastRemoteRevision(storage, keysM, 2)
+  storage.setItem(keysM.history, JSON.stringify([{ id: 'h-m' }]))
+  const fake = accountClient({
+    profiles: [
+      {
+        user_id: 'uid-1',
+        profile_id: 'michelle',
+        display_name: 'Michelle',
+        theme: 'rosa',
+        revision: 4,
+        updated_at_ms: 40,
+        deleted: true,
+        blob: {},
+      },
+    ],
+  })
+  const pushed = await pushLocalBlob(storage, keysM, fake)
+  assert.equal(pushed.ok, true)
+  assert.equal(pushed.deleted, true)
   assert.equal(listUsers(storage).some((user) => user.id === 'michelle'), false)
   assert.equal(listUsers(storage).some((user) => user.id === 'armando'), true)
   assert.equal(listTombstones(storage).length, 0)
@@ -741,10 +788,12 @@ test('Armando en conflicto y Michelle limpia aplica solo el remoto de Michelle',
   const result = await pullMergePush(storage, keysA, fake, { user: { id: 'uid-1' } })
   assert.equal(result.ok, true)
   assert.equal(result.applied, 'mixed')
-  assert.equal(result.conflicts[0].profileId, 'armando')
-  assert.deepEqual(JSON.parse(storage.getItem(keysA.history)), [{ id: 'h-a-local' }])
+  assert.equal(result.conflicts.length, 0)
+  assert.deepEqual(JSON.parse(storage.getItem(keysA.history)).map((row) => row.id).sort(), ['h-a-local', 'h-a-remote'])
   assert.deepEqual(JSON.parse(storage.getItem(keysM.history)), [{ id: 'h-m-remote' }])
-  assert.equal(upserts.length, 0)
+  assert.equal(upserts.length, 1)
+  assert.equal(upserts[0].profile_id, 'armando')
+  assert.equal(upserts[0].revision, 4)
 })
 
 test('pushLocalBlob no pisa si hay conflicto de revision', async () => {
@@ -776,10 +825,11 @@ test('pushLocalBlob no pisa si hay conflicto de revision', async () => {
   await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
   const pushed = await pushLocalBlob(storage, keys, fake)
   assert.equal(pushed.ok, true)
-  assert.equal(pushed.conflict, true)
-  assert.equal(pushed.skipped, true)
-  assert.deepEqual(JSON.parse(storage.getItem(keys.history)), [{ id: 'h-local' }])
-  assert.equal(upserts.length, 0)
+  assert.equal(pushed.conflict, undefined)
+  assert.equal(pushed.skipped, undefined)
+  assert.deepEqual(JSON.parse(storage.getItem(keys.history)).map((row) => row.id).sort(), ['h-local', 'h-remote'])
+  assert.ok(upserts.length >= 1)
+  assert.equal(readRevision(storage, keys), 4)
 })
 
 test('import legacy no marca already-imported si el push falla', async () => {
@@ -880,35 +930,25 @@ test('cuenta y guest no comparten claves; session queda en el dueño', () => {
   assert.deepEqual(JSON.parse(storage.getItem(acctKeys.history)), [{ id: 'h-acct' }])
 })
 
-test('signIn importa guest Armando+Novia a la cuenta y renombra Novia a Michelle', async () => {
+test('signIn no importa perfiles sin cuenta ni los renombra', async () => {
   const storage = memory()
-  createUser(storage, 'Armando')
-  createUser(storage, 'Novia')
-  const guestA = keysFor('armando', GUEST_SPACE)
-  const guestM = keysFor('novia', GUEST_SPACE)
-  storage.removeItem(guestM.plan)
-  storage.setItem(guestM.routineConfig, JSON.stringify({ strength: 'none' }))
-  storage.setItem(guestA.routineConfig, JSON.stringify({ name: 'Mi jornada', strengthVenues: ['gym', 'bars'] }))
-  storage.setItem(guestA.history, JSON.stringify([{ id: 'h-armando' }]))
-  storage.setItem(keysFor('novia', GUEST_SPACE).history, JSON.stringify([{ id: 'h-novia' }]))
+  createUser(storage, 'Uno')
+  createUser(storage, 'Dos')
+  const guestA = keysFor('uno', GUEST_SPACE)
+  storage.setItem(guestA.history, JSON.stringify([{ id: 'h-guest' }]))
+  storage.setItem(keysFor('dos', GUEST_SPACE).history, JSON.stringify([{ id: 'h-dos' }]))
   const fake = accountClient()
   fake.auth.signInWithPassword = async () => ({
     data: { session: { user: { id: 'uid-1', email: 'a@b.c' } } },
     error: null,
   })
-  const result = await signIn('a@b.c', 'x', { storage, keys: guestA, userId: 'armando' }, fake)
+  const result = await signIn('a@b.c', 'x', { storage, keys: guestA, userId: 'uno' }, fake)
   assert.equal(result.ok, true)
-  const spaceId = accountSpaceId('uid-1')
-  const users = listUsers(storage, spaceId)
-  assert.equal(users.length, 2)
-  assert.equal(users.find((user) => user.id === 'armando')?.name, 'Armando')
-  assert.equal(users.find((user) => user.id === 'novia')?.name, 'Michelle')
-  const importedA = readBlob(storage, keysFor('armando', spaceId))
-  const importedM = readBlob(storage, keysFor('novia', spaceId))
-  assert.equal(importedA.routineConfig.name, 'Mi jornada')
-  assert.deepEqual(importedM.routineConfig.strengthVenues, ['gym', 'bars'])
-  assert.equal(importedM.routineConfig.order, 'strength_only')
-  assert.deepEqual(loadImportMap(storage, 'uid-1'), { armando: 'armando', novia: 'novia' })
+  assert.equal(listUsers(storage, accountSpaceId('uid-1')).length, 0)
+  assert.deepEqual(JSON.parse(storage.getItem(guestA.history)), [{ id: 'h-guest' }])
+  assert.deepEqual(JSON.parse(storage.getItem(keysFor('dos', GUEST_SPACE).history)), [{ id: 'h-dos' }])
+  assert.equal(listUsers(storage, GUEST_SPACE).find((user) => user.id === 'dos')?.name, 'Dos')
+  assert.deepEqual(loadImportMap(storage, 'uid-1'), {})
 })
 
 test('signIn no cuela guest Armando en cuenta que ya tiene otro perfil', async () => {
@@ -945,61 +985,17 @@ test('signIn no cuela guest Armando en cuenta que ya tiene otro perfil', async (
   assert.deepEqual(loadImportMap(storage, 'uid-miche'), {})
 })
 
-test('signIn importa guest Novia faltante sin pisar Armando de cuenta', async () => {
+test('signIn no pisa el historial de la cuenta con el del teléfono sin cuenta', async () => {
   const storage = memory()
-  createUser(storage, 'Armando')
-  createUser(storage, 'Novia')
-  const guestA = keysFor('armando', GUEST_SPACE)
-  storage.setItem(guestA.history, JSON.stringify([{ id: 'h-guest-armando' }]))
-  storage.setItem(updatedAtKey(guestA), '10')
-  storage.setItem(keysFor('novia', GUEST_SPACE).history, JSON.stringify([{ id: 'h-novia' }]))
-  const fake = accountClient({
-    profiles: [{
-      user_id: 'uid-1',
-      profile_id: 'armando',
-      display_name: 'Armando',
-      theme: 'lima',
-      revision: 3,
-      updated_at_ms: 30,
-      deleted: false,
-      blob: { history: [{ id: 'h-acct-armando' }], updatedAt: 30 },
-    }],
-  })
-  fake.auth.signInWithPassword = async () => ({
-    data: { session: { user: { id: 'uid-1', email: 'a@b.c' } } },
-    error: null,
-  })
-  const result = await signIn('a@b.c', 'x', { storage, keys: guestA, userId: 'armando' }, fake)
-  assert.equal(result.ok, true)
-  const spaceId = accountSpaceId('uid-1')
-  const users = listUsers(storage, spaceId)
-  assert.equal(users.length, 2)
-  assert.equal(users.find((user) => user.id === 'armando')?.name, 'Armando')
-  assert.equal(users.find((user) => user.id === 'novia')?.name, 'Michelle')
-  assert.deepEqual(
-    JSON.parse(storage.getItem(keysFor('armando', spaceId).history)),
-    [{ id: 'h-acct-armando' }],
-  )
-  assert.deepEqual(
-    JSON.parse(storage.getItem(keysFor('novia', spaceId).history)),
-    [{ id: 'h-novia' }],
-  )
-  assert.deepEqual(loadImportMap(storage, 'uid-1'), { novia: 'novia' })
-})
-
-test('signIn pisa Armando de cuenta si guest tiene updatedAt más nuevo y trae Novia', async () => {
-  const storage = memory()
-  createUser(storage, 'Armando')
-  createUser(storage, 'Novia')
-  const guestA = keysFor('armando', GUEST_SPACE)
+  createUser(storage, 'Uno')
+  const guestA = keysFor('uno', GUEST_SPACE)
   storage.setItem(guestA.history, JSON.stringify([{ id: 'h-guest-new' }]))
   storage.setItem(updatedAtKey(guestA), '100')
-  storage.setItem(keysFor('novia', GUEST_SPACE).history, JSON.stringify([{ id: 'h-novia' }]))
   const fake = accountClient({
     profiles: [{
       user_id: 'uid-1',
-      profile_id: 'armando',
-      display_name: 'Armando',
+      profile_id: 'uno',
+      display_name: 'Uno',
       theme: 'lima',
       revision: 3,
       updated_at_ms: 30,
@@ -1011,16 +1007,14 @@ test('signIn pisa Armando de cuenta si guest tiene updatedAt más nuevo y trae N
     data: { session: { user: { id: 'uid-1', email: 'a@b.c' } } },
     error: null,
   })
-  const result = await signIn('a@b.c', 'x', { storage, keys: guestA, userId: 'armando' }, fake)
+  const result = await signIn('a@b.c', 'x', { storage, keys: guestA, userId: 'uno' }, fake)
   assert.equal(result.ok, true)
   const spaceId = accountSpaceId('uid-1')
-  const users = listUsers(storage, spaceId)
-  assert.equal(users.find((user) => user.id === 'armando')?.name, 'Armando')
-  assert.equal(users.find((user) => user.id === 'novia')?.name, 'Michelle')
   assert.deepEqual(
-    JSON.parse(storage.getItem(keysFor('armando', spaceId).history)),
-    [{ id: 'h-guest-new' }],
+    JSON.parse(storage.getItem(keysFor('uno', spaceId).history)),
+    [{ id: 'h-acct-old' }],
   )
+  assert.deepEqual(JSON.parse(storage.getItem(guestA.history)), [{ id: 'h-guest-new' }])
 })
 
 test('signOut pide scope local y no revoca otros dispositivos', async () => {
@@ -1103,241 +1097,35 @@ test('error de push durante la espera deja el mensaje y no la etiqueta', async (
   })
 })
 
-function cloneRoutine(routine) {
-  return {
-    ...routine,
-    cardio: routine.cardio ? { ...routine.cardio } : null,
-    strength: routine.strength ? { ...routine.strength } : null,
-  }
-}
-
-function richArmandoBlob(updatedAt = 92) {
-  return {
-    routines: ARMANDO_SEED_ROUTINES.map(cloneRoutine),
-    settings: {
-      weeks: [{ ...ARMANDO_SEED_WEEK, assignments: { ...ARMANDO_SEED_WEEK.assignments } }],
-      activeWeekId: 'w-armando',
-      selectedRoutineId: 'j-s1',
-      scheduleDays: [1, 4],
-      scheduleTime: ARMANDO_SEED_WEEK.scheduleTime,
-    },
-    updatedAt,
-  }
-}
-
-function localLegacyPair(names = { s1: 'Intervalos 30/90', s2: 'Intervalos 45/90' }) {
-  return SEED_ROUTINES.map((routine) => ({
-    ...cloneRoutine(routine),
-    name: routine.id === 's1' ? names.s1 : names.s2,
-  }))
-}
-
-test('pull: getSettings pre-pull (boot) no bloquea adopción del remoto rico', async () => {
+test('leer antes del pull no reescribe la biblioteca ni adopta el remoto por nombre', async () => {
   const storage = memory()
   const spaceId = setAccountContext(storage, 'uid-1')
-  createUser(storage, 'Armando')
-  const keys = keysFor('armando', spaceId)
-  storage.setItem(keys.routines, JSON.stringify(localLegacyPair({ s1: 'Semana 1', s2: 'Semana 2' })))
-  storage.setItem(keys.history, JSON.stringify([{ id: 'h-local' }]))
+  createUser(storage, 'Demo')
+  const keys = keysFor('demo', spaceId)
+  const raw = JSON.stringify([{ id: 's1', name: 'Semana 1', cardio: { warmupSec: 300, jogSec: 30, walkSec: 90, blocks: 4, cooldownSec: null }, strength: null }])
+  storage.setItem(keys.routines, raw)
   storage.setItem(revisionKey(keys), '2')
   setLastRemoteRevision(storage, keys, 1)
-  // Boot real: getSettings()/list() completa 6+w-armando sin bump antes de pullMergePush.
-  createStore(storage, keys, { profileId: 'armando' }).getSettings()
-  assert.equal(JSON.parse(storage.getItem(keys.routines)).length, 6)
-  const upserts = []
-  const remoteBlob = {
-    ...richArmandoBlob(92000),
-    history: [{ id: 'h-remote-only' }],
-  }
+  createStore(storage, keys).getSettings()
+  assert.equal(storage.getItem(keys.routines), raw)
+  assert.equal(storage.getItem(keys.settings), null)
   const fake = accountClient({
     profiles: [{
       user_id: 'uid-1',
-      profile_id: 'armando',
-      display_name: 'Armando',
+      profile_id: 'demo',
+      display_name: 'Demo',
       theme: 'lima',
-      revision: 92,
-      updated_at_ms: 92000,
+      revision: 9,
+      updated_at_ms: 90,
       deleted: false,
-      blob: remoteBlob,
+      blob: { routines: [{ id: 'r-remoto', name: 'Remota' }], updatedAt: 90 },
     }],
-    onUpsert: async (row) => {
-      upserts.push(row)
-      return { error: null }
-    },
   })
   const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
   assert.equal(result.ok, true)
-  assert.equal(result.applied, 'remote')
-  assert.equal((result.conflicts || []).length, 0)
-  assert.equal(upserts.length, 0)
-  assert.equal(JSON.parse(storage.getItem(keys.routines)).length, 6)
-  // history local se conserva; solo biblioteca/semana vienen del remoto rico
-  assert.deepEqual(JSON.parse(storage.getItem(keys.history)), [{ id: 'h-local' }])
-  assert.equal(JSON.parse(storage.getItem(keys.settings)).activeWeekId, 'w-armando')
-  assert.equal(readLastRemoteRevision(storage, keys), 92)
-  assert.ok(readRevision(storage, keys) > 92)
-})
-
-test('pull: adopción rica no pisa history/calendar locales sucios', async () => {
-  const storage = memory()
-  const spaceId = setAccountContext(storage, 'uid-1')
-  createUser(storage, 'Armando')
-  const keys = keysFor('armando', spaceId)
-  storage.setItem(keys.routines, JSON.stringify(localLegacyPair()))
-  storage.setItem(keys.history, JSON.stringify([{ id: 'h-local' }]))
-  storage.setItem(keys.calendar, JSON.stringify({ soft: [{ day: '2026-12-01' }] }))
-  storage.setItem(revisionKey(keys), '2')
-  setLastRemoteRevision(storage, keys, 1)
-  const upserts = []
-  const fake = accountClient({
-    profiles: [{
-      user_id: 'uid-1',
-      profile_id: 'armando',
-      display_name: 'Armando',
-      theme: 'lima',
-      revision: 92,
-      updated_at_ms: 92000,
-      deleted: false,
-      blob: {
-        ...richArmandoBlob(92000),
-        history: [{ id: 'h-remote' }],
-        calendar: { soft: [{ day: '2026-11-01' }] },
-      },
-    }],
-    onUpsert: async (row) => {
-      upserts.push(row)
-      return { error: null }
-    },
-  })
-  const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
-  assert.equal(result.ok, true)
-  assert.equal((result.conflicts || []).length, 0)
-  assert.equal(upserts.length, 0)
-  assert.equal(JSON.parse(storage.getItem(keys.routines)).length, 6)
-  assert.deepEqual(JSON.parse(storage.getItem(keys.history)), [{ id: 'h-local' }])
-  assert.deepEqual(JSON.parse(storage.getItem(keys.calendar)), { soft: [{ day: '2026-12-01' }] })
-  assert.equal(JSON.parse(storage.getItem(keys.settings)).activeWeekId, 'w-armando')
-  assert.equal(readLastRemoteRevision(storage, keys), 92)
-})
-
-test('pull: local Armando 2-item seed dirty no pisa remoto rico', async () => {
-  const storage = memory()
-  const spaceId = setAccountContext(storage, 'uid-1')
-  createUser(storage, 'Armando')
-  const keys = keysFor('armando', spaceId)
-  storage.setItem(keys.routines, JSON.stringify(localLegacyPair({ s1: 'Semana 1', s2: 'Semana 2' })))
-  storage.setItem(revisionKey(keys), '2')
-  setLastRemoteRevision(storage, keys, 1)
-  const upserts = []
-  const fake = accountClient({
-    profiles: [{
-      user_id: 'uid-1',
-      profile_id: 'armando',
-      display_name: 'Armando',
-      theme: 'lima',
-      revision: 92,
-      updated_at_ms: 92000,
-      deleted: false,
-      blob: richArmandoBlob(92000),
-    }],
-    onUpsert: async (row) => {
-      upserts.push(row)
-      return { error: null }
-    },
-  })
-  const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
-  assert.equal(result.ok, true)
-  assert.equal(result.applied, 'remote')
-  assert.equal(result.conflicts.length, 0)
-  assert.equal(upserts.length, 0)
-  const routines = JSON.parse(storage.getItem(keys.routines))
-  assert.equal(routines.length, 6)
-  assert.ok(routines.some((routine) => routine.id === 'j-s1'))
-  assert.ok(routines.some((routine) => routine.id === 'f-s1'))
-  const settings = JSON.parse(storage.getItem(keys.settings))
-  assert.equal(settings.activeWeekId, 'w-armando')
-  assert.ok(settings.weeks.some((week) => week.id === 'w-armando'))
-  assert.equal(readLastRemoteRevision(storage, keys), 92)
-  // createUser siembra plan local: el merge lo conserva y puede bumpear rev
-  assert.ok(readRevision(storage, keys) >= 92)
-})
-
-test('pull: local Armando 2-item dirty con rev alineada no pushea el pobre', async () => {
-  const storage = memory()
-  const spaceId = setAccountContext(storage, 'uid-1')
-  createUser(storage, 'Armando')
-  const keys = keysFor('armando', spaceId)
-  storage.setItem(keys.routines, JSON.stringify(localLegacyPair()))
-  storage.setItem(revisionKey(keys), '93')
-  setLastRemoteRevision(storage, keys, 92)
-  const upserts = []
-  const fake = accountClient({
-    profiles: [{
-      user_id: 'uid-1',
-      profile_id: 'armando',
-      display_name: 'Armando',
-      theme: 'lima',
-      revision: 92,
-      updated_at_ms: 92000,
-      deleted: false,
-      blob: richArmandoBlob(92000),
-    }],
-    onUpsert: async (row) => {
-      upserts.push(row)
-      return { error: null }
-    },
-  })
-  const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
-  assert.equal(result.ok, true)
-  assert.equal(upserts.length, 0)
-  assert.equal(upserts.some((row) => Array.isArray(row.blob?.routines) && row.blob.routines.length === 2), false)
-  const routines = JSON.parse(storage.getItem(keys.routines))
-  assert.equal(routines.length, 6)
-  const settings = JSON.parse(storage.getItem(keys.settings))
-  assert.equal(settings.weeks[0].id, 'w-armando')
-})
-
-test('pull: edits reales en s1 se conservan al adoptar remoto rico', async () => {
-  const storage = memory()
-  const spaceId = setAccountContext(storage, 'uid-1')
-  createUser(storage, 'Armando')
-  const keys = keysFor('armando', spaceId)
-  const local = localLegacyPair()
-  local[0] = { ...local[0], name: 'Cardio mío', cardio: { ...local[0].cardio, jogSec: 55 } }
-  storage.setItem(keys.routines, JSON.stringify(local))
-  storage.setItem(revisionKey(keys), '2')
-  setLastRemoteRevision(storage, keys, 1)
-  const upserts = []
-  const fake = accountClient({
-    profiles: [{
-      user_id: 'uid-1',
-      profile_id: 'armando',
-      display_name: 'Armando',
-      theme: 'lima',
-      revision: 92,
-      updated_at_ms: 92000,
-      deleted: false,
-      blob: richArmandoBlob(92000),
-    }],
-    onUpsert: async (row) => {
-      upserts.push(row)
-      return { error: null }
-    },
-  })
-  const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
-  assert.equal(result.ok, true)
-  assert.equal(upserts.some((row) => Array.isArray(row.blob?.routines) && row.blob.routines.length === 2), false)
-  const routines = JSON.parse(storage.getItem(keys.routines))
-  assert.equal(routines.length, 6)
-  const s1 = routines.find((routine) => routine.id === 's1')
-  assert.equal(s1.name, 'Cardio mío')
-  assert.equal(s1.cardio.jogSec, 55)
-  assert.ok(routines.some((routine) => routine.id === 'j-s1'))
-  const settings = JSON.parse(storage.getItem(keys.settings))
-  assert.equal(settings.activeWeekId, 'w-armando')
-  assert.ok(settings.weeks.some((week) => week.id === 'w-armando'))
-  assert.equal((result.conflicts || []).length, 0)
-  assert.ok(readRevision(storage, keys) > 92)
+  assert.notEqual(result.applied, 'conflict')
+  const ids = JSON.parse(storage.getItem(keys.routines)).map((row) => row.id).sort()
+  assert.deepEqual(ids, ['r-remoto', 's1'])
 })
 
 test('signOut devuelve ok false si el cliente lanza y no propaga', async () => {
@@ -1348,6 +1136,354 @@ test('signOut devuelve ok false si el cliente lanza y no propaga', async () => {
       },
     },
   }
-  const result = await signOut(fake, memory())
-  assert.equal(result.ok, false)
+  const storage = memory()
+  setAccountContext(storage, 'uid-1')
+  const tokenKey = 'sb-ajiqkxxuosweluezsums-auth-token'
+  storage.setItem(tokenKey, 'token')
+  let cancelled = 0
+  const stop = onSignedOut(() => { cancelled += 1 })
+  try {
+    const result = await signOut(fake, storage)
+    assert.equal(result.ok, false)
+    assert.equal(readSpaceId(storage), GUEST_SPACE)
+    assert.equal(storage.getItem(tokenKey), null)
+    assert.equal(cancelled, 1)
+  } finally {
+    stop()
+  }
+})
+
+test('signOut sin SDK deja el espacio de invitado y borra el token', async () => {
+  const storage = memory()
+  setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Ana')
+  const historyKey = keysFor('ana', accountSpaceId('uid-1')).history
+  storage.setItem(historyKey, JSON.stringify([{ id: 'h1' }]))
+  const tokenKey = 'sb-ajiqkxxuosweluezsums-auth-token'
+  storage.setItem(tokenKey, 'token')
+  setSdkImport(async () => { throw new Error('sdk') })
+  try {
+    const result = await signOut(undefined, storage)
+    assert.equal(result.ok, false)
+    assert.equal(readSpaceId(storage), GUEST_SPACE)
+    assert.equal(storage.getItem(tokenKey), null)
+    assert.deepEqual(JSON.parse(storage.getItem(historyKey)), [{ id: 'h1' }])
+  } finally {
+    setSdkImport(async () => ({
+      createClient: () => ({
+        auth: { getSession: async () => ({ data: { session: null }, error: null }) },
+      }),
+    }))
+  }
+})
+
+test('el cliente ya no deja el callejón de conflicto', () => {
+  const src = readFileSync(join(root, 'src', 'supabaseClient.js'), 'utf8')
+  assert.doesNotMatch(src, /Se conservan los de este teléfono hasta resolver/)
+})
+
+test('tabla de mergeConflict', () => {
+  const local = {
+    routines: [{ id: 'a', name: 'L' }, { id: 'solo', name: 'S' }],
+    settings: { volume: 1, weeks: [{ id: 'wl' }] },
+    plan: { from: 'local' },
+    history: [{ id: 'hl' }],
+  }
+  const remote = {
+    updatedAt: 4,
+    routines: [{ id: 'a', name: 'R' }],
+    settings: { volume: 9, weeks: [{ id: 'wr' }] },
+    plan: { from: 'remote' },
+    history: [{ id: 'hr' }],
+  }
+  assert.equal(conflictWinner(local, remote), 'remote')
+  const merged = mergeConflict(local, remote)
+  assert.equal(merged.plan.from, 'remote')
+  assert.equal(merged.settings.volume, 9)
+  assert.deepEqual(merged.routines.map((row) => row.id).sort(), ['a', 'solo'])
+  assert.equal(merged.routines.find((row) => row.id === 'a').name, 'R')
+  assert.deepEqual(merged.settings.weeks.map((row) => row.id).sort(), ['wl', 'wr'])
+  assert.deepEqual(merged.history.map((row) => row.id).sort(), ['hl', 'hr'])
+
+  const byItem = mergeConflict(
+    { updatedAt: 1, routines: [{ id: 'a', name: 'local-item', updatedAt: 20 }] },
+    { updatedAt: 10, routines: [{ id: 'a', name: 'remote-item', updatedAt: 5 }] },
+  )
+  assert.equal(byItem.routines[0].name, 'local-item')
+  assert.equal(conflictWinner({ updatedAt: 3 }, { updatedAt: 3 }), 'local')
+})
+
+function idsOf(blob, field) {
+  const list = field === 'weeks' ? blob?.settings?.weeks : blob?.[field]
+  if (!Array.isArray(list)) return []
+  return list.map((item) => item && item.id).filter((id) => typeof id === 'string' && id)
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0
+  return function next() {
+    a = (a + 0x6D2B79F5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function randomItems(rng, prefix, tag) {
+  const count = Math.floor(rng() * 4)
+  const items = []
+  for (let i = 0; i < count; i += 1) {
+    const id = `${prefix}${Math.floor(rng() * 5)}`
+    const item = { id, name: `${tag}-${id}` }
+    if (rng() > 0.4) item.updatedAt = Math.floor(rng() * 40)
+    items.push(item)
+  }
+  return items
+}
+
+function randomBlob(rng, tag) {
+  const blob = {
+    routines: randomItems(rng, 'r', tag),
+    history: randomItems(rng, 'h', tag),
+    settings: { volume: tag, weeks: randomItems(rng, 'w', tag) },
+    plan: { tag },
+  }
+  if (rng() > 0.25) blob.updatedAt = Math.floor(rng() * 50)
+  return blob
+}
+
+test('mergeConflict es idempotente y no pierde ids', () => {
+  function assertStable(local, remote) {
+    const once = mergeConflict(local, remote)
+    assert.deepEqual(mergeConflict(once, remote), once)
+    assert.deepEqual(mergeConflict(once, once), once)
+    for (const field of ['routines', 'history', 'weeks']) {
+      const want = new Set([...idsOf(local, field), ...idsOf(remote, field)])
+      const got = new Set(idsOf(once, field))
+      for (const id of want) assert.equal(got.has(id), true, id)
+    }
+  }
+  const rng = mulberry32(3)
+  for (let n = 0; n < 24; n += 1) assertStable(randomBlob(rng, 'L'), randomBlob(rng, 'R'))
+  assertStable(
+    { routines: [{ id: 'a' }], history: [], settings: { weeks: [{ id: 'w' }] } },
+    { updatedAt: 1, routines: [{ id: 'b' }], history: [{ id: 's' }], settings: { weeks: [] } },
+  )
+})
+
+test('copia de conflicto se queda con las 3 últimas', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const keys = keysFor('armando', spaceId)
+  storage.setItem(updatedAtKey(keys), '100')
+  setLastRemoteRevision(storage, keys, 1)
+  storage.setItem(revisionKey(keys), '1')
+  const state = { profiles: [] }
+  const fake = {
+    from() {
+      return {
+        select() { return query({ data: state.profiles, error: null }) },
+        eq() { return query({ data: state.profiles, error: null }) },
+        upsert: async (row) => {
+          state.profiles = state.profiles.filter((item) => item.profile_id !== row.profile_id)
+          state.profiles.push(row)
+          return { error: null }
+        },
+      }
+    },
+  }
+  for (let i = 0; i < 4; i += 1) {
+    const last = readLastRemoteRevision(storage, keys)
+    storage.setItem(revisionKey(keys), String(last + 1))
+    storage.setItem(keys.routines, JSON.stringify([{ id: `local-${i}` }]))
+    state.profiles = [{
+      user_id: 'uid-1',
+      profile_id: 'armando',
+      display_name: 'Armando',
+      theme: 'lima',
+      revision: last + 2,
+      updated_at_ms: 1,
+      deleted: false,
+      blob: { routines: [{ id: `remote-${i}` }], updatedAt: 1 },
+    }]
+    const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
+    assert.equal(result.ok, true, `vuelta ${i}`)
+  }
+  const backup = JSON.parse(storage.getItem('getfit.acct.uid-1.backup.armando.v1'))
+  assert.equal(backup.length, 3)
+  assert.deepEqual(backup.map((row) => row.blob.routines[0].id), ['remote-1', 'remote-2', 'remote-3'])
+})
+
+test('si el merge no sube, la copia queda y el local no cambia', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const keys = keysFor('armando', spaceId)
+  storage.setItem(keys.history, JSON.stringify([{ id: 'h-local' }]))
+  storage.setItem(updatedAtKey(keys), '80')
+  storage.setItem(revisionKey(keys), '2')
+  setLastRemoteRevision(storage, keys, 1)
+  const before = storage.getItem(keys.history)
+  let fail = true
+  const fake = accountClient({
+    profiles: [{
+      user_id: 'uid-1',
+      profile_id: 'armando',
+      display_name: 'Armando',
+      theme: 'lima',
+      revision: 5,
+      updated_at_ms: 30,
+      deleted: false,
+      blob: { history: [{ id: 'h-remote' }], updatedAt: 30 },
+    }],
+    onUpsert: async () => (
+      fail ? { error: { message: 'Failed to fetch', name: 'TypeError' } } : { error: null }
+    ),
+  })
+  const first = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
+  assert.equal(first.ok, false)
+  assert.equal(storage.getItem(keys.history), before)
+  assert.equal(readRevision(storage, keys), 2)
+  const backup = JSON.parse(storage.getItem('getfit.acct.uid-1.backup.armando.v1'))
+  assert.equal(backup[0].blob.history[0].id, 'h-remote')
+  const pre = storage.getItem('getfit.backup.pre-estados.uid-1.armando')
+  assert.ok(pre.includes('h-local'))
+  fail = false
+  const second = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
+  assert.equal(second.ok, true)
+  assert.deepEqual(JSON.parse(storage.getItem(keys.history)).map((row) => row.id).sort(), ['h-local', 'h-remote'])
+  assert.equal(storage.getItem('getfit.backup.pre-estados.uid-1.armando'), pre)
+  assert.equal(readRevision(storage, keys), 6)
+})
+
+test('perfil nuevo con id borrado en la nube se sube', async () => {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const keys = keysFor('armando', spaceId)
+  storage.setItem(keys.history, JSON.stringify([{ id: 'h-nuevo' }]))
+  assert.equal(readLastRemoteRevision(storage, keys), null)
+  const upserts = []
+  const fake = accountClient({
+    profiles: [{
+      user_id: 'uid-1',
+      profile_id: 'armando',
+      display_name: 'Armando',
+      theme: 'lima',
+      revision: 4,
+      updated_at_ms: 40,
+      deleted: true,
+      blob: {},
+    }],
+    onUpsert: async (row) => {
+      upserts.push(row)
+      return { error: null }
+    },
+  })
+  const result = await pullMergePush(storage, keys, fake, { user: { id: 'uid-1' } })
+  assert.equal(result.ok, true)
+  assert.equal(listUsers(storage).some((user) => user.id === 'armando'), true)
+  assert.equal(upserts.length, 1)
+  assert.equal(upserts[0].deleted, false)
+  assert.deepEqual(JSON.parse(storage.getItem(keys.history)), [{ id: 'h-nuevo' }])
+})
+
+test('bootCuenta con sesión nula por red mantiene el espacio', async () => {
+  setSdkImport(async () => ({
+    createClient: () => ({
+      auth: {
+        getSession: async () => ({
+          data: { session: null },
+          error: { message: 'Failed to fetch', name: 'TypeError' },
+        }),
+      },
+    }),
+  }))
+  try {
+    const storage = memory()
+    const spaceId = setAccountContext(storage, 'uid-1')
+    createUser(storage, 'Ana')
+    const result = await bootCuenta({ storage, keys: keysFor('ana', spaceId) })
+    assert.equal(result.offline, true)
+    assert.equal(readSpaceId(storage), spaceId)
+    assert.equal(listUsers(storage).some((user) => user.id === 'ana'), true)
+  } finally {
+    setSdkImport(async () => ({
+      createClient: () => ({
+        auth: { getSession: async () => ({ data: { session: null }, error: null }) },
+      }),
+    }))
+  }
+})
+
+test('bootCuenta sin sesión ni error de red va a acceso y conserva los datos', async () => {
+  setSdkImport(async () => ({
+    createClient: () => ({
+      auth: {
+        getSession: async () => ({ data: { session: null }, error: null }),
+      },
+    }),
+  }))
+  try {
+    const storage = memory()
+    const spaceId = setAccountContext(storage, 'uid-1')
+    createUser(storage, 'Ana')
+    const historyKey = keysFor('ana', spaceId).history
+    storage.setItem(historyKey, JSON.stringify([{ id: 'h1' }]))
+    const result = await bootCuenta({ storage, keys: keysFor('ana', spaceId) })
+    assert.equal(result.access, 'acceso')
+    assert.equal(result.ok, true)
+    assert.equal(readSpaceId(storage), GUEST_SPACE)
+    assert.deepEqual(JSON.parse(storage.getItem(historyKey)), [{ id: 'h1' }])
+  } finally {
+    setSdkImport(async () => ({
+      createClient: () => ({
+        auth: { getSession: async () => ({ data: { session: null }, error: null }) },
+      }),
+    }))
+  }
+})
+
+test('createUser de una cuenta bumpa y sube; el invitado no', async () => {
+  const guest = memory()
+  const createdGuest = createUser(guest, 'Ana')
+  assert.equal(readRevision(guest, keysFor(createdGuest.user.id)), 0)
+  assert.equal(readUpdatedAt(guest, keysFor(createdGuest.user.id)), 0)
+
+  const upserts = []
+  setSdkImport(async () => ({
+    createClient: () => ({
+      auth: {
+        getSession: async () => ({ data: { session: { user: { id: 'uid-9' } } }, error: null }),
+      },
+      from() {
+        return {
+          ...query({ data: null, error: null }),
+          upsert: async (row) => {
+            upserts.push(row)
+            return { error: null }
+          },
+        }
+      },
+    }),
+  }))
+  try {
+    const storage = memory()
+    const spaceId = setAccountContext(storage, 'uid-9')
+    const created = createUser(storage, 'Nueva')
+    const keys = keysFor(created.user.id, spaceId)
+    assert.ok(readRevision(storage, keys) >= 1)
+    assert.ok(readUpdatedAt(storage, keys) > 0)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    assert.equal(upserts[0].profile_id, 'nueva')
+    assert.equal(upserts[0].deleted, false)
+    assert.equal(upserts[0].revision, readRevision(storage, keys))
+  } finally {
+    setSdkImport(async () => ({
+      createClient: () => ({
+        auth: { getSession: async () => ({ data: { session: null }, error: null }) },
+      }),
+    }))
+  }
 })

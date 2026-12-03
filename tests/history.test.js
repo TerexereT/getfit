@@ -1,7 +1,9 @@
+import './helpers/tz.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { STORAGE_KEYS } from '../src/config.js'
-import { SEED_PLAN, snapshotPlan } from '../src/plan.js'
+import { snapshotPlan } from '../src/plan.js'
+import { SEED_PLAN } from './fixtures/plan-completo.js'
 import { TIME_ZONE, zonedIso } from '../src/calendar.js'
 import { suggestNext } from '../src/progression.js'
 import {
@@ -411,7 +413,7 @@ test('rangeBounds day|week|month|year en America/Montevideo; grano inválido →
   const year = rangeBounds('year', Date.parse(zonedIso(2026, 6, 15, 12, 0)))
   assert.equal(year.start, Date.parse(zonedIso(2026, 1, 1, 0, 0)))
   assert.equal(year.end, Date.parse(zonedIso(2027, 1, 1, 0, 0)))
-  assert.equal(TIME_ZONE, 'America/Montevideo')
+  assert.equal(TIME_ZONE, Intl.DateTimeFormat().resolvedOptions().timeZone)
 })
 
 test('filtro de rango usa startedAt o, si falta, savedAt', () => {
