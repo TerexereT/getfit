@@ -80,11 +80,18 @@ export function setAccountStatus(text, { error = false } = {}) {
   lastStatus = text == null ? '' : String(text)
   lastStatusError = Boolean(error)
   if (typeof document === 'undefined') return
-  const node = document.getElementById('cuenta-status')
-  if (!node) return
-  node.textContent = lastStatus
-  if (lastStatus) node.hidden = false
-  node.dataset.error = error ? 'true' : 'false'
+  const nodes = typeof document.querySelectorAll === 'function'
+    ? [...document.querySelectorAll('[data-account-status], #cuenta-status')]
+    : []
+  if (!nodes.length && typeof document.getElementById === 'function') {
+    const legacy = document.getElementById('cuenta-status')
+    if (legacy) nodes.push(legacy)
+  }
+  for (const node of nodes) {
+    node.textContent = lastStatus
+    if (lastStatus) node.hidden = false
+    node.dataset.error = error ? 'true' : 'false'
+  }
 }
 
 const SYNC_WAIT_LABEL = 'Sincronizando…'
@@ -310,42 +317,15 @@ function show(id, visible) {
 }
 
 export function renderCuenta() {
-  const configured = hasPublicConfig()
-  show('cuenta-setup', !configured)
   const inSession = Boolean(signedInUser)
-  show('account-guest', configured && !inSession)
-  show('account-member', configured && inSession)
+  show('cuenta-card', inSession)
+  show('account-member', inSession)
+  if (!inSession) show('account-password', false)
   if (typeof document === 'undefined') return
-  if (!configured || inSession) {
-    show('account-login', false)
-    show('account-signup', false)
-    show('account-recover', false)
-    document.getElementById('account-login')?.reset()
-    document.getElementById('account-signup')?.reset()
-    document.getElementById('account-recover')?.reset()
-  }
-  if (!configured || !inSession) {
-    show('account-password', false)
-    document.getElementById('account-password')?.reset()
-  }
   const addr = document.getElementById('account-address')
-  const state = document.getElementById('account-state')
-  const help = document.getElementById('account-help')
-  if (inSession) {
-    if (addr) {
-      addr.hidden = !signedInUser.email
-      addr.textContent = signedInUser.email || ''
-    }
-    if (state) state.textContent = 'Sesión activa'
-    if (help) help.textContent = 'Los perfiles de esta cuenta se sincronizan.'
-  } else {
-    if (addr) {
-      addr.hidden = true
-      addr.textContent = ''
-    }
-    if (state) state.textContent = 'Sin sesión'
-    if (help) help.textContent = 'Podés entrenar con tus perfiles locales.'
-  }
+  if (!addr) return
+  addr.hidden = !inSession || !signedInUser.email
+  addr.textContent = inSession ? (signedInUser.email || '') : ''
 }
 
 async function listRemoteProfiles(client, uid) {

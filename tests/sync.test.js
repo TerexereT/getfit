@@ -22,6 +22,7 @@ import {
   SYNC_FIELDS,
 } from '../src/sync.js'
 import { createUser, deleteUser, listTombstones, listUsers, loadImportMap, setAccountContext } from '../src/users.js'
+import { accessState } from '../src/appState.js'
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../src/supabase.public.js'
 import {
   hasPublicConfig,
@@ -1486,4 +1487,29 @@ test('createUser de una cuenta bumpa y sube; el invitado no', async () => {
       }),
     }))
   }
+})
+
+test('error de red no cierra la sesión: con perfiles locales sigue la app y sin ellos es sin-conexion', () => {
+  assert.equal(accessState({
+    signedIn: false,
+    accountSpace: true,
+    pull: 'failed',
+    profiles: [{ id: 'ana' }],
+    activeId: 'ana',
+    bootResolved: true,
+  }), 'app')
+  assert.equal(accessState({
+    signedIn: false,
+    accountSpace: true,
+    pull: 'failed',
+    profiles: [],
+    bootResolved: true,
+  }), 'sin-conexion')
+  assert.equal(accessState({
+    signedIn: false,
+    accountSpace: false,
+    pull: 'ok',
+    profiles: [{ id: 'ana' }],
+    bootResolved: true,
+  }), 'acceso')
 })

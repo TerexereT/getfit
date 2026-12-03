@@ -2,8 +2,10 @@ import {
   APP_NAME,
   CACHE_NAME,
   STORAGE_KEYS,
+  GUEST_SPACE,
   keysFor,
   readSpaceId,
+  readSpaceUid,
   isGuestSpace,
   normalizeTheme,
   applyDocumentTheme,
@@ -100,6 +102,7 @@ import {
   finishGapRun,
 } from './routineConfig.js'
 import { syncReminders } from './reminders.js'
+import { accessState, nextActiveWeekId, trainingState, weekHasRoutineDay } from './appState.js'
 import {
   shouldShowOnboarding,
   markOnboardingSeen,
@@ -112,11 +115,13 @@ import {
   deleteUser,
   setActiveUser,
   loadMeta,
+  removeLocalProfile,
   updateProfile,
 } from './users.js'
 import { bumpUpdatedAt } from './sync.js'
 import {
   bootCuenta,
+  importSelectedProfiles,
   renderCuenta,
   lookupPartnerTheme,
   signIn as cuentaSignIn,
@@ -170,6 +175,10 @@ let store
 let activeKeys = STORAGE_KEYS
 let activeUserId = null
 let profileGate = false
+let accessPull = 'pending'
+let accessBooted = false
+let accessAuthBusy = false
+let weekSkipHome = false
 let pendingProfileId = null
 let helpCtx = null
 let searchCtx = null
@@ -679,13 +688,26 @@ function rebindFromMeta() {
 }
 
 function applyAuthResult(result, form) {
+  accessAuthBusy = false
+  accessBooted = true
+  if (result?.confirmEmail) {
+    accessPull = 'ok'
+    showAccesoConfirm(true)
+    route()
+    return
+  }
+  showAccesoConfirm(false)
   const authed = Boolean((result?.ok || getSignedInUser()) && !result?.confirmEmail)
   if (!authed) {
     if (result?.ok && form?.elements?.password) form.elements.password.value = ''
+    route()
     return
   }
   form?.reset()
+  accessPull = result.syncOk === false ? 'failed' : 'ok'
+  releaseAccountChrome()
   rebindFromMeta()
+  hydrateSessionFromActiveKeys()
   restoreOrRoute()
 }
 
@@ -721,17 +743,6 @@ function paintQuotaBar(host = el('exercise-quota-bar')) {
   return renderQuotaBar(host, status)
 }
 
-function openAccountGate() {
-  if (location.hash !== '#rutinas') setHash('#rutinas', true)
-  showView('rutinas')
-  renderRoutines()
-  openDialog('dlg-account-gate')
-}
-
-function isNewEditor(id) {
-  return id === 'nueva' || Boolean(NEW_EDITOR_KIND[id])
-}
-
 function openKindDialog() {
   if (location.hash !== '#rutinas') setHash('#rutinas', true)
   showView('rutinas')
@@ -739,11 +750,7 @@ function openKindDialog() {
   openDialog('dlg-kind')
 }
 
-function openEditorOrGate(id) {
-  if (isNewEditor(id) && !isSignedInAccount()) {
-    openAccountGate()
-    return
-  }
+function openEditor(id) {
   if (id === 'nueva' || !id) {
     openKindDialog()
     return
@@ -752,34 +759,220 @@ function openEditorOrGate(id) {
   renderEditor(id)
 }
 
-function goToAccountForm(form) {
-  closeModal(el('dlg-account-gate'))
-  if (location.hash !== '#perfil') location.hash = '#perfil'
-  else {
-    showView('perfil')
-    renderProfile()
+function importDismissKey(uid) {
+  return uid ? `getfit.import-dismissed.${uid}` : ''
+}
+
+function importWasDismissed(uid) {
+  const key = importDismissKey(uid)
+  if (!key) return false
+  try {
+    return localStorage.getItem(key) === '1'
+  } catch {
+    return false
   }
-  openAccountForm(form)
+}
+
+function jsonListLength(storage, key) {
+  try {
+    const data = JSON.parse(storage.getItem(key) || '[]')
+    return Array.isArray(data) ? data.length : 0
+  } catch {
+    return 0
+  }
+}
+
+function guestImportCandidates() {
+  return listUsers(localStorage, GUEST_SPACE).filter((user) => {
+    const keys = keysFor(user.id, GUEST_SPACE)
+    return jsonListLength(localStorage, keys.routines) >= 1
+      || jsonListLength(localStorage, keys.history) >= 1
+  })
+}
+
+function readAccessInput() {
+  const spaceId = readSpaceId(localStorage)
+  const accountSpace = !isGuestSpace(spaceId)
+  const profiles = accountSpace ? listUsers(localStorage, spaceId) : []
+  const meta = accountSpace ? loadMeta(localStorage, spaceId) : null
+  const activeId = meta?.activeUserId && profiles.some((user) => user.id === meta.activeUserId)
+    ? meta.activeUserId
+    : null
+  return {
+    signedIn: Boolean(getSignedInUser()),
+    accountSpace,
+    pull: accessPull,
+    profiles,
+    activeId,
+    guestImportable: guestImportCandidates().length > 0,
+    importDismissed: importWasDismissed(readSpaceUid(localStorage)),
+    bootResolved: accessBooted,
+    authBusy: accessAuthBusy,
+  }
+}
+
+function currentTrainingState() {
+  if (!store) return sessionState ? 'en-salida' : 'sin-rutinas'
+  const settings = store.getSettings()
+  return trainingState({
+    routines: store.list(),
+    week: activeWeekOf(settings),
+    sessionOpen: Boolean(sessionState),
+  })
+}
+
+function pullFromBoot(result) {
+  if (!result) return 'failed'
+  if (result.access === 'acceso') return 'ok'
+  if (result.offline) return 'failed'
+  if (result.configured === false) return 'ok'
+  if (result.ok === false) return 'failed'
+  return 'ok'
+}
+
+function noteBootResult(result) {
+  accessBooted = true
+  accessPull = pullFromBoot(result)
+}
+
+function releaseAccountChrome() {
+  dropInMemorySession()
+  for (const tag of [...reminderTimers.keys()]) cancelReminderTag(tag)
+  live = { ...emptyLive(), scheduledIds: [] }
+  historyFocus = null
+  profileGate = false
+}
+
+function ensureBoundProfile() {
+  const users = listUsers(localStorage)
+  if (!users.length) return
+  if (activeUserId && users.some((user) => user.id === activeUserId)) return
+  const meta = loadMeta(localStorage)
+  const preferred = users.find((user) => user.id === meta?.activeUserId) || users[0]
+  if (meta?.activeUserId !== preferred.id) setActiveUser(localStorage, preferred.id)
+  bindUser(preferred.id)
+  hydrateSessionFromActiveKeys()
+}
+
+function showAccesoConfirm(on) {
+  const panel = el('acceso-confirm')
+  const tabs = el('acceso-tabs')
+  if (panel) panel.hidden = !on
+  if (tabs) tabs.hidden = Boolean(on)
+  if (!on) return
+  openAccountForm('')
+}
+
+function paintAccessScreen(state) {
+  if (state === 'acceso') {
+    const confirm = el('acceso-confirm')
+    if (confirm?.hidden === false) return
+    const anyOpen = ['account-login', 'account-signup', 'account-recover'].some((id) => {
+      const form = el(id)
+      return form && !form.hidden
+    })
+    if (!anyOpen) openAccountForm('login')
+    return
+  }
+  if (state === 'importar') renderImportList()
+}
+
+function renderImportList() {
+  const host = el('import-list')
+  if (!host) return
+  host.replaceChildren()
+  for (const user of guestImportCandidates()) {
+    const label = document.createElement('label')
+    label.className = 'check-row'
+    const input = document.createElement('input')
+    input.type = 'checkbox'
+    input.checked = true
+    input.value = user.id
+    const text = document.createElement('span')
+    const name = document.createElement('b')
+    name.textContent = user.name || user.id
+    text.append(name)
+    label.append(input, text)
+    host.append(label)
+  }
+}
+
+async function confirmImport() {
+  const ids = [...document.querySelectorAll('#import-list input:checked')].map((input) => input.value).filter(Boolean)
+  const status = el('import-status')
+  if (!ids.length) {
+    if (status) status.textContent = 'Elegí al menos un perfil.'
+    return
+  }
+  const spaceId = readSpaceId(localStorage)
+  const beforeIds = new Set(listUsers(localStorage, spaceId).map((user) => user.id))
+  const client = await getClient()
+  const session = { user: getSignedInUser() }
+  const result = await importSelectedProfiles(localStorage, client, session, {
+    profileIds: ids,
+    sourceSpaceId: GUEST_SPACE,
+  })
+  if (!result?.ok) {
+    for (const user of listUsers(localStorage, readSpaceId(localStorage))) {
+      if (!beforeIds.has(user.id)) removeLocalProfile(localStorage, user.id, readSpaceId(localStorage))
+    }
+    if (status) status.textContent = 'No se pudo subir. Los entrenamientos sin cuenta siguen en este teléfono.'
+    renderImportList()
+    return
+  }
+  for (const id of ids) removeLocalProfile(localStorage, id, GUEST_SPACE)
+  if (status) status.textContent = ''
+  rebindFromMeta()
+  hydrateSessionFromActiveKeys()
+  restoreOrRoute()
+}
+
+function dismissImport() {
+  const uid = getSignedInUser()?.id || readSpaceUid(localStorage)
+  const key = importDismissKey(uid)
+  if (key) localStorage.setItem(key, '1')
+  restoreOrRoute()
+}
+
+async function retryAccess() {
+  accessAuthBusy = false
+  accessPull = 'pending'
+  accessBooted = false
+  route()
+  const result = await bootCuenta(cuentaCtx(), { onApplied: () => { rebindFromMeta() } })
+  noteBootResult(result)
+  rebindFromMeta()
+  restoreOrRoute()
 }
 
 function route() {
-  if (profileGate && !sessionState) {
-    showProfileGate()
-    return
-  }
-  hideProfileGate()
+  const { view, id } = parseHash()
   if (installGate && !sessionState) {
     syncSessionFab(false)
+    hideProfileGate()
     showView('instalar')
     renderInstall()
     return
   }
-  const { view, id } = parseHash()
   if (!sessionState && shouldShowOnboarding(localStorage) && view !== 'ajustes') {
+    hideProfileGate()
     if (view !== 'onboarding') setHash('#onboarding', true)
     showOnboardingScreen()
     return
   }
+  const state = accessState(readAccessInput())
+  if (state === 'elegir-perfil' || (state === 'app' && profileGate && !sessionState)) {
+    showProfileGate()
+    return
+  }
+  hideProfileGate()
+  if (state !== 'app') {
+    syncSessionFab(false)
+    showView(state)
+    paintAccessScreen(state)
+    return
+  }
+  ensureBoundProfile()
   if (sessionState) {
     if (SESSION_VIEWS.has(view)) {
       openSessionView(view, { replace: true })
@@ -798,7 +991,7 @@ function route() {
         showView('instalar')
         renderInstall()
       } else if (view === 'editor') {
-        openEditorOrGate(id)
+        openEditor(id)
       } else if (view === 'semana') {
         openWeekEditor(id)
       } else {
@@ -824,7 +1017,7 @@ function route() {
     return
   }
   if (view === 'editor') {
-    openEditorOrGate(id)
+    openEditor(id)
     return
   }
   if (view === 'semana') {
@@ -901,8 +1094,7 @@ function showOnboardingScreen() {
 }
 
 function finishOnboarding() {
-  markOnboardingSeen(localStorage)
-  setHash('#perfil', true)
+  markOnboardingSeen(localStorage, GUEST_SPACE)
   route()
 }
 
@@ -2311,7 +2503,7 @@ function renderHome() {
   const todayNote = el('today-done-note')
   if (todayNote) todayNote.hidden = !todayDone
   const startLabel = el('start-label')
-  if (startLabel) startLabel.textContent = todayDone ? 'Empezar otra' : 'Empezar salida'
+  if (startLabel) startLabel.textContent = todayDone ? 'Empezar otra' : 'Empezar'
   const dayRoutine = resolveStartRoutine()
   const cardio = cardioOf(dayRoutine)
   const strengthOnly = sessionModeOf(dayRoutine) === 'strength-only'
@@ -2357,6 +2549,42 @@ function renderHome() {
       setText(el('offer-copy'), 'Dos salidas cómodas y sin molestias. No se aplica solo. Las piernas siguen en semana 1 salvo que lo confirmes aparte.')
     }
   }
+  paintTrainingHome()
+}
+
+function paintTrainingHome() {
+  const state = currentTrainingState()
+  const box = el('hoy-empty')
+  const next = el('next-card')
+  const steps = el('h-steps')?.closest('.routine-list')
+  const foot = document.querySelector('[data-screen="hoy"] .home-foot')
+  const setup = state === 'sin-rutinas' || state === 'sin-semana'
+  if (box) box.hidden = !setup
+  if (next) next.hidden = setup || state === 'en-salida'
+  if (steps) steps.hidden = setup
+  if (foot) foot.hidden = setup
+  const title = el('hoy-empty-title')
+  const copy = el('hoy-empty-copy')
+  const primary = el('hoy-primary')
+  const secondary = el('hoy-secondary')
+  if (state === 'sin-rutinas') {
+    if (title) title.textContent = 'Todavía no hay rutinas'
+    if (copy) copy.textContent = 'Cuando haya una rutina, Hoy muestra la próxima sesión.'
+    if (primary) primary.textContent = 'Crear rutina'
+    if (secondary) {
+      secondary.hidden = false
+      secondary.textContent = 'Usar plantilla 30/90'
+    }
+  } else if (state === 'sin-semana') {
+    if (title) title.textContent = 'Falta armar la semana'
+    if (copy) copy.textContent = 'Hay rutinas en la biblioteca. Ninguna semana tiene días asignados.'
+    if (primary) primary.textContent = 'Armar semana'
+    if (secondary) {
+      secondary.hidden = false
+      secondary.textContent = 'Empezar sin semana'
+    }
+  }
+  syncPlayFab()
 }
 
 function routineAction(label, icon, onClick, { danger = false } = {}) {
@@ -2487,10 +2715,6 @@ function routineListItem(row, defaultId) {
     : `Marcar ${routine.name} como default`
   if (isDefault) markDefault.classList.add('ok')
   const copy = routineAction(`Duplicar ${routine.name}`, 'i-copy', () => {
-    if (!isSignedInAccount()) {
-      openAccountGate()
-      return
-    }
     store.duplicate(routine.id)
     renderRoutines()
   })
@@ -2529,7 +2753,9 @@ function renderRoutines() {
     host.append(heading, wrap)
     shown += rows.length
   }
-  if (!shown) {
+  const libraryEmpty = el('library-empty')
+  if (libraryEmpty) libraryEmpty.hidden = shown > 0 || routineFilter !== 'all'
+  if (!shown && routineFilter !== 'all') {
     const empty = document.createElement('p')
     empty.className = 'muted'
     empty.textContent = 'No hay rutinas para este filtro.'
@@ -2704,13 +2930,6 @@ async function refreshEditorCatalogResults(query) {
   const host = el('editor-ex-results')
   if (!host) return
   host.replaceChildren()
-  if (!isSignedInAccount()) {
-    const tip = document.createElement('p')
-    tip.className = 'muted'
-    tip.textContent = 'Entrá a tu cuenta para usar el catálogo.'
-    host.append(tip)
-    return
-  }
   const loading = document.createElement('p')
   loading.className = 'muted'
   loading.textContent = 'Buscando…'
@@ -2933,10 +3152,12 @@ function onEditorSubmit(event) {
       showEditorErrors(result.errors)
       updateEditorPreview()
       el('editor-form').querySelector('[aria-invalid="true"]')?.focus()
-    } else if (result.code === 'auth-required') {
-      openAccountGate()
     } else if (location.hash !== '#rutinas') location.hash = '#rutinas'
     else route()
+    return
+  }
+  if (editorId === 'nueva' && store.list().length === 1) {
+    openArmarSemana({ skipHome: true })
     return
   }
   if (location.hash !== '#rutinas') location.hash = '#rutinas'
@@ -3830,7 +4051,7 @@ function handleQuotaCta(kind) {
     return
   }
   closeDialogs()
-  openAccountGate()
+  route()
 }
 
 function restSeconds(value, unit) {
@@ -4226,6 +4447,21 @@ function openWeekEditor(id) {
   }
   weekEditorId = isNew ? 'nueva' : id
   showView('semana')
+  const backHref = weekSkipHome ? '#hoy' : '#rutina'
+  const backLabel = weekSkipHome ? 'Ahora no' : 'Semanas'
+  const clearSkip = () => { weekSkipHome = false }
+  const back = el('week-back')
+  if (back) {
+    back.href = backHref
+    back.onclick = clearSkip
+  }
+  setText(el('week-back-label'), backLabel)
+  const cancel = el('week-cancel')
+  if (cancel) {
+    cancel.href = backHref
+    cancel.textContent = weekSkipHome ? 'Ahora no' : 'Cancelar'
+    cancel.onclick = clearSkip
+  }
   setText(el('week-title'), isNew ? 'Nueva semana' : 'Editar semana')
   const del = el('week-delete')
   if (del) del.hidden = isNew || (settings.weeks || []).length <= 1
@@ -4258,7 +4494,8 @@ function saveWeekFromUi(event) {
       scheduleTime: draft.scheduleTime,
       assignments: draft.assignments,
     })
-    store.saveSettings({ weeks, activeWeekId: settings.activeWeekId || id })
+    const routineIds = store.list().map((routine) => routine.id)
+    store.saveSettings({ weeks, activeWeekId: nextActiveWeekId(settings, id, routineIds) })
   } else {
     const index = weeks.findIndex((item) => item.id === weekEditorId)
     if (index < 0) {
@@ -4275,7 +4512,26 @@ function saveWeekFromUi(event) {
     store.saveSettings({ weeks, activeWeekId: settings.activeWeekId })
   }
   applyReminderSync()
-  setHash('#rutina')
+  const nextHash = weekSkipHome ? '#hoy' : '#rutina'
+  weekSkipHome = false
+  if (location.hash === nextHash) route()
+  else setHash(nextHash)
+}
+
+function openArmarSemana({ skipHome = false } = {}) {
+  weekSkipHome = skipHome
+  const settings = store.getSettings()
+  const ids = store.list().map((routine) => routine.id)
+  const week = activeWeekOf(settings)
+  const target = week && !weekHasRoutineDay(week, ids) ? week.id : 'nueva'
+  const hash = `#semana/${encodeURIComponent(target)}`
+  if (location.hash === hash) openWeekEditor(target)
+  else setHash(hash)
+}
+
+function useTemplate3090() {
+  if (!store.get('s1')) store.resetSeeds(['s1'])
+  openArmarSemana({ skipHome: true })
 }
 
 function askDeleteWeek(id) {
@@ -4292,7 +4548,10 @@ function askDeleteWeek(id) {
 }
 
 function goNewWeek() {
-  setHash('#semana/nueva')
+  weekSkipHome = false
+  const hash = '#semana/nueva'
+  if (location.hash === hash) openWeekEditor('nueva')
+  else setHash(hash)
 }
 
 function hasActiveProfile() {
@@ -5353,6 +5612,13 @@ function onVisible() {
 }
 
 function restoreOrRoute() {
+  const state = accessState(readAccessInput())
+  if (state !== 'app') {
+    if (sessionState) releaseAccountChrome()
+    route()
+    return
+  }
+  ensureBoundProfile()
   live = { ...live, ...readLive() }
   const raw = readSessionRaw()
   const restored = raw ? session.restore(raw) : null
@@ -7061,22 +7327,29 @@ function paintResumeCard() {
   }
   setText(copy, `${detail} · ${clock}`)
   if (openBtn) {
-    const label = paused ? 'Reanudar' : 'Ir a la sesión'
     openBtn.replaceChildren()
-    openBtn.append(svgIcon('i-play'), document.createTextNode(label))
+    openBtn.append(svgIcon('i-play'), document.createTextNode('Continuar'))
   }
 }
 
 function syncPlayFab() {
   const play = el('tab-play')
   if (!play) return
-  const liveSession = Boolean(sessionState)
+  const state = currentTrainingState()
+  const liveSession = state === 'en-salida'
   play.classList.toggle('is-session', liveSession)
-  const label = liveSession ? sessionFabLabel() : 'Play, jornada de hoy'
+  const label = liveSession
+    ? 'Continuar'
+    : state === 'sin-rutinas'
+      ? 'Crear rutina'
+      : state === 'sin-semana'
+        ? 'Armar semana'
+        : 'Empezar'
   play.setAttribute('aria-label', label)
-  play.title = liveSession ? label : 'Play, jornada de hoy'
+  play.title = label
   const use = play.querySelector('use')
-  if (use) use.setAttribute('href', liveSession ? `#${sessionFabIcon()}` : '#i-play')
+  const icon = liveSession ? sessionFabIcon() : 'i-play'
+  if (use) use.setAttribute('href', `#${icon}`)
 }
 
 function paintOtherSessionBanner() {
@@ -7341,6 +7614,15 @@ function boot() {
       openSessionView(sessionTarget(), { replace: true })
       return
     }
+    const state = currentTrainingState()
+    if (state === 'sin-rutinas') {
+      openKindDialog()
+      return
+    }
+    if (state === 'sin-semana') {
+      openArmarSemana()
+      return
+    }
     openJornadaDialog()
   })
   el('dlg-start')?.addEventListener('click', startSession)
@@ -7491,10 +7773,6 @@ function boot() {
     renderRoutines()
   })
   const goNewRoutine = () => {
-    if (!isSignedInAccount()) {
-      openAccountGate()
-      return
-    }
     openDialog('dlg-kind')
   }
   el('new-routine')?.addEventListener('click', goNewRoutine)
@@ -7513,10 +7791,6 @@ function boot() {
     updateEditorPreview()
   })
   el('editor-ex-add')?.addEventListener('click', () => {
-    if (!isSignedInAccount()) {
-      openAccountGate()
-      return
-    }
     setEditorPickerOpen(true)
   })
   el('editor-ex-picker-close')?.addEventListener('click', () => setEditorPickerOpen(false))
@@ -7719,17 +7993,44 @@ function boot() {
     routineFilter = chip.dataset.routineFilter || 'all'
     renderRoutines()
   })
-  el('gate-signup')?.addEventListener('click', () => {
-    getExerciseQuota({ storage: localStorage }).markPendingKind('registered')
-    goToAccountForm('signup')
+  document.querySelectorAll('[data-acceso]').forEach((button) => {
+    button.addEventListener('click', () => {
+      showAccesoConfirm(false)
+      openAccountForm(button.dataset.acceso)
+      document.querySelectorAll('[data-acceso]').forEach((tab) => {
+        if (tab === button) tab.setAttribute('aria-current', 'true')
+        else tab.removeAttribute('aria-current')
+      })
+    })
   })
-  el('gate-trial')?.addEventListener('click', () => {
-    getExerciseQuota({ storage: localStorage }).markPendingKind('trial')
-    goToAccountForm('signup')
+  el('access-retry')?.addEventListener('click', () => {
+    void withBusy(el('access-retry'), () => retryAccess())
   })
-  el('gate-login')?.addEventListener('click', () => {
-    getExerciseQuota({ storage: localStorage }).clearPendingKind()
-    goToAccountForm('login')
+  el('import-go')?.addEventListener('click', () => {
+    void withBusy(el('import-go'), () => confirmImport())
+  })
+  el('import-skip')?.addEventListener('click', () => dismissImport())
+  el('crear-perfil-form')?.addEventListener('submit', (event) => {
+    event.preventDefault()
+    const theme = document.querySelector('input[name="crear-color"]:checked')?.value || 'lima'
+    void withBusy(event.currentTarget, () => {
+      onCreateProfile(el('crear-perfil-name')?.value, {
+        select: true,
+        statusId: 'crear-perfil-status',
+        inputId: 'crear-perfil-name',
+        theme,
+      })
+    })
+  })
+  el('hoy-primary')?.addEventListener('click', () => {
+    const state = currentTrainingState()
+    if (state === 'sin-semana') openArmarSemana()
+    else openKindDialog()
+  })
+  el('hoy-secondary')?.addEventListener('click', () => {
+    const state = currentTrainingState()
+    if (state === 'sin-semana') openJornadaDialog()
+    else useTemplate3090()
   })
   el('generate-password')?.addEventListener('click', () => {
     const field = el('signup-password')
@@ -7743,6 +8044,8 @@ function boot() {
     const form = event.currentTarget
     getExerciseQuota({ storage: localStorage }).clearPendingKind()
     void withBusy(form, async () => {
+      accessAuthBusy = true
+      route()
       setAccountStatus('Entrando…')
       const result = await cuentaSignIn(form.elements.email?.value, form.elements.password?.value, cuentaCtx())
       applyAuthResult(result, form)
@@ -7752,10 +8055,12 @@ function boot() {
     event.preventDefault()
     const form = event.currentTarget
     void withBusy(form, async () => {
+      accessAuthBusy = true
+      route()
       setAccountStatus('Creando la cuenta…')
       const result = await cuentaSignUp(form.elements.email?.value, form.elements.password?.value, {
         ...cuentaCtx(),
-        accountKind: getExerciseQuota({ storage: localStorage }).getPendingKind() || 'registered',
+        accountKind: 'registered',
       })
       applyAuthResult(result, form)
     })
@@ -7782,6 +8087,10 @@ function boot() {
   el('account-signout')?.addEventListener('click', () => {
     void withBusy(el('account-signout'), async () => {
       await cuentaSignOut()
+      accessAuthBusy = false
+      accessBooted = true
+      accessPull = 'ok'
+      releaseAccountChrome()
       rebindFromMeta()
       restoreOrRoute()
       renderCuenta()
@@ -7958,8 +8267,12 @@ function boot() {
   window.addEventListener('hashchange', () => {
     route()
   })
+  accessPull = 'pending'
+  accessBooted = false
+  restoreOrRoute()
   void (async () => {
-    await bootCuenta(cuentaCtx(), { onApplied: () => { rebindFromMeta() } })
+    const result = await bootCuenta(cuentaCtx(), { onApplied: () => { rebindFromMeta() } })
+    noteBootResult(result)
     rebindFromMeta()
     restoreOrRoute()
     if (!openRecovery) return

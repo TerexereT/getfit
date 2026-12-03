@@ -590,16 +590,18 @@ export function createStore(storage, keys = STORAGE_KEYS) {
     })
   }
 
-  function resetSeeds() {
+  function resetSeeds(onlyIds) {
     const before = domainFingerprint()
-    // Partir de la biblioteca actual (si hay) o de cero; no pasar por list() vacío.
     const routines = (readRawRoutines() || []).map(cloneRoutine)
+    const allow = Array.isArray(onlyIds) ? new Set(onlyIds) : null
+    let added = false
     for (const seed of SEED_ROUTINES) {
-      const copy = cloneRoutine(seed)
-      const index = routines.findIndex((routine) => routine.id === seed.id)
-      if (index >= 0) routines[index] = copy
-      else routines.push(copy)
+      if (allow && !allow.has(seed.id)) continue
+      if (routines.some((routine) => routine.id === seed.id)) continue
+      routines.push(cloneRoutine(seed))
+      added = true
     }
+    if (!added) return list()
     writeRoutines(routines)
     bumpIfChanged(before)
     return list()

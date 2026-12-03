@@ -4,6 +4,7 @@ import { STORAGE_KEYS } from '../src/config.js'
 import { GENERIC_PLAN } from '../src/plan.js'
 import { SEED_ROUTINES, kindOf } from '../src/routine.js'
 import { createStore, validateRoutine, resolveRoutineIdForDay, activeWeekOf, validateWeek } from '../src/store.js'
+import { nextActiveWeekId, trainingState } from '../src/appState.js'
 
 function memory(initial = {}) {
   const data = new Map(Object.entries(initial))
@@ -168,7 +169,7 @@ test('B6 al borrar la rutina seleccionada queda la primera restante', () => {
   assert.equal(store.getSettings().selectedRoutineId, 's2')
 })
 
-test('B7 resetSeeds restaura s1 y s2 y conserva las rutinas propias', () => {
+test('B7 resetSeeds agrega las plantillas que faltan y no pisa las existentes', () => {
   const { store } = seededStore()
   const created = store.create(valid({ name: 'Mía', jogSec: 20 }))
   assert.equal(store.update('s1', valid({ name: 'Cambiada', jogSec: 60 })).ok, true)
@@ -177,7 +178,8 @@ test('B7 resetSeeds restaura s1 y s2 y conserva las rutinas propias', () => {
   const list = store.list()
   const s1 = list.find((routine) => routine.id === 's1')
   const s2 = list.find((routine) => routine.id === 's2')
-  assert.deepEqual(s1, SEED_ROUTINES[0])
+  assert.equal(s1.name, 'Cambiada')
+  assert.equal(s1.jogSec, 60)
   assert.deepEqual(s2, SEED_ROUTINES[1])
   const own = list.find((routine) => routine.id === created.routine.id)
   assert.equal(own.name, 'Mía')
@@ -766,5 +768,39 @@ test('rename Semana 1/2 a Intervalos queda en memoria y no se escribe', () => {
   assert.equal(listed.find((routine) => routine.id === 's1').name, 'Intervalos 30/90')
   assert.equal(listed.find((routine) => routine.id === 's2').name, 'Intervalos 45/90')
   assert.equal(storage.getItem(STORAGE_KEYS.routines), raw)
+})
+
+test('perfil nuevo: plantilla 30/90, semana y queda listo para empezar', () => {
+  const store = createStore(memory())
+  const stateOf = () => trainingState({
+    routines: store.list(),
+    week: activeWeekOf(store.getSettings()),
+    sessionOpen: false,
+  })
+  assert.equal(stateOf(), 'sin-rutinas')
+  store.resetSeeds(['s1'])
+  assert.deepEqual(store.list().map((routine) => routine.id), ['s1'])
+  assert.equal(store.list().find((routine) => routine.id === 's2'), undefined)
+  assert.equal(stateOf(), 'sin-semana')
+  assert.equal(trainingState({
+    routines: store.list(),
+    week: { id: 'w-seed', assignments: {} },
+    sessionOpen: false,
+  }), 'sin-semana')
+  const id = 'w-nueva'
+  const settings = store.getSettings()
+  const activeWeekId = nextActiveWeekId(settings, id, store.list().map((routine) => routine.id))
+  store.saveSettings({
+    weeks: [{ id, name: 'Semana', goal: '', scheduleTime: '16:30', assignments: { 1: 's1' } }],
+    activeWeekId,
+  })
+  const saved = store.getSettings()
+  assert.equal(saved.activeWeekId, id)
+  assert.equal(stateOf(), 'listo')
+  assert.equal(trainingState({
+    routines: store.list(),
+    week: activeWeekOf(saved),
+    sessionOpen: true,
+  }), 'en-salida')
 })
 

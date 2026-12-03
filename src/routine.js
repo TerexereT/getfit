@@ -20,7 +20,7 @@ function withCardioAliases(id, name, cardio, strength = null) {
 const CARDIO_L1 = { warmupSec: 300, jogSec: 30, walkSec: 90, blocks: 4, cooldownSec: null }
 const CARDIO_L2 = { warmupSec: 300, jogSec: 45, walkSec: 90, blocks: 4, cooldownSec: null }
 
-/** Plantillas genéricas de cardio. Entran solo por `resetSeeds`, no al leer. */
+/** Plantillas genéricas de cardio. Entran solo si faltan (`resetSeeds`), no al leer ni al reemplazar. */
 export const SEED_ROUTINES = [
   withCardioAliases('s1', 'Intervalos 30/90', CARDIO_L1),
   withCardioAliases('s2', 'Intervalos 45/90', CARDIO_L2),

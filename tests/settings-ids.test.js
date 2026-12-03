@@ -178,14 +178,19 @@ test('Tabbar de 5 y diálogo de jornada', () => {
   assert.match(html, /id="dlg-jornada"/)
   assert.match(html, /id="dlg-start"/)
   assert.match(html, /id="dlg-walk"/)
-  assert.match(html, /id="dlg-account-gate"/)
+  assert.doesNotMatch(html, /id="dlg-account-gate"/)
   assert.match(html, /id="dlg-exercise-help"/)
   assert.match(html, /id="exercise-help-sheet"/)
   assert.match(html, /id="dlg-exercise-search"/)
   assert.match(html, /id="exercise-search-sheet"/)
-  assert.match(html, /id="gate-signup"/)
-  assert.match(html, /id="gate-trial"/)
-  assert.match(html, /id="gate-login"/)
+  assert.doesNotMatch(html, /id="gate-signup"/)
+  assert.doesNotMatch(html, /id="gate-trial"/)
+  assert.doesNotMatch(html, /id="gate-login"/)
+  assert.match(html, /data-screen="acceso"/)
+  assert.match(html, /data-screen="cargando"/)
+  assert.match(html, /data-screen="sin-conexion"/)
+  assert.match(html, /data-screen="importar"/)
+  assert.match(html, /data-screen="crear-perfil"/)
   assert.match(html, /id="new-routine"/)
   assert.match(html, /id="start"/)
   assert.match(html, /id="start-label"/)
@@ -281,10 +286,12 @@ test('Perfil tiene cuenta, perfiles, rutinas, historial y datos al pie', () => {
   assert.ok(html.includes('id="profile-create-email"'))
   assert.ok(html.includes('name="profile-kind"'))
   assert.ok(perfil.includes('id="cuenta-status"'))
-  assert.ok(perfil.includes('id="cuenta-setup"'))
-  assert.ok(perfil.includes('id="account-login"'))
-  assert.ok(perfil.includes('id="account-signup"'))
-  assert.ok(perfil.includes('id="account-recover"'))
+  assert.ok(perfil.includes('id="account-address"'))
+  assert.ok(perfil.includes('id="account-signout"'))
+  assert.ok(perfil.includes('Cambiar contraseña'))
+  assert.ok(perfil.includes('Cerrar sesión'))
+  assert.doesNotMatch(perfil, /id="cuenta-setup"/)
+  assert.doesNotMatch(perfil, /supabase\.public\.js/)
   assert.ok(perfil.includes('id="account-password"'))
   assert.ok(perfil.includes('id="profile-training"'))
   assert.ok(perfil.includes('id="profile-recent"'))
@@ -305,7 +312,7 @@ test('Perfil tiene cuenta, perfiles, rutinas, historial y datos al pie', () => {
 })
 
 test('Formularios de cuenta: ids, name, labels, autocomplete y submit nativo', () => {
-  const perfil = section('perfil')
+  const perfil = section('acceso')
   for (const [formId, emailId, passId, passAuto] of [
     ['account-login', 'login-email', 'login-password', 'current-password'],
     ['account-signup', 'signup-email', 'signup-password', 'new-password'],
@@ -330,7 +337,7 @@ test('Formularios de cuenta: ids, name, labels, autocomplete y submit nativo', (
   assert.match(recover, /id="recover-email"/)
   assert.match(recover, /autocomplete="username"/)
   assert.match(recover, /type="submit"/)
-  const password = perfil.match(/<form id="account-password"[\s\S]*?<\/form>/)[0]
+  const password = section('perfil').match(/<form id="account-password"[\s\S]*?<\/form>/)[0]
   assert.match(password, /method="post"/)
   assert.match(password, /id="new-password"/)
   assert.match(password, /autocomplete="new-password"/)

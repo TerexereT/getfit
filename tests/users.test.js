@@ -326,3 +326,19 @@ test('copyProfileDomain no pisa plan titular con GENERIC del guest', () => {
     JSON.parse(JSON.stringify(GENERIC_PLAN)),
   )
 })
+
+test('entrar a una cuenta no borra el perfil sin cuenta del teléfono', () => {
+  const storage = memory()
+  const guest = createUser(storage, 'Mi perfil')
+  assert.equal(guest.ok, true)
+  const keys = keysFor(guest.user.id)
+  storage.setItem(keys.routines, JSON.stringify([{ id: 'r1', name: 'Local' }]))
+  storage.setItem(keys.history, JSON.stringify([{ id: 'h1' }]))
+  setAccountContext(storage, 'uid-nueva')
+  assert.equal(listUsers(storage).length, 0)
+  setGuestContext(storage)
+  const again = listUsers(storage)
+  assert.deepEqual(again.map((user) => user.id), [guest.user.id])
+  assert.equal(JSON.parse(storage.getItem(keys.routines)).length, 1)
+  assert.equal(JSON.parse(storage.getItem(keys.history)).length, 1)
+})

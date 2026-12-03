@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   ACCOUNT_KIND,
   ACCOUNT_KIND_META_KEY,
@@ -241,4 +244,14 @@ test('email titular no tiene tope ni consume usos', () => {
   assert.equal(q.getStatus().canConsume, true)
   const persisted = JSON.parse(storage.getItem(EXERCISE_QUOTA_STORAGE_KEY))
   assert.equal(persisted.accounts['owner-uid']?.used ?? 0, 0)
+})
+
+test('el cupo sigue en la cuenta y la app ya no abre el gate por falta de cuenta', () => {
+  const app = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'app.js'), 'utf8')
+  assert.equal(quotaLimitFor('guest'), 0)
+  assert.equal(quotaLimitFor('trial'), 1)
+  assert.equal(quotaLimitFor('registered'), 3)
+  assert.doesNotMatch(app, /openAccountGate/)
+  assert.doesNotMatch(app, /dlg-account-gate/)
+  assert.doesNotMatch(app, /gate-signup/)
 })

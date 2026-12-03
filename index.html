@@ -181,10 +181,105 @@
     </div>
   </section>
 
+  <section class="screen scroll" data-screen="acceso" aria-label="Acceso" hidden>
+    <p class="eyebrow">getFit</p>
+    <h1 class="h1" id="acceso-title">Entrá a tu cuenta</h1>
+    <div class="seg" id="acceso-tabs" role="tablist" aria-label="Forma de acceso">
+      <button type="button" id="acceso-tab-login" data-acceso="login" aria-current="true">Entrar</button>
+      <button type="button" id="acceso-tab-signup" data-acceso="signup">Registrar</button>
+      <button type="button" id="acceso-tab-recover" data-acceso="recover">Recuperar</button>
+    </div>
+    <form id="account-login" class="form-stack" method="post" action="#" aria-label="Entrar">
+      <label for="login-email">Correo
+        <input class="input" id="login-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" enterkeyhint="next" required>
+      </label>
+      <label for="login-password">Contraseña
+        <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" autocapitalize="off" enterkeyhint="go" required>
+      </label>
+      <button class="btn primary block" type="submit" id="cuenta-in">Entrar</button>
+    </form>
+    <form id="account-signup" class="form-stack" method="post" action="#" aria-label="Crear cuenta" hidden>
+      <label for="signup-email">Correo
+        <input class="input" id="signup-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" enterkeyhint="next" required>
+      </label>
+      <label for="signup-password">Contraseña
+        <input class="input" id="signup-password" name="password" type="password" autocomplete="new-password" autocapitalize="off" minlength="8" enterkeyhint="next" required>
+      </label>
+      <p class="set-help">Mínimo 8 caracteres.</p>
+      <button class="btn" type="button" id="generate-password">Generar contraseña</button>
+      <button class="btn primary block" type="submit" id="cuenta-up">Crear cuenta</button>
+    </form>
+    <form id="account-recover" class="form-stack" method="post" action="#" aria-label="Recuperar contraseña" hidden>
+      <p class="lead">Te mandamos un enlace para elegir una contraseña nueva.</p>
+      <label for="recover-email">Correo
+        <input class="input" id="recover-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" enterkeyhint="send" required>
+      </label>
+      <button class="btn primary block" type="submit" id="cuenta-recover">Enviar enlace</button>
+    </form>
+    <div id="acceso-confirm" hidden>
+      <h2 class="h1">Revisá el correo</h2>
+      <p class="lead">Te mandamos un enlace para confirmar la cuenta. Abrí el mail y volvé a entrar.</p>
+    </div>
+    <p class="account-feedback" data-account-status aria-live="polite"></p>
+  </section>
+
+  <section class="screen scroll" data-screen="cargando" aria-label="Cargando" hidden>
+    <h1 class="h1">Sincronizando</h1>
+    <p class="lead" role="status">Estamos bajando los perfiles de tu cuenta.</p>
+  </section>
+
+  <section class="screen scroll" data-screen="sin-conexion" aria-label="Sin conexión" hidden>
+    <p class="eyebrow">Cuenta</p>
+    <h1 class="h1">Sin conexión</h1>
+    <p class="lead">No pudimos bajar los perfiles y en este teléfono todavía no hay ninguno de esta cuenta.</p>
+    <p class="set-help">Cuando vuelva la conexión, reintentá. Los datos de otras cuentas de este teléfono siguen guardados.</p>
+    <button class="btn primary block" type="button" id="access-retry">Reintentar</button>
+  </section>
+
+  <section class="screen scroll" data-screen="importar" aria-label="Importar" hidden>
+    <p class="eyebrow">Este teléfono</p>
+    <h1 class="h1">Importar</h1>
+    <p class="lead">Hay entrenamientos sin cuenta. Elegí qué traer a esta cuenta, que todavía no tiene perfiles.</p>
+    <div class="stack" id="import-list"></div>
+    <p class="set-help" id="import-status" aria-live="polite"></p>
+    <div class="cta-stack">
+      <button class="btn ghost block" type="button" id="import-skip">Empezar de cero</button>
+      <button class="btn primary block" type="button" id="import-go">Importar</button>
+    </div>
+  </section>
+
+  <section class="screen scroll" data-screen="crear-perfil" aria-label="Crear perfil" hidden>
+    <p class="eyebrow">Cuenta nueva</p>
+    <h1 class="h1">Crear perfil</h1>
+    <p class="lead">Hace falta un perfil para entrenar. No se puede saltear.</p>
+    <form id="crear-perfil-form" class="form-stack" method="post" action="#">
+      <label for="crear-perfil-name">Nombre
+        <input class="input" id="crear-perfil-name" name="name" required maxlength="40" autocomplete="nickname" autocapitalize="words" enterkeyhint="done">
+      </label>
+      <fieldset class="seg theme-options" id="crear-perfil-colors">
+        <legend class="eyebrow">Color</legend>
+        <label><input type="radio" name="crear-color" value="lima" checked>Lima</label>
+        <label><input type="radio" name="crear-color" value="rosa">Rosa</label>
+        <label><input type="radio" name="crear-color" value="azul">Azul</label>
+        <label><input type="radio" name="crear-color" value="rojo">Rojo</label>
+      </fieldset>
+      <button class="btn primary block" type="submit" id="crear-perfil-go">Crear perfil</button>
+      <p class="set-help" id="crear-perfil-status" aria-live="polite"></p>
+    </form>
+  </section>
+
   <section class="screen scroll has-tabs" data-screen="hoy" aria-label="Hoy" hidden>
     <div class="brand">
       <svg aria-hidden="true"><use href="#i-runner"/></svg>
       <div><b id="brand-name"></b></div>
+    </div>
+    <div class="empty card" id="hoy-empty" hidden>
+      <h3 id="hoy-empty-title">Todavía no hay rutinas</h3>
+      <p id="hoy-empty-copy">Cuando haya una rutina, Hoy muestra la próxima sesión.</p>
+      <div class="cta-stack">
+        <button class="btn ghost block" type="button" id="hoy-secondary">Usar plantilla 30/90</button>
+        <button class="btn primary xl block" type="button" id="hoy-primary">Crear rutina</button>
+      </div>
     </div>
     <div class="note" id="manual-banner" hidden>
       <svg aria-hidden="true"><use href="#i-info"/></svg>
@@ -439,9 +534,13 @@
       </div>
     </div>
     <div id="routine-list"></div>
+    <div class="empty" id="library-empty" hidden>
+      <h3>Todavía no hay rutinas</h3>
+      <p>Creá una o partí de una plantilla. No hay nada precargado.</p>
+    </div>
     <div class="list-foot">
-      <button class="btn primary block" type="button" id="new-routine"><svg aria-hidden="true"><use href="#i-plus"/></svg>Nueva rutina</button>
-      <button class="btn ghost block" type="button" id="restore-seeds">Restaurar predefinidas</button>
+      <button class="btn primary block" type="button" id="new-routine"><svg aria-hidden="true"><use href="#i-plus"/></svg>Crear rutina</button>
+      <button class="btn ghost block" type="button" id="restore-seeds">Agregar plantillas</button>
     </div>
     <p class="set-help" id="library-foot-help">Al crear elegís solo cardio / solo fuerza / ambas. El ✓ es default para días sin asignación; la semana activa manda.</p>
   </section>
@@ -577,7 +676,7 @@
 
   <section class="screen scroll has-tabs" data-screen="semana" aria-label="Editor de semana" hidden>
     <div class="page-top">
-      <a class="back" href="#rutina" id="week-back"><svg aria-hidden="true"><use href="#i-back"/></svg>Semanas</a>
+      <a class="back" href="#rutina" id="week-back"><svg aria-hidden="true"><use href="#i-back"/></svg><span id="week-back-label">Semanas</span></a>
       <span style="flex:1"></span>
       <button class="btn danger" type="button" id="week-delete"><svg aria-hidden="true"><use href="#i-trash"/></svg>Eliminar</button>
     </div>
@@ -618,7 +717,7 @@
         <p class="set-help" id="reminders-status"></p>
       </div>
       <div class="sticky-actions">
-        <a class="btn" href="#rutina">Cancelar</a>
+        <a class="btn" href="#rutina" id="week-cancel">Cancelar</a>
         <button class="btn primary" type="submit" id="week-save">Guardar semana</button>
       </div>
     </form>
@@ -634,57 +733,19 @@
     <div class="profile-layout">
       <div aria-labelledby="account-title">
         <h2 id="account-title">Cuenta</h2>
-        <div class="set-card card glass glow" id="cuenta-card">
-          <div class="account-header">
-            <svg aria-hidden="true"><use href="#i-cloud"/></svg>
-            <div>
-              <div class="set-title" id="account-state">Sin sesión</div>
-              <p class="set-help" id="account-help">Podés entrenar con tus perfiles locales.</p>
-            </div>
-          </div>
+        <div class="set-card card glass glow" id="cuenta-card" hidden>
           <p class="account-address" id="account-address" hidden></p>
-          <p class="set-help" id="cuenta-setup">Faltan la URL y la anon key de Supabase. Pegálas en <code>src/supabase.public.js</code>. Sin eso la app sigue en este teléfono.</p>
-          <div class="account-actions" id="account-guest" hidden>
-            <button class="btn" type="button" data-account-form="login">Entrar</button>
-            <button class="btn primary" type="button" data-account-form="signup">Crear cuenta</button>
-            <button class="btn ghost wide" type="button" data-account-form="recover">Recuperar contraseña</button>
-          </div>
-          <div class="account-actions" id="account-member" hidden>
+          <div class="account-actions" id="account-member">
             <button class="btn" type="button" data-account-form="password">Cambiar contraseña</button>
             <button class="btn ghost" type="button" id="account-signout">Cerrar sesión</button>
           </div>
-          <form id="account-login" class="form-stack" method="post" action="#" aria-label="Entrar" hidden>
-            <label for="login-email">Correo
-              <input class="input" id="login-email" name="email" type="email" autocomplete="username" inputmode="email" required>
-            </label>
-            <label for="login-password">Contraseña
-              <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required>
-            </label>
-            <button class="btn primary" type="submit" id="cuenta-in">Entrar</button>
-          </form>
-          <form id="account-signup" class="form-stack" method="post" action="#" aria-label="Crear cuenta" hidden>
-            <label for="signup-email">Correo
-              <input class="input" id="signup-email" name="email" type="email" autocomplete="username" inputmode="email" required>
-            </label>
-            <label for="signup-password">Contraseña
-              <input class="input" id="signup-password" name="password" type="password" autocomplete="new-password" minlength="8" required>
-            </label>
-            <button class="btn" type="button" id="generate-password">Generar contraseña</button>
-            <button class="btn primary" type="submit" id="cuenta-up">Crear cuenta</button>
-          </form>
-          <form id="account-recover" class="form-stack" method="post" action="#" aria-label="Recuperar contraseña" hidden>
-            <label for="recover-email">Correo
-              <input class="input" id="recover-email" name="email" type="email" autocomplete="username" inputmode="email" required>
-            </label>
-            <button class="btn primary" type="submit" id="cuenta-recover">Enviar enlace</button>
-          </form>
           <form id="account-password" class="form-stack" method="post" action="#" aria-label="Cambiar contraseña" hidden>
             <label for="new-password">Contraseña nueva
               <input class="input" id="new-password" name="password" type="password" autocomplete="new-password" minlength="8" required>
             </label>
             <button class="btn primary" type="submit" id="cuenta-password-save">Guardar contraseña</button>
           </form>
-          <p class="account-feedback" id="cuenta-status" aria-live="polite"></p>
+          <p class="account-feedback" id="cuenta-status" data-account-status aria-live="polite"></p>
         </div>
       </div>
       <div aria-labelledby="profiles-title">
@@ -1016,7 +1077,7 @@
 <div class="modal" id="dlg-delete" role="dialog" aria-modal="true" aria-labelledby="dlg-del-t" hidden>
   <div class="modal-card">
     <h2 id="dlg-del-t">¿Eliminar la rutina?</h2>
-    <p>No se puede deshacer. Las rutinas predefinidas vuelven con «Restaurar predefinidas».</p>
+    <p>No se puede deshacer. Las plantillas que falten vuelven con «Agregar plantillas».</p>
     <div class="dlg-actions">
       <button class="btn" type="button" data-close>Cancelar</button>
       <button class="btn danger-fill" type="button" id="delete-confirm">Eliminar</button>
@@ -1128,25 +1189,6 @@
     <p>Tiene que quedar al menos una. Puedes editarla o duplicarla.</p>
     <div class="dlg-actions one">
       <button class="btn" type="button" data-close>Entendido</button>
-    </div>
-  </div>
-</div>
-<div class="modal" id="dlg-account-gate" role="dialog" aria-modal="true" aria-labelledby="dlg-account-gate-t" aria-describedby="dlg-account-gate-copy" hidden>
-  <div class="modal-card glass">
-    <span class="eyebrow">Cuenta getFit</span>
-    <h2 id="dlg-account-gate-t">Registrate para crear rutinas</h2>
-    <p id="dlg-account-gate-copy">Las rutinas a medida y la asistencia de ejercicios quedan para cuentas. Estamos en desarrollo: el cupo de la biblioteca es chico.</p>
-    <ul class="benefit-list">
-      <li><span class="dot" aria-hidden="true"></span><span>Crear y guardar tus propias rutinas</span></li>
-      <li><span class="dot" aria-hidden="true"></span><span>Cuenta de prueba: 1 petición a la biblioteca</span></li>
-      <li><span class="dot" aria-hidden="true"></span><span>Cuenta registrada: hasta 3 peticiones</span></li>
-    </ul>
-    <p class="alert-soon">Más adelante vas a ver planes con más beneficios. Por ahora el registro también nos ayuda a contar usuarios.</p>
-    <div class="dlg-actions stack">
-      <button class="btn primary block" type="button" id="gate-signup">Crear cuenta (registrado · 3)</button>
-      <button class="btn ghost block" type="button" id="gate-trial">Probar con cuenta de prueba (1)</button>
-      <button class="btn ghost block" type="button" id="gate-login">Ya tengo cuenta</button>
-      <button class="btn ghost block" type="button" data-close>Ahora no</button>
     </div>
   </div>
 </div>
