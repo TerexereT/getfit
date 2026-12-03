@@ -446,8 +446,14 @@ export function createStore(storage, keys = STORAGE_KEYS) {
     }
   }
 
+  function loadPersistedRoutines() {
+    const found = readRawRoutines()
+    return found ? JSON.parse(JSON.stringify(found)) : []
+  }
+
+  /** Persiste la forma dada. No aplica rename ni nested de lectura. */
   function writeRoutines(routines) {
-    storage.setItem(keys.routines, JSON.stringify(routines.map(cloneRoutine)))
+    storage.setItem(keys.routines, JSON.stringify(routines))
   }
 
   function ensureOwnedStrength(routines) {
@@ -502,7 +508,7 @@ export function createStore(storage, keys = STORAGE_KEYS) {
     const result = validateRoutine(data)
     if (!result.ok) return { ok: false, errors: result.errors }
     const before = domainFingerprint()
-    const routines = list()
+    const routines = loadPersistedRoutines()
     const routine = { ...fieldsOf(data), id: newId(routines) }
     routines.push(routine)
     writeRoutines(routines)
@@ -512,7 +518,7 @@ export function createStore(storage, keys = STORAGE_KEYS) {
 
   function update(id, data) {
     const before = domainFingerprint()
-    const routines = list()
+    const routines = loadPersistedRoutines()
     const index = routines.findIndex((routine) => routine.id === id)
     if (index < 0) return { ok: false, error: 'Rutina no encontrada' }
     // Drafts planos del editor (solo intervalos) no mandan `strength`: conservar la parte existente.
@@ -566,14 +572,14 @@ export function createStore(storage, keys = STORAGE_KEYS) {
   }
 
   function remove(id) {
-    const routines = list()
+    const routines = loadPersistedRoutines()
     if (!routines.some((routine) => routine.id === id)) {
       return { ok: false, error: 'Rutina no encontrada' }
     }
     const before = domainFingerprint()
     const next = routines.filter((routine) => routine.id === id ? false : true)
     writeRoutines(next)
-    writeSettings(sanitizeSettings(readSettings(), next))
+    writeSettings(sanitizeSettings(readSettings(), list()))
     bumpIfChanged(before)
     return { ok: true }
   }
@@ -592,7 +598,7 @@ export function createStore(storage, keys = STORAGE_KEYS) {
 
   function resetSeeds(onlyIds) {
     const before = domainFingerprint()
-    const routines = (readRawRoutines() || []).map(cloneRoutine)
+    const routines = loadPersistedRoutines()
     const allow = Array.isArray(onlyIds) ? new Set(onlyIds) : null
     let added = false
     for (const seed of SEED_ROUTINES) {
