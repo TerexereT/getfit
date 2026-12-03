@@ -52,7 +52,7 @@
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<svg class="u-1" width="0" height="0" aria-hidden="true">
   <defs>
     <symbol id="i-runner" viewBox="0 0 24 24"><circle cx="15.5" cy="4.5" r="2"/><path d="M12 8.5l-3.5 2.5 2 2.5-2.5 5M12 8.5l4 2.5 3-1M10.5 13.5l3.5 2 .5 4.5M9 9.5l-3.5 1"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" fill="currentColor"/></symbol>
@@ -102,7 +102,7 @@
       <svg aria-hidden="true"><use href="#i-runner"/></svg>
       <div><b id="install-brand"></b><small>Trote y caminata por intervalos</small></div>
     </div>
-    <h1 class="h1 big" id="install-title">Instálala para usarla como app</h1>
+    <h1 class="h1 big" id="install-title">Instalá getFit para usarla como app</h1>
     <p class="lead">Así abre a pantalla completa, funciona sin conexión y los pitidos se comportan mejor.</p>
     <ol class="steps" id="install-steps"></ol>
     <button class="btn primary xl block" type="button" id="install-native" hidden><svg aria-hidden="true"><use href="#i-down"/></svg>Instalar</button>
@@ -159,11 +159,11 @@
       </article>
       <article class="onboarding-slide" data-onb-slide hidden>
         <h1>Perfiles y cuenta</h1>
-        <p class="muted">En getFit, cada perfil tiene su propia rutina e historial. La cuenta sirve para sincronizar tus datos.</p>
+        <p class="muted">Cada perfil tiene su rutina y su historial. La cuenta los sincroniza entre teléfonos.</p>
         <div class="onb-preview glass">
-          <h2>Tu perfil de prueba</h2>
-          <div class="onb-preview-row"><b class="onb-mark" aria-hidden="true">A</b> Ana <small>Rutina inicial</small></div>
-          <p class="muted">Podés probar la sesión de Ana sin iniciar sesión.</p>
+          <h2>Tu perfil</h2>
+          <div class="onb-preview-row"><b class="onb-mark" aria-hidden="true">1</b> Perfil <small>Rutina e historial</small></div>
+          <p class="muted">Hace falta una cuenta para entrenar. El perfil se crea al entrar.</p>
         </div>
       </article>
     </div>
@@ -195,7 +195,10 @@
         <input class="input" id="login-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" enterkeyhint="next" required>
       </label>
       <label for="login-password">Contraseña
-        <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" autocapitalize="off" enterkeyhint="go" required>
+        <span class="field-pw">
+          <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" inputmode="text" autocapitalize="off" enterkeyhint="go" required>
+          <button type="button" class="btn pw-toggle" data-reveal="login-password" aria-pressed="false" aria-controls="login-password">Mostrar</button>
+        </span>
       </label>
       <button class="btn primary block" type="submit" id="cuenta-in">Entrar</button>
     </form>
@@ -204,7 +207,10 @@
         <input class="input" id="signup-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" enterkeyhint="next" required>
       </label>
       <label for="signup-password">Contraseña
-        <input class="input" id="signup-password" name="password" type="password" autocomplete="new-password" autocapitalize="off" minlength="8" enterkeyhint="next" required>
+        <span class="field-pw">
+          <input class="input" id="signup-password" name="password" type="password" autocomplete="new-password" inputmode="text" autocapitalize="off" minlength="8" enterkeyhint="next" required>
+          <button type="button" class="btn pw-toggle" data-reveal="signup-password" aria-pressed="false" aria-controls="signup-password">Mostrar</button>
+        </span>
       </label>
       <p class="set-help">Mínimo 8 caracteres.</p>
       <button class="btn" type="button" id="generate-password">Generar contraseña</button>
@@ -255,7 +261,7 @@
     <p class="lead">Hace falta un perfil para entrenar. No se puede saltear.</p>
     <form id="crear-perfil-form" class="form-stack" method="post" action="#">
       <label for="crear-perfil-name">Nombre
-        <input class="input" id="crear-perfil-name" name="name" required maxlength="40" autocomplete="nickname" autocapitalize="words" enterkeyhint="done">
+        <input inputmode="text" class="input" id="crear-perfil-name" name="name" required maxlength="40" autocomplete="nickname" autocapitalize="words" enterkeyhint="done">
       </label>
       <fieldset class="seg theme-options" id="crear-perfil-colors">
         <legend class="eyebrow">Color</legend>
@@ -270,6 +276,7 @@
   </section>
 
   <section class="screen scroll has-tabs" data-screen="hoy" aria-label="Hoy" hidden>
+    <h1 class="h1" id="hoy-heading">Hoy</h1>
     <div class="brand">
       <svg aria-hidden="true"><use href="#i-runner"/></svg>
       <div><b id="brand-name"></b></div>
@@ -300,7 +307,7 @@
       <h3 id="pending-title"></h3>
       <p id="pending-copy">No se hizo. Podés hacerla ahora; queda registrada con la hora en que empezás.</p>
       <div class="cta-stack">
-        <button class="btn primary block" type="button" id="pending-start">Retomar ahora</button>
+        <button class="btn block" type="button" id="pending-start">Retomar ahora</button>
         <button class="btn ghost block" type="button" id="pending-skip">Omitir</button>
       </div>
     </div>
@@ -326,8 +333,8 @@
       <span class="eyebrow">Sugerencia</span>
       <h3 id="offer-title">Subir de nivel</h3>
       <p id="offer-copy"></p>
-      <div class="cta-stack" style="margin-top:12px">
-        <button class="btn primary block" type="button" id="offer-accept">Aceptar</button>
+      <div class="u-2 cta-stack">
+        <button class="btn block" type="button" id="offer-accept">Aceptar</button>
         <button class="btn ghost block" type="button" id="offer-reject">Seguir con este nivel</button>
       </div>
     </div>
@@ -336,7 +343,7 @@
       <div id="h-steps"></div>
     </div>
     <div class="home-foot">
-      <span class="accent-line"></span><span class="tagline">Dos salidas · sin prisa</span>
+      <span class="accent-line"></span><span class="tagline">A tu ritmo</span>
     </div>
   </section>
 
@@ -345,12 +352,12 @@
       <button class="back" type="button" id="curso-back" aria-label="Volver a Hoy"><svg aria-hidden="true"><use href="#i-back"/></svg>Hoy</button>
       <p class="total num" id="run-total"><span class="muted">Total</span><span id="run-elapsed"></span><span class="muted" id="run-fixed-wrap"> / <span id="run-fixed"></span></span></p>
     </div>
-    <p class="eyebrow" id="run-name" style="margin:4px 0 0"></p>
+    <p class="u-3 eyebrow" id="run-name"></p>
     <div class="tl big" id="run-bar" role="progressbar" aria-label="Progreso de la rutina" aria-valuemin="0"></div>
     <div class="slot-banner" id="banners"></div>
     <div class="run-head">
       <span class="eyebrow" id="run-eyebrow"></span>
-      <div class="title" id="run-title"></div>
+      <h1 class="title" id="run-title"></h1>
     </div>
     <div class="run-main">
       <div class="ring">
@@ -371,12 +378,12 @@
       <div class="lock-status"><i class="dot" id="lock-dot"></i><span id="lock-status"></span></div>
       <div class="lock-mid">
         <h2>Pantalla bloqueada</h2>
-        <p>Los toques se ignoran para que puedas<br>llevar el teléfono en el bolsillo.</p>
-        <button class="lock-btn" type="button" id="lock-btn" aria-label="Mantén pulsado 1 segundo para desbloquear">
+        <p>Los toques se ignoran para llevar<br>el teléfono en el bolsillo.</p>
+        <button class="lock-btn" type="button" id="lock-btn" aria-label="Mantené pulsado 1 segundo para desbloquear">
           <svg class="hold" viewBox="0 0 160 160" aria-hidden="true"><circle class="hold-track" cx="80" cy="80" r="74"/><circle class="hold-prog" cx="80" cy="80" r="74"/></svg>
           <svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>
         </button>
-        <span class="lock-hint">Mantén pulsado 1 s para desbloquear</span>
+        <span class="lock-hint">Mantené pulsado 1 s para desbloquear</span>
       </div>
     </div>
   </section>
@@ -384,20 +391,20 @@
   <section class="screen scroll" data-screen="traslado" aria-label="Traslado" hidden>
     <div class="page-top">
       <button class="back" type="button" id="traslado-back"><svg aria-hidden="true"><use href="#i-back"/></svg>Hoy</button>
-      <span class="eyebrow" style="margin:0" id="gap-eyebrow">Después del cardio</span>
+      <span class="u-4 eyebrow" id="gap-eyebrow">Después del cardio</span>
       <button class="stop" type="button" id="traslado-stop" aria-label="Parar y borrar la sesión"><svg aria-hidden="true"><use href="#i-stop"/></svg>Parar</button>
     </div>
     <h1 class="h1" id="gap-title">Traslado</h1>
     <p class="gap-time num" id="gap-time" hidden>0:00</p>
     <p class="gap-cue num" id="gap-cue" hidden></p>
-    <p class="muted" id="gap-copy" style="margin:0 0 18px;font-size:15px">Seguí a tu ritmo.</p>
+    <p class="u-5 muted" id="gap-copy">Seguí a tu ritmo.</p>
     <button class="btn primary xl block" type="button" id="gap-cta">Continuar</button>
   </section>
 
   <section class="screen scroll fuerza-focus" data-screen="fuerza" aria-label="Fuerza" hidden>
     <div class="page-top">
       <button class="back" type="button" id="fuerza-back"><svg aria-hidden="true"><use href="#i-back"/></svg>Hoy</button>
-      <span class="eyebrow" style="margin:0" id="fuerza-progress">Salida en curso</span>
+      <span class="u-4 eyebrow" id="fuerza-progress">Salida en curso</span>
       <div class="page-top-actions">
         <button class="icon-btn fuerza-spoter-btn" type="button" id="fuerza-spoter-btn" hidden aria-label="Partner de la rutina">
           <svg aria-hidden="true"><use href="#i-duo"/></svg>
@@ -406,7 +413,7 @@
       </div>
     </div>
     <h1 class="h1">Fuerza</h1>
-    <p class="muted" style="margin:0 0 8px;font-size:15px">Un ejercicio a la vez. Las reps reales van al historial.</p>
+    <p class="u-6 muted">Un ejercicio a la vez. Las reps reales van al historial.</p>
     <div id="spoter-add" hidden>
       <p class="muted" id="spoter-add-empty" hidden>Creá otro perfil en Perfil para sumar un partner</p>
     </div>
@@ -419,7 +426,7 @@
       <button class="btn block" type="button" id="rest-skip">Saltar descanso</button>
     </div>
     <div id="fuerza-list"></div>
-    <button class="btn primary xl block" type="button" id="fuerza-done" style="margin:8px 0 12px"><svg aria-hidden="true"><use href="#i-check"/></svg>Ir al resumen</button>
+    <button class="u-7 btn primary xl block" type="button" id="fuerza-done"><svg aria-hidden="true"><use href="#i-check"/></svg>Ir al resumen</button>
   </section>
 
   <section class="screen scroll" data-screen="resumen" aria-label="Resumen" hidden>
@@ -427,22 +434,22 @@
       <button class="back" type="button" id="resumen-back"><svg aria-hidden="true"><use href="#i-back"/></svg>Fuerza</button>
       <button class="stop" type="button" id="resumen-stop" aria-label="Parar y borrar la sesión"><svg aria-hidden="true"><use href="#i-stop"/></svg>Parar</button>
     </div>
-    <h1 class="h1" style="margin-top:6px">Resumen</h1>
-    <p class="muted" style="margin:0 0 16px;font-size:15px">Se guarda lo hecho, aunque queden series incompletas.</p>
+    <h1 class="u-8 h1">Resumen</h1>
+    <p class="u-9 muted">Se guarda lo hecho, aunque queden series incompletas.</p>
     <p class="feel-q" id="q-feel">¿Cómo te sentiste?</p>
     <div class="seg" role="radiogroup" aria-labelledby="q-feel">
       <label><input type="radio" name="feel" id="feel-comfortable" value="comfortable" checked>Cómodo</label>
       <label><input type="radio" name="feel" id="feel-ok" value="ok">Justo</label>
       <label><input type="radio" name="feel" id="feel-hard" value="too_hard">Demasiado</label>
     </div>
-    <p class="feel-q" id="q-hurt" style="margin-top:22px">¿Hubo molestias?</p>
+    <p class="u-10 feel-q" id="q-hurt">¿Hubo molestias?</p>
     <div class="seg" role="radiogroup" aria-labelledby="q-hurt">
       <label><input type="radio" name="hurt" id="hurt-no" value="no" checked>No</label>
       <label><input type="radio" name="hurt" id="hurt-yes" value="yes">Sí</label>
     </div>
-    <div class="field" style="margin-top:12px">
+    <div class="u-2 field">
       <label for="hurt-note">Nota (opcional)</label>
-      <input class="input" id="hurt-note" placeholder="Pisada, hombro, nada médico" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+      <input inputmode="text" enterkeyhint="done" class="input" id="hurt-note" placeholder="Pisada, hombro, nada médico" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
     </div>
     <div class="next card glow">
       <span class="eyebrow">Siguiente paso</span>
@@ -453,14 +460,14 @@
     <div id="sum-spoter" hidden>
       <div class="summary-card card" id="sum-spoter-body"></div>
     </div>
-    <button class="btn primary xl block" type="button" id="save-session" style="margin:18px 0 8px">Guardar salida</button>
+    <button class="u-11 btn primary xl block" type="button" id="save-session">Guardar salida</button>
     <button class="btn block" type="button" id="spoter-bro-save" hidden>Guardar turno del partner</button>
     <button class="btn ghost block" type="button" id="summary-home">Volver a Hoy</button>
   </section>
 
   <section class="screen scroll has-tabs" data-screen="historial" aria-label="Historial" hidden>
     <div class="hist-top">
-      <h1 class="h1" style="margin:0">Historial</h1>
+      <h1 class="u-4 h1">Historial</h1>
       <div class="hist-top-actions">
         <button class="hist-grain" type="button" id="hist-grain" aria-label="Cambiar grano del historial">Semana</button>
         <button class="chip" type="button" id="hist-chip" aria-label="Cambiar perfil">
@@ -478,7 +485,7 @@
         <small id="hist-range-sub"></small>
       </div>
       <button class="nav-btn" type="button" id="hist-next" aria-label="Siguiente">
-        <svg aria-hidden="true" style="transform:scaleX(-1)"><use href="#i-back"/></svg>
+        <svg class="u-12" aria-hidden="true"><use href="#i-back"/></svg>
       </button>
     </div>
     <div class="cal-panel glass" id="hist-cal"></div>
@@ -494,17 +501,17 @@
       <div class="outing-backdrop" id="outing-backdrop" data-style="foto" aria-hidden="true"></div>
       <div class="outing-banner" id="outing-banner" data-style="foto">
         <div class="outing-banner-inner">
-          <div class="page-top" style="margin:0" id="outing-back-wrap">
-            <button class="back" type="button" id="outing-back" style="color:#fff">
+          <div class="u-4 page-top" id="outing-back-wrap">
+            <button class="u-13 back" type="button" id="outing-back">
               <svg aria-hidden="true"><use href="#i-back"/></svg>Historial
             </button>
           </div>
-          <span class="eyebrow" id="outing-eyebrow" style="color:var(--accent)">Jornada</span>
+          <span class="u-14 eyebrow" id="outing-eyebrow">Jornada</span>
           <h1 id="outing-title">…</h1>
           <p class="outing-plan" id="outing-plan" hidden></p>
         </div>
       </div>
-      <p class="muted" id="outing-cover-error" style="margin:0 0 10px;font-size:14px"></p>
+      <p class="u-15 muted" id="outing-cover-error"></p>
       <div id="outing-body"></div>
     </div>
     <input type="file" id="outing-cover-file" accept="image/*" hidden>
@@ -538,10 +545,10 @@
     <div class="empty" id="library-empty" hidden>
       <h3>Todavía no hay rutinas</h3>
       <p>Creá una o partí de una plantilla. No hay nada precargado.</p>
-    </div>
-    <div class="list-foot">
-      <button class="btn primary block" type="button" id="new-routine"><svg aria-hidden="true"><use href="#i-plus"/></svg>Crear rutina</button>
-      <button class="btn ghost block" type="button" id="restore-seeds">Agregar plantillas</button>
+      <div class="cta-stack">
+        <button class="btn primary block" type="button" id="new-routine"><svg aria-hidden="true"><use href="#i-plus"/></svg>Crear rutina</button>
+        <button class="btn ghost block" type="button" id="restore-seeds">Agregar plantillas</button>
+      </div>
     </div>
     <p class="set-help" id="library-foot-help">Al crear elegís solo cardio / solo fuerza / ambas. El ✓ es default para días sin asignación; la semana activa manda.</p>
   </section>
@@ -549,14 +556,14 @@
   <section class="screen scroll has-tabs" data-screen="editor" aria-label="Editor de rutina" hidden>
     <div class="page-top">
       <a class="back" href="#rutinas"><svg aria-hidden="true"><use href="#i-back"/></svg>Biblioteca</a>
-      <span style="flex:1"></span>
+      <span class="u-16"></span>
       <button class="btn danger" type="button" id="editor-delete"><svg aria-hidden="true"><use href="#i-trash"/></svg>Eliminar</button>
     </div>
     <h1 class="h1 editor-title" id="editor-title">Editar rutina</h1>
     <form id="editor-form">
       <div class="field">
         <label for="f-name">Nombre</label>
-        <input class="input" id="f-name" maxlength="40" autocomplete="off">
+        <input autocapitalize="words" inputmode="text" enterkeyhint="done" class="input" id="f-name" maxlength="40" autocomplete="off">
         <p class="err" id="e-name" hidden></p>
       </div>
       <div id="editor-cardio">
@@ -564,7 +571,7 @@
         <label for="f-warm">Calentamiento caminando (s)</label>
         <div class="stepper">
           <button class="icon-btn" type="button" data-step="warmup" data-dir="-1" aria-label="Restar 15 s">−</button>
-          <input class="input" id="f-warm" inputmode="numeric" aria-describedby="h-warm">
+          <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-warm" inputmode="numeric" aria-describedby="h-warm">
           <button class="icon-btn" type="button" data-step="warmup" data-dir="1" aria-label="Sumar 15 s">+</button>
         </div>
         <p class="hint num" id="h-warm"></p>
@@ -572,20 +579,20 @@
       </div>
       <div class="grid2">
         <div class="field">
-          <label for="f-jog"><i class="dot" style="--c:var(--jog)"></i>Trote (s)</label>
+          <label for="f-jog"><i class="u-17 dot"></i>Trote (s)</label>
           <div class="stepper">
             <button class="icon-btn" type="button" data-step="jog" data-dir="-1" aria-label="Restar 5 s">−</button>
-            <input class="input" id="f-jog" inputmode="numeric" aria-describedby="h-jog">
+            <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-jog" inputmode="numeric" aria-describedby="h-jog">
             <button class="icon-btn" type="button" data-step="jog" data-dir="1" aria-label="Sumar 5 s">+</button>
           </div>
           <p class="hint num" id="h-jog"></p>
           <p class="err" id="e-jog" hidden></p>
         </div>
         <div class="field">
-          <label for="f-walk"><i class="dot" style="--c:var(--walk)"></i>Caminata (s)</label>
+          <label for="f-walk"><i class="u-18 dot"></i>Caminata (s)</label>
           <div class="stepper">
             <button class="icon-btn" type="button" data-step="walk" data-dir="-1" aria-label="Restar 5 s">−</button>
-            <input class="input" id="f-walk" inputmode="numeric" aria-describedby="h-walk">
+            <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-walk" inputmode="numeric" aria-describedby="h-walk">
             <button class="icon-btn" type="button" data-step="walk" data-dir="1" aria-label="Sumar 5 s">+</button>
           </div>
           <p class="hint num" id="h-walk"></p>
@@ -596,7 +603,7 @@
         <label for="f-blocks">Bloques (trote + caminata)</label>
         <div class="stepper">
           <button class="icon-btn" type="button" data-step="blocks" data-dir="-1" aria-label="Restar un bloque">−</button>
-          <input class="input" id="f-blocks" inputmode="numeric">
+          <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-blocks" inputmode="numeric">
           <button class="icon-btn" type="button" data-step="blocks" data-dir="1" aria-label="Sumar un bloque">+</button>
         </div>
         <p class="err" id="e-blocks" hidden></p>
@@ -612,7 +619,7 @@
           <label for="f-cool">Duración del enfriamiento (s)</label>
           <div class="stepper">
             <button class="icon-btn" type="button" data-step="cool" data-dir="-1" aria-label="Restar 15 s">−</button>
-            <input class="input" id="f-cool" inputmode="numeric" aria-describedby="h-cool">
+            <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-cool" inputmode="numeric" aria-describedby="h-cool">
             <button class="icon-btn" type="button" data-step="cool" data-dir="1" aria-label="Sumar 15 s">+</button>
           </div>
           <p class="hint num" id="h-cool"></p>
@@ -640,12 +647,12 @@
         <p class="err" id="e-exercises" hidden></p>
         <button class="btn block" type="button" id="editor-ex-add">Agregar ejercicio</button>
         <div id="editor-ex-picker" class="set-card card glass" hidden>
-          <label class="field" style="margin:0 0 8px" for="editor-ex-search">Buscar en catálogo
-            <input class="input" id="editor-ex-search" type="search" autocomplete="off" placeholder="Nombre…">
+          <label class="u-19 field" for="editor-ex-search">Buscar en catálogo
+            <input autocapitalize="off" inputmode="search" enterkeyhint="done" class="input" id="editor-ex-search" type="search" autocomplete="off" placeholder="Nombre…">
           </label>
           <div id="editor-ex-results" class="ex-edit-list"></div>
-          <button class="btn block" type="button" id="editor-ex-custom" style="margin-top:8px">Alta custom</button>
-          <button class="btn block" type="button" id="editor-ex-picker-close" style="margin-top:8px">Cerrar</button>
+          <button class="u-20 btn block" type="button" id="editor-ex-custom">Alta custom</button>
+          <button class="u-20 btn block" type="button" id="editor-ex-picker-close">Cerrar</button>
         </div>
       </div>
       <div class="sticky-actions">
@@ -678,27 +685,27 @@
   <section class="screen scroll has-tabs" data-screen="semana" aria-label="Editor de semana" hidden>
     <div class="page-top">
       <a class="back" href="#rutina" id="week-back"><svg aria-hidden="true"><use href="#i-back"/></svg><span id="week-back-label">Semanas</span></a>
-      <span style="flex:1"></span>
+      <span class="u-16"></span>
       <button class="btn danger" type="button" id="week-delete"><svg aria-hidden="true"><use href="#i-trash"/></svg>Eliminar</button>
     </div>
     <h1 class="h1 editor-title" id="week-title">Nueva semana</h1>
-    <p class="set-help" id="week-edit-help" style="margin-bottom:16px">Elegí rutinas ya hechas de la biblioteca para cada día de salida.</p>
+    <p class="u-21 set-help" id="week-edit-help">Elegí rutinas ya hechas de la biblioteca para cada día de salida.</p>
     <form id="week-form">
       <div class="field">
         <label for="week-name">Nombre</label>
-        <input class="input" id="week-name" maxlength="40" autocomplete="off">
+        <input autocapitalize="words" inputmode="text" enterkeyhint="done" class="input" id="week-name" maxlength="40" autocomplete="off">
         <p class="err" id="e-week-name" hidden></p>
       </div>
       <div class="field">
         <label for="week-goal">Objetivo</label>
-        <textarea class="input" id="week-goal" maxlength="60" rows="2"></textarea>
+        <textarea autocomplete="off" autocapitalize="sentences" inputmode="text" enterkeyhint="done" class="input" id="week-goal" maxlength="60" rows="2"></textarea>
         <p class="hint" id="week-goal-hint">Texto corto (≤60). No es coaching ni meta cuantitativa.</p>
         <p class="err" id="e-week-goal" hidden></p>
       </div>
       <div class="field">
         <label for="week-time">Hora de salida</label>
-        <input class="input" id="week-time" type="time" value="16:30">
-        <p class="hint">Compartida para los días activos de esta semana. America/Montevideo.</p>
+        <input autocomplete="on" autocapitalize="sentences" inputmode="numeric" enterkeyhint="done" class="input" id="week-time" type="time" value="16:30">
+        <p class="hint">Compartida para los días activos de esta semana. Usá la hora de este teléfono.</p>
       </div>
       <p class="eyebrow section-label faint">Días → rutina de biblioteca</p>
       <p class="err" id="e-week-days" hidden></p>
@@ -708,7 +715,7 @@
         <div class="switch-row">
           <div>
             <div class="set-title" id="l-rem">Recordatorios de horario</div>
-            <p class="set-help" style="margin:4px 0 0">Solo para esta semana activa. Off por defecto.</p>
+            <p class="u-3 set-help">Solo para esta semana activa. Off por defecto.</p>
           </div>
           <label class="switch">
             <input type="checkbox" id="reminders-enabled" role="switch" aria-labelledby="l-rem">
@@ -726,7 +733,7 @@
 
   <section class="screen scroll has-tabs" data-screen="perfil" aria-label="Perfil" hidden>
     <div class="topbar">
-      <h1 class="h1" style="margin:0">Perfil</h1>
+      <h1 class="u-4 h1">Perfil</h1>
       <a class="btn screen-action" href="#ajustes" aria-label="Configuración">
         <svg aria-hidden="true"><use href="#i-gear"/></svg>
       </a>
@@ -747,7 +754,7 @@
         <h2 id="profiles-title">Perfiles</h2>
         <p class="set-help" id="profiles-empty" hidden>Creá un perfil para empezar a entrenar.</p>
         <div class="profiles" id="profiles-list"></div>
-        <button class="btn primary block" type="button" id="profile-create" style="margin-top:10px">
+        <button class="u-22 btn primary block" type="button" id="profile-create">
           <svg aria-hidden="true"><use href="#i-plus"/></svg>Crear perfil
         </button>
         <p class="set-help" id="profiles-status" aria-live="polite"></p>
@@ -765,13 +772,13 @@
         <h2 id="profile-personal-title">Datos personales</h2>
         <form class="set-card card glass form-stack" id="profile-data">
           <label for="profile-name">Nombre
-            <input class="input" id="profile-name" name="name" required maxlength="40">
+            <input autocomplete="nickname" autocapitalize="words" inputmode="text" enterkeyhint="done" class="input" id="profile-name" name="name" required maxlength="40">
           </label>
           <label for="profile-city">Ciudad (opcional)
-            <input class="input" id="profile-city" name="city" maxlength="40">
+            <input autocomplete="on" autocapitalize="sentences" inputmode="text" enterkeyhint="done" class="input" id="profile-city" name="city" maxlength="40">
           </label>
           <label for="profile-sex">Sexo (opcional)
-            <select class="input" id="profile-sex" name="sex">
+            <select autocomplete="on" autocapitalize="sentences" inputmode="text" enterkeyhint="done" class="input" id="profile-sex" name="sex">
               <option value="">Sin indicar</option>
               <option value="f">Femenino</option>
               <option value="m">Masculino</option>
@@ -789,7 +796,7 @@
 
         <div class="eyebrow section-label">Desplazamiento</div>
         <div class="cust glass" id="prefs-card">
-          <div class="pref-block" style="margin-top:0">
+          <div class="u-23 pref-block">
             <span class="set-title" id="l-pref-commute">Desplazamiento</span>
             <div class="seg rows" role="radiogroup" aria-labelledby="l-pref-commute">
               <label><input type="radio" name="pref-commute" value="none">Sin traslado</label>
@@ -820,9 +827,9 @@
             </label>
           </div>
           <div id="spoter-fields" hidden>
-            <label class="set-title" for="spoter-bro" style="display:block;margin-top:12px">Asociar usuario</label>
-            <select id="spoter-bro" class="input" style="width:100%;margin-top:8px;min-height:var(--tap)"></select>
-            <div class="switch-row" style="margin-top:8px">
+            <label class="u-24 set-title" for="spoter-bro">Asociar usuario</label>
+            <select autocomplete="on" autocapitalize="sentences" inputmode="text" enterkeyhint="done" id="spoter-bro" class="u-25 input"></select>
+            <div class="u-20 switch-row">
               <div class="set-title" id="l-spoter-save">El partner puede guardar el turno</div>
               <label class="switch">
                 <input type="checkbox" id="spoter-save" role="switch" aria-labelledby="l-spoter-save">
@@ -842,50 +849,50 @@
 
         <div class="eyebrow section-label">Entre etapas</div>
         <div id="gaps-list"></div>
-        <div class="glass" style="padding:14px 16px;margin-bottom:10px" id="gap-add-card">
-          <div class="set-title" style="margin-bottom:10px">Agregar tramo</div>
-          <div class="field" style="margin:0 0 10px">
+        <div class="u-26 glass" id="gap-add-card">
+          <div class="u-27 set-title">Agregar tramo</div>
+          <div class="u-28 field">
             <label for="gap-new-label">Cómo lo llamás</label>
-            <input class="input" id="gap-new-label" maxlength="60" placeholder="Caminá hasta las barras" autocomplete="off">
+            <input autocapitalize="sentences" inputmode="text" enterkeyhint="done" class="input" id="gap-new-label" maxlength="60" placeholder="Caminá hasta las barras" autocomplete="off">
           </div>
-          <div class="field" style="margin:0 0 10px">
+          <div class="u-28 field">
             <label for="gap-new-after">Después de qué</label>
-            <select class="input" id="gap-new-after" aria-label="Después de qué">
+            <select autocomplete="on" autocapitalize="sentences" inputmode="text" enterkeyhint="done" class="input" id="gap-new-after" aria-label="Después de qué">
               <option value="cardio">Cardio</option>
               <option value="commute">Desplazamiento</option>
               <option value="strength">Fuerza</option>
             </select>
           </div>
-          <div class="field" style="margin:0 0 10px">
+          <div class="u-28 field">
             <label for="gap-new-cta">Texto del botón al terminar</label>
-            <input class="input" id="gap-new-cta" maxlength="40" placeholder="Empezar fuerza" autocomplete="off">
+            <input autocapitalize="sentences" inputmode="text" enterkeyhint="done" class="input" id="gap-new-cta" maxlength="40" placeholder="Empezar fuerza" autocomplete="off">
           </div>
           <span class="set-title" id="l-gap-new-mode">Reloj</span>
-          <div class="seg" role="radiogroup" aria-labelledby="l-gap-new-mode" style="margin-top:8px">
+          <div class="u-20 seg" role="radiogroup" aria-labelledby="l-gap-new-mode">
             <label><input type="radio" name="gap-new-mode" value="libre" checked>Sin reloj</label>
             <label><input type="radio" name="gap-new-mode" value="timed">Con minutos</label>
           </div>
-          <div class="field" id="gap-new-minutes-wrap" hidden style="margin:12px 0 0">
+          <div class="u-29 field" id="gap-new-minutes-wrap" hidden>
             <label for="gap-new-minutes">Minutos orientativos</label>
-            <input class="input num" id="gap-new-minutes" inputmode="numeric" value="5">
+            <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input num" id="gap-new-minutes" inputmode="numeric" value="5">
           </div>
-          <button class="btn primary block" type="button" id="gap-add" style="margin-top:14px">
+          <button class="u-30 btn primary block" type="button" id="gap-add">
             <svg aria-hidden="true"><use href="#i-plus"/></svg>Agregar tramo
           </button>
         </div>
-        <p class="set-help" id="gap-foot-help" style="margin:0 4px 16px">Los textos se usan en la salida y en el resumen.</p>
+        <p class="u-31 set-help" id="gap-foot-help">Los textos se usan en la salida y en el resumen.</p>
       </div>
     </div>
   </section>
 
   <section class="screen scroll" data-screen="ajustes" aria-label="Configuración" hidden>
     <div class="topbar">
-      <h1 class="h1" style="margin:0">Configuración</h1>
+      <h1 class="u-4 h1">Configuración</h1>
       <a class="btn screen-action" href="#perfil" aria-label="Volver a Perfil">
         <svg aria-hidden="true"><use href="#i-back"/></svg>
       </a>
     </div>
-    <p class="muted" style="margin:0 0 8px;font-size:15px">Tema, sonido, permisos y este dispositivo. Biblioteca y Semanas están en Rutina; plan/partner en Perfil.</p>
+    <p class="u-6 muted">Tema, sonido, permisos y este dispositivo. Biblioteca y Semanas están en Rutina; plan/partner en Perfil.</p>
 
     <div class="eyebrow section-label">Cuenta</div>
     <div class="set-card card glass" id="settings-account" hidden>
@@ -908,20 +915,20 @@
     <div class="eyebrow section-label">Sonido</div>
     <div class="set-card card">
       <span class="set-title" id="l-mode">Con tu música</span>
-      <div class="seg" id="mode-seg" role="radiogroup" aria-labelledby="l-mode" style="margin-top:10px">
+      <div class="u-22 seg" id="mode-seg" role="radiogroup" aria-labelledby="l-mode">
         <label><input type="radio" name="mode" id="mode-ambient" value="ambient">Mezclar</label>
         <label><input type="radio" name="mode" id="mode-transient" value="transient">Bajar música</label>
       </div>
       <p class="set-help" id="mode-unsupported" hidden>No soportado en este navegador</p>
-      <div style="margin-top:18px">
+      <div class="u-32">
         <span class="set-title" id="l-engine">Motor de sonido</span>
-        <div class="seg" id="engine-seg" role="radiogroup" aria-labelledby="l-engine" style="margin-top:10px">
+        <div class="u-22 seg" id="engine-seg" role="radiogroup" aria-labelledby="l-engine">
           <label><input type="radio" name="engine" id="engine-webaudio" value="webaudio">Estándar</label>
           <label><input type="radio" name="engine" id="engine-media" value="media">Alternativo</label>
         </div>
         <p class="set-help">Si no oyes nada, prueba <b>Alternativo</b>.</p>
       </div>
-      <div style="margin-top:16px">
+      <div class="u-33">
         <label class="set-title" for="vol">Volumen de los pitidos</label>
         <div class="vol">
           <svg aria-hidden="true"><use href="#i-soundlow"/></svg>
@@ -929,7 +936,7 @@
           <svg aria-hidden="true"><use href="#i-sound"/></svg>
         </div>
       </div>
-      <button class="btn block" type="button" id="test-sound" style="margin-top:8px"><svg aria-hidden="true"><use href="#i-sound"/></svg>Probar sonido</button>
+      <button class="u-20 btn block" type="button" id="test-sound"><svg aria-hidden="true"><use href="#i-sound"/></svg>Probar sonido</button>
       <p id="test-result" class="hint" aria-live="polite"></p>
     </div>
 
@@ -951,16 +958,16 @@
         <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
       </button>
     </div>
-    <p class="set-help" id="install-settings-help" style="margin:8px 4px 0">Solo se muestra si abriste getFit en el navegador.</p>
+    <p class="u-34 set-help" id="install-settings-help">Solo se muestra si abriste getFit en el navegador.</p>
 
     <div class="eyebrow section-label">Testeo</div>
     <div class="set-card card">
-      <p class="set-help" style="margin:0 2px 12px">Reproduce pitidos sin empezar una sesión.</p>
+      <p class="u-35 set-help">Reproduce pitidos sin empezar una sesión.</p>
       <div class="test-grid">
         <button class="btn" type="button" id="test-count">Contar</button>
         <button class="btn" type="button" id="test-start">Arranque</button>
         <button class="btn" type="button" id="test-finish">Cierre</button>
-        <button class="btn primary span2" type="button" id="test-demo">Demo 3-2-1-0</button>
+        <button class="btn span2" type="button" id="test-demo">Demo 3-2-1-0</button>
       </div>
       <div class="cycle-list">
         <div class="cycle-row">
@@ -984,16 +991,16 @@
     <div class="tiles">
       <div class="tile-info" id="cap-mix"><svg aria-hidden="true"><use href="#i-mix"/></svg><div><b>Mezcla</b><small></small></div></div>
       <div class="tile-info" id="cap-wake"><svg aria-hidden="true"><use href="#i-pocket"/></svg><div><b>Pantalla encendida</b><small></small></div></div>
-      <div class="tile-info" id="cap-vibrate" style="grid-column:1/-1"><svg aria-hidden="true"><use href="#i-vibrate"/></svg><div><b>Vibración</b><small></small></div></div>
+      <div class="u-36 tile-info" id="cap-vibrate"><svg aria-hidden="true"><use href="#i-vibrate"/></svg><div><b>Vibración</b><small></small></div></div>
     </div>
-    <p class="set-help" style="margin:12px 4px 4px">Con la pantalla apagada el iPhone detiene la app. Usa el bloqueo táctil y guarda el teléfono en el bolsillo.</p>
+    <p class="u-37 set-help">Con la pantalla apagada el iPhone detiene la app. Usá el bloqueo táctil y guardá el teléfono en el bolsillo.</p>
 
     <div class="eyebrow section-label">Reportar bug</div>
     <div class="set-card card">
-      <p class="set-help" style="margin:0 2px 10px">Contá qué pasó y se abre un ticket en GitHub con un informe técnico automático. Si el menú inferior deja un hueco negro: actualizá, <b>borrá el ícono</b> de getFit y volvé a <b>Añadir a pantalla de inicio</b>.</p>
-      <button class="btn primary block" type="button" id="report-bug">Reportar bug</button>
-      <button class="btn block" type="button" id="copy-status-json" style="margin-top:10px">Copiar estado (JSON)</button>
-      <button class="btn block" type="button" id="check-update" style="margin-top:10px">Buscar y aplicar actualización</button>
+      <p class="u-38 set-help">Contá qué pasó. Se arma un informe para el equipo. Si el menú inferior deja un hueco negro: actualizá, <b>borrá el ícono</b> de getFit y volvé a <b>Añadir a pantalla de inicio</b>.</p>
+      <button class="btn block" type="button" id="report-bug">Reportar un problema</button>
+      <button class="u-22 btn block" type="button" id="copy-status-json">Copiar estado</button>
+      <button class="u-22 btn block" type="button" id="check-update">Buscar y aplicar actualización</button>
       <pre class="diag" id="diag" hidden tabindex="-1"></pre>
       <p id="diag-copy-status" class="hint" aria-live="polite"></p>
     </div>
@@ -1013,8 +1020,8 @@
     <h1 class="h1" id="gate-t">Elegí perfil</h1>
     <p class="lead">Hay más de un perfil en este teléfono. Los datos no se mezclan.</p>
     <div class="profiles" id="gate-list"></div>
-    <input class="input" id="gate-name" maxlength="40" placeholder="Nombre" aria-label="Nombre del perfil" style="margin-top:16px">
-    <button class="btn primary block" type="button" id="gate-create" style="margin-top:10px">
+    <input autocomplete="nickname" autocapitalize="words" inputmode="text" enterkeyhint="done" class="u-33 input" id="gate-name" maxlength="40" placeholder="Nombre" aria-label="Nombre del perfil">
+    <button class="u-22 btn primary block" type="button" id="gate-create">
       <svg aria-hidden="true"><use href="#i-plus"/></svg>Agregar perfil
     </button>
     <p class="set-help" id="gate-status" aria-live="polite"></p>
@@ -1028,13 +1035,13 @@
     <form id="password-form" class="form-stack" method="post" action="#" novalidate>
       <label for="new-password">Contraseña nueva
         <span class="field-pw">
-          <input class="input" id="new-password" name="password" type="password" autocomplete="new-password" autocapitalize="off" minlength="8" enterkeyhint="next" required>
+          <input class="input" id="new-password" name="password" type="password" autocomplete="new-password" inputmode="text" autocapitalize="off" minlength="8" enterkeyhint="next" required>
           <button type="button" class="btn pw-toggle" data-reveal="new-password" aria-pressed="false" aria-controls="new-password">Mostrar</button>
         </span>
       </label>
       <label for="confirm-password">Confirmar
         <span class="field-pw">
-          <input class="input" id="confirm-password" name="confirm" type="password" autocomplete="new-password" autocapitalize="off" minlength="8" enterkeyhint="done" required>
+          <input class="input" id="confirm-password" name="confirm" type="password" autocomplete="new-password" inputmode="text" autocapitalize="off" minlength="8" enterkeyhint="done" required>
           <button type="button" class="btn pw-toggle" data-reveal="confirm-password" aria-pressed="false" aria-controls="confirm-password">Mostrar</button>
         </span>
       </label>
@@ -1084,7 +1091,7 @@
 <div class="modal" id="dlg-end" role="dialog" aria-modal="true" aria-labelledby="dlg-end-t" hidden>
   <div class="modal-card">
     <h2 id="dlg-end-t">¿Terminar la sesión?</h2>
-    <p>Llevas <span class="num" id="end-elapsed"></span> de <span class="num" id="end-fixed"></span>. El progreso de esta sesión no se guarda.</p>
+    <p>Llevás <span class="num" id="end-elapsed"></span> de <span class="num" id="end-fixed"></span>. El progreso de esta sesión no se guarda.</p>
     <div class="dlg-actions">
       <button class="btn" type="button" data-close>Seguir</button>
       <button class="btn danger-fill" type="button" id="end-confirm">Terminar</button>
@@ -1128,7 +1135,7 @@
 <div class="modal" id="dlg-spoter-manage" role="dialog" aria-modal="true" aria-labelledby="dlg-spoter-manage-t" hidden>
   <div class="modal-card">
     <h2 id="dlg-spoter-manage-t">Partner</h2>
-    <p class="muted" id="spoter-manage-current" style="margin:0 0 14px">—</p>
+    <p class="u-39 muted" id="spoter-manage-current">—</p>
     <div class="pick-list" id="spoter-manage-list" role="radiogroup" aria-labelledby="dlg-spoter-manage-t"></div>
     <label class="check-row" for="spoter-manage-save">
       <input type="checkbox" id="spoter-manage-save">
@@ -1138,7 +1145,7 @@
       <button class="btn" type="button" data-close>Cancelar</button>
       <button class="btn primary" type="button" id="spoter-manage-save-btn">Guardar</button>
     </div>
-    <button class="btn ghost danger block" type="button" id="spoter-manage-remove" style="margin-top:12px">Quitar partner</button>
+    <button class="u-2 btn ghost danger block" type="button" id="spoter-manage-remove">Quitar partner</button>
   </div>
 </div>
 <div class="modal" id="dlg-outing-delete" role="dialog" aria-modal="true" aria-labelledby="dlg-outing-del-t" hidden>
@@ -1155,21 +1162,21 @@
   <div class="modal-card">
     <h2 id="dlg-profile-create-t">Crear perfil</h2>
     <p id="dlg-profile-create-copy">Queda en este teléfono, sin cuenta de correo.</p>
-    <label class="field" for="profile-create-name" style="display:block;margin:0 0 14px">
+    <label class="u-40 field" for="profile-create-name">
       <span class="set-title">Nombre</span>
-      <input class="input" id="profile-create-name" maxlength="40" placeholder="Nombre" autocomplete="nickname" style="margin-top:8px">
+      <input autocapitalize="sentences" inputmode="text" enterkeyhint="done" class="u-20 input" id="profile-create-name" maxlength="40" placeholder="Nombre" autocomplete="nickname">
     </label>
     <span class="set-title" id="l-profile-kind">Tipo</span>
-    <div class="seg" id="profile-create-kind" role="radiogroup" aria-labelledby="l-profile-kind" style="margin-top:10px">
+    <div class="u-22 seg" id="profile-create-kind" role="radiogroup" aria-labelledby="l-profile-kind">
       <label><input type="radio" name="profile-kind" value="local" checked>Interno</label>
       <label><input type="radio" name="profile-kind" value="external">Con correo</label>
     </div>
-    <label class="field" id="profile-create-email-wrap" for="profile-create-email" hidden style="margin:14px 0 0">
+    <label class="u-41 field" id="profile-create-email-wrap" for="profile-create-email" hidden>
       <span class="set-title">Correo</span>
-      <input class="input" id="profile-create-email" type="email" inputmode="email" autocomplete="email" maxlength="80" placeholder="nombre@correo.com" style="margin-top:8px;display:block;width:100%">
+      <input autocapitalize="off" enterkeyhint="done" class="u-42 input" id="profile-create-email" type="email" inputmode="email" autocomplete="email" maxlength="80" placeholder="nombre@correo.com">
     </label>
-    <p class="set-help" id="profile-create-status" aria-live="polite" style="margin:12px 2px 0"></p>
-    <div class="dlg-actions" style="margin-top:16px">
+    <p class="u-43 set-help" id="profile-create-status" aria-live="polite"></p>
+    <div class="u-33 dlg-actions">
       <button class="btn" type="button" data-close>Cancelar</button>
       <button class="btn primary" type="button" id="profile-create-confirm">Crear</button>
     </div>
@@ -1178,9 +1185,9 @@
 <div class="modal" id="dlg-profile-rename" role="dialog" aria-modal="true" aria-labelledby="dlg-profile-rename-t" hidden>
   <div class="modal-card">
     <h2 id="dlg-profile-rename-t">Nombre del perfil</h2>
-    <label class="field" for="profile-rename-input" style="display:block;margin:0 0 16px">
+    <label class="u-44 field" for="profile-rename-input">
       <span class="sr-only">Nombre</span>
-      <input class="input" id="profile-rename-input" maxlength="40" placeholder="Nombre">
+      <input autocomplete="nickname" autocapitalize="words" inputmode="text" enterkeyhint="done" class="input" id="profile-rename-input" maxlength="40" placeholder="Nombre">
     </label>
     <div class="dlg-actions">
       <button class="btn" type="button" data-close>Cancelar</button>
@@ -1229,13 +1236,13 @@
   <div class="modal-card">
     <h2 id="dlg-bug-t">Reportar bug</h2>
     <p>Escribí qué pasó. Al enviar se arma un ticket en GitHub (repo getfit) con el informe técnico del dispositivo. Si no tenés acceso al repo, copiá el estado JSON y mandalo por otro canal.</p>
-    <label class="field" for="bug-text" style="display:block;margin:0 0 16px">
+    <label class="u-44 field" for="bug-text">
       <span class="sr-only">Qué pasó</span>
-      <textarea class="input" id="bug-text" rows="5" maxlength="4000" placeholder="Ej: al tocar Llegué no pasó a fuerza…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;min-height:120px;resize:vertical"></textarea>
+      <textarea inputmode="text" enterkeyhint="done" class="u-45 input" id="bug-text" rows="5" maxlength="4000" placeholder="Ej: al tocar Llegué no pasó a fuerza…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
     </label>
-    <div class="dlg-actions" style="grid-template-columns:1fr">
+    <div class="u-46 dlg-actions">
       <button class="btn" type="button" id="bug-copy-status">Copiar estado (JSON)</button>
-      <div class="dlg-actions" style="margin:0">
+      <div class="u-4 dlg-actions">
         <button class="btn" type="button" data-close>Cancelar</button>
         <button class="btn primary" type="button" id="bug-submit">Crear ticket</button>
       </div>

@@ -417,24 +417,61 @@ function restoreFocus(node) {
   node.focus()
 }
 
-function closeModal(modal) {
+let ignoreDialogPop = false
+
+function openModals() {
+  return [...document.querySelectorAll('.modal')].filter((modal) => !modal.hidden)
+}
+
+function syncDialogInert() {
+  const active = openModals().at(-1) || null
+  for (const child of document.body.children) {
+    if (active && child !== active && !active.contains(child)) child.setAttribute('inert', '')
+    else child.removeAttribute('inert')
+  }
+}
+
+function dialogFocusables(modal) {
+  return [...modal.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')]
+    .filter((node) => !node.disabled && node.getAttribute('tabindex') !== '-1' && node.offsetParent !== null)
+}
+
+function rememberDialog(id) {
+  const prev = history.state && typeof history.state === 'object' ? history.state : {}
+  const next = { ...prev, getfitDialog: id }
+  if (prev.getfitDialog) history.replaceState(next, '')
+  else history.pushState(next, '')
+}
+
+function forgetDialog(fromHistory) {
+  if (fromHistory || !history.state?.getfitDialog || openModals().length) return
+  ignoreDialogPop = true
+  history.back()
+}
+
+function closeModal(modal, options) {
+  const fromHistory = options?.fromHistory === true
   if (!modal || modal.hidden) return
   clearHistoryOnModalClose(modal)
   const back = modalReturn.get(modal) || null
   modal.hidden = true
   modalReturn.delete(modal)
+  syncDialogInert()
   restoreFocus(back)
+  forgetDialog(fromHistory)
 }
 
-function closeDialogs() {
-  const open = [...document.querySelectorAll('.modal')].filter((modal) => !modal.hidden)
+function closeDialogs({ fromHistory = false } = {}) {
+  const open = openModals()
   const back = open.reduce((found, modal) => modalReturn.get(modal) || found, null)
   for (const modal of open) {
     clearHistoryOnModalClose(modal)
     modal.hidden = true
     modalReturn.delete(modal)
   }
+  syncDialogInert()
   restoreFocus(back)
+  forgetDialog(fromHistory)
 }
 
 function openDialog(id) {
@@ -457,7 +494,10 @@ function openDialog(id) {
     && back !== document.documentElement
     && !modal.contains(back)
   ) modalReturn.set(modal, back)
-  modal.querySelector('button')?.focus()
+  rememberDialog(id)
+  syncDialogInert()
+  const focusables = dialogFocusables(modal)
+  ;(focusables[0] || modal.querySelector('button'))?.focus()
   probeModal(id)
 }
 
@@ -2547,7 +2587,7 @@ function renderHome() {
     offer.hidden = !show
     if (show) {
       setText(el('offer-title'), `Pasar a nivel ${suggestion.level}`)
-      setText(el('offer-copy'), 'Dos salidas cómodas y sin molestias. No se aplica solo. Las piernas siguen en semana 1 salvo que lo confirmes aparte.')
+      setText(el('offer-copy'), 'Si las últimas se sintieron bien, podés subir de nivel. No se aplica solo. Las piernas siguen en semana 1 salvo que lo confirmes aparte.')
     }
   }
   paintTrainingHome()
@@ -2818,7 +2858,7 @@ function renderEditorExerciseCard(item, index, total) {
   card.className = 'ex-edit glass'
   card.dataset.exId = item.id
   card.innerHTML = `<div class="ex-edit-head">
-      <div class="field" style="margin:0;flex:1">
+      <div class="ua-1 field">
         <label>Nombre del ejercicio
           <input class="input" data-ex-name maxlength="40" autocomplete="off">
         </label>
@@ -2830,10 +2870,10 @@ function renderEditorExerciseCard(item, index, total) {
       </div>
     </div>
     <div class="grid2">
-      <label class="field" style="margin:0">Series
+      <label class="ua-2 field">Series
         <input class="input num" data-ex-sets inputmode="numeric">
       </label>
-      <div class="field" style="margin:0">
+      <div class="ua-2 field">
         <span>Descanso</span>
         <div class="ex-rest-controls">
           <input class="input num" data-ex-rest inputmode="numeric" aria-label="Duración del descanso">
@@ -2843,10 +2883,10 @@ function renderEditorExerciseCard(item, index, total) {
           </select>
         </div>
       </div>
-      <label class="field" style="margin:0">Repeticiones mínimas
+      <label class="ua-2 field">Repeticiones mínimas
         <input class="input num" data-ex-reps-min inputmode="numeric">
       </label>
-      <label class="field" style="margin:0">Repeticiones máximas
+      <label class="ua-2 field">Repeticiones máximas
         <input class="input num" data-ex-reps-max inputmode="numeric">
       </label>
     </div>`
@@ -3565,17 +3605,17 @@ function renderGapCard(gap) {
   const minutes = free ? 5 : Math.max(1, Math.round((gap.seconds || 300) / 60))
   const modeName = `gap-mode-${gap.id}`
   card.innerHTML = `<div class="gap-head"><b>Después de ${GAP_AFTER_LABEL[gap.after] || gap.after}</b>
-    <button class="btn ghost" type="button" data-gap-remove style="min-height:40px;padding:0 10px;font-size:13px">Quitar</button></div>
-    <div class="field" style="margin:0"><label>Cómo lo llamás</label>
+    <button class="ua-3 btn ghost" type="button" data-gap-remove>Quitar</button></div>
+    <div class="ua-2 field"><label>Cómo lo llamás</label>
     <input class="input" data-gap-label maxlength="60" autocomplete="off"></div>
-    <div class="field" style="margin:0"><label>Texto del botón al terminar</label>
+    <div class="ua-2 field"><label>Texto del botón al terminar</label>
     <input class="input" data-gap-cta maxlength="40" autocomplete="off"></div>
     <span class="set-title">Reloj</span>
-    <div class="seg" role="radiogroup" style="margin-top:8px">
+    <div class="ua-4 seg" role="radiogroup">
       <label><input type="radio" name="${modeName}" data-gap-mode value="libre">Sin reloj</label>
       <label><input type="radio" name="${modeName}" data-gap-mode value="timed">Con minutos</label>
     </div>
-    <div class="field" data-gap-minutes-wrap style="margin:12px 0 0">
+    <div class="ua-5 field" data-gap-minutes-wrap>
       <label>Minutos orientativos</label>
       <input class="input num" data-gap-minutes inputmode="numeric">
     </div>`
@@ -4082,7 +4122,7 @@ function renderStrengthExerciseCard(plan, listKey, item, index, total) {
   card.className = 'ex-edit glass'
   card.dataset.exId = item.id
   card.innerHTML = `<div class="ex-edit-head">
-      <div class="field" style="margin:0;flex:1">
+      <div class="ua-1 field">
         <label>Nombre del ejercicio
           <input class="input" data-ex-name maxlength="40" autocomplete="off">
         </label>
@@ -4094,10 +4134,10 @@ function renderStrengthExerciseCard(plan, listKey, item, index, total) {
       </div>
     </div>
     <div class="grid2">
-      <label class="field" style="margin:0">Series
+      <label class="ua-2 field">Series
         <input class="input num" data-ex-sets inputmode="numeric">
       </label>
-      <div class="field" style="margin:0">
+      <div class="ua-2 field">
         <span>Descanso</span>
         <div class="ex-rest-controls">
           <input class="input num" data-ex-rest inputmode="numeric" aria-label="Duración del descanso">
@@ -4107,10 +4147,10 @@ function renderStrengthExerciseCard(plan, listKey, item, index, total) {
           </select>
         </div>
       </div>
-      <label class="field" style="margin:0">Repeticiones mínimas
+      <label class="ua-2 field">Repeticiones mínimas
         <input class="input num" data-ex-reps-min inputmode="numeric">
       </label>
-      <label class="field" style="margin:0">Repeticiones máximas
+      <label class="ua-2 field">Repeticiones máximas
         <input class="input num" data-ex-reps-max inputmode="numeric">
       </label>
     </div>
@@ -5135,7 +5175,7 @@ function bannerButton(title, detail, onClick) {
 function showResumeBanner() {
   if (resumeBanner) return
   resumeBanner = bannerButton(
-    'Toca para reanudar el sonido',
+    'Tocá para reanudar el sonido',
     'La sesión sigue; el sonido espera un toque.',
     () => {
       armAudio(store.getSettings().audioMode, { soft: true })
@@ -5150,7 +5190,7 @@ function showResumeBanner() {
 function showReactivateBanner(reason) {
   if (reactivateBanner || resumeBanner || !sessionState) return
   reactivateBanner = bannerButton(
-    'Toca para reactivar el sonido',
+    'Tocá para reactivar el sonido',
     reason || 'El iPhone pausó los pitidos al salir de la app',
     () => {
       armAudio(store.getSettings().audioMode, { soft: true })
@@ -5168,7 +5208,7 @@ function showWakeBanner() {
   wakeBanner.setAttribute('role', 'status')
   const span = document.createElement('span')
   const strong = document.createElement('strong')
-  strong.textContent = 'Mantén la pantalla encendida'
+  strong.textContent = 'Mantené la pantalla encendida'
   const small = document.createElement('small')
   small.textContent = 'No se pudo evitar el apagado; el cronómetro sigue.'
   span.append(strong, small)
@@ -5674,7 +5714,7 @@ function showUpdateBanner() {
   const strong = document.createElement('strong')
   strong.textContent = 'Nueva versión disponible'
   const small = document.createElement('small')
-  small.textContent = 'Toca para actualizar'
+  small.textContent = 'Tocá para actualizar'
   span.append(strong, small)
   updateBanner.append(span)
   updateBanner.addEventListener('click', () => { void forceAppUpdate() })
@@ -6886,7 +6926,7 @@ function renderJornada(sessionId) {
       </div>
       <span class="dur num">${dur}</span>
     </div>`
-  }).join('') || '<p class="muted" style="margin:12px 14px;font-size:14px">Sin etapas con hora</p>'
+  }).join('') || '<p class="ua-6 muted">Sin etapas con hora</p>'
   host.append(tl)
 
   const exTitle = document.createElement('p')
@@ -8112,7 +8152,7 @@ function boot() {
       await cuentaRecover(form.elements.email?.value)
     })
   })
-  el('dlg-password')?.addEventListener('click', (event) => {
+  document.addEventListener('click', (event) => {
     const toggle = event.target.closest('[data-reveal]')
     if (!toggle) return
     const input = el(toggle.getAttribute('data-reveal'))
@@ -8278,15 +8318,52 @@ function boot() {
     scheduleExerciseSearch()
   })
   document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return
     const open = document.querySelector('.modal:not([hidden])')
     if (!open) return
-    event.preventDefault()
-    if (open.id === 'dlg-exercise-help' && helpCtx?.view === 'detail') {
-      reopenHelpBrief()
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      if (open.id === 'dlg-exercise-help' && helpCtx?.view === 'detail') {
+        reopenHelpBrief()
+        return
+      }
+      closeModal(open)
       return
     }
-    closeModal(open)
+    if (event.key !== 'Tab') return
+    const items = dialogFocusables(open)
+    if (!items.length) {
+      event.preventDefault()
+      return
+    }
+    const first = items[0]
+    const last = items[items.length - 1]
+    if (event.shiftKey && (document.activeElement === first || !open.contains(document.activeElement))) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && (document.activeElement === last || !open.contains(document.activeElement))) {
+      event.preventDefault()
+      first.focus()
+    }
+  })
+  window.addEventListener('popstate', () => {
+    if (ignoreDialogPop) {
+      ignoreDialogPop = false
+      return
+    }
+    const open = openModals()
+    if (!open.length) return
+    closeDialogs({ fromHistory: true })
+  })
+  document.addEventListener('focusin', (event) => {
+    const field = event.target
+    if (!field?.matches?.('input, textarea, select')) return
+    const scroller = field.closest('.screen.scroll, .modal-card, .sheet')
+    if (!scroller) return
+    requestAnimationFrame(() => {
+      const rect = field.getBoundingClientRect()
+      const visibleBottom = (window.visualViewport?.height || window.innerHeight) - 16
+      if (rect.bottom > visibleBottom) scroller.scrollTop += rect.bottom - visibleBottom + 24
+    })
   })
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return

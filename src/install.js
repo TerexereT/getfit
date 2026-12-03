@@ -34,15 +34,15 @@ export function detectEnv({
 
 /** Guía de pasos según el entorno detectado. */
 export function installGuide(env) {
-  const title = 'Instálala para usarla como app'
+  const title = 'Instalá getFit para usarla como app'
   if (env?.os === 'ios' && env.browser === 'safari') {
     return {
       title,
       steps: [
-        'Toca Compartir en la barra de Safari',
+        'Tocá Compartir en la barra de Safari',
         '«Añadir a pantalla de inicio»',
-        'Activa «Abrir como app web»',
-        'Toca «Añadir»',
+        'Activá «Abrir como app web»',
+        'Tocá «Añadir»',
       ],
       nativePrompt: false,
     }
@@ -51,9 +51,9 @@ export function installGuide(env) {
     return {
       title,
       steps: [
-        'Toca Compartir junto a la barra de direcciones',
+        'Tocá Compartir junto a la barra de direcciones',
         '«Añadir a pantalla de inicio»',
-        'Toca «Añadir»',
+        'Tocá «Añadir»',
       ],
       nativePrompt: false,
     }
@@ -62,7 +62,7 @@ export function installGuide(env) {
     return {
       title,
       steps: [
-        'Pulsa «Instalar» si aparece el botón',
+        'Pulsá «Instalar» si aparece el botón',
         'Si no, menú ⋮ → «Instalar app»',
       ],
       nativePrompt: true,
@@ -70,7 +70,7 @@ export function installGuide(env) {
   }
   return {
     title,
-    steps: ['Abre getFit en Safari o Chrome del teléfono para ver los pasos.'],
+    steps: ['Abrí getFit en Safari o Chrome del teléfono para ver los pasos.'],
     nativePrompt: false,
   }
 }
