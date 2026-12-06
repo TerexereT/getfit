@@ -4,6 +4,7 @@ import { snapshotPlan } from '../src/plan.js'
 import { SEED_PLAN } from './fixtures/plan-completo.js'
 import {
   createStrengthState,
+  ownedExercisesOf,
   bumpReps,
   confirmSet,
   editSet,
@@ -339,4 +340,47 @@ test('variantLabel: entrada inválida queda vacía', () => {
   assert.equal(variantLabel(undefined), '')
   assert.equal(variantLabel(null), '')
   assert.equal(variantLabel(42), '')
+})
+
+test('ownedExercisesOf devuelve la lista propia', () => {
+  const a = { id: 'a', name: 'A', sets: 1, repsMin: 5 }
+  const b = { id: 'b', name: 'B', sets: 1, repsMin: 5 }
+  assert.deepEqual(ownedExercisesOf({ strength: { exercises: [a, b] } }), [a, b])
+})
+
+test('ownedExercisesOf: solo cardio, null y lista vacía', () => {
+  assert.equal(ownedExercisesOf({ cardio: { blocks: 1 }, strength: null }), null)
+  assert.equal(ownedExercisesOf(null), null)
+  assert.equal(ownedExercisesOf({ strength: { exercises: [] } }), null)
+  assert.equal(ownedExercisesOf({ strength: {} }), null)
+})
+
+test('restaurar con la lista propia coincide con el arranque y level-N cae al plan', () => {
+  const owned = [
+    { id: 'rut-b', name: 'Sentadilla de rutina', sets: 3, repsMin: 8, repsMax: 8, restSec: 60, group: 'lower' },
+    { id: 'rut-a', name: 'Press de rutina', sets: 3, repsMin: 6, repsMax: 6, restSec: 60, group: 'upper' },
+  ]
+  const routine = { id: 'j-s2', strength: { exercises: owned, legsWeek: 1 } }
+  const planSnapshot = snapshotPlan(SEED_PLAN)
+  const started = createStrengthState({
+    planSnapshot,
+    legsWeek: 1,
+    routineExercises: ownedExercisesOf(routine),
+  })
+  const restored = createStrengthState({
+    planSnapshot,
+    legsWeek: 1,
+    routineExercises: ownedExercisesOf(routine),
+  })
+  const ids = (state) => state.exercises.map((item) => item.id)
+  assert.deepEqual(ids(restored), ids(started))
+  assert.deepEqual(ids(started), ['rut-b', 'rut-a'])
+  const fromLevel = createStrengthState({
+    planSnapshot,
+    legsWeek: 1,
+    routineExercises: ownedExercisesOf(null),
+  })
+  assert.deepEqual(ids(fromLevel), ids(createStrengthState({ planSnapshot, legsWeek: 1 })))
+  assert.equal(ids(fromLevel).includes('rut-b'), false)
+  assert.ok(ids(fromLevel).length > 0)
 })

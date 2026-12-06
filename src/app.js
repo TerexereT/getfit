@@ -54,6 +54,7 @@ import { TIME_ZONE, localYmd, zonedIso, plannedSlots, pendingSlot, plannedForSta
 import { suggestNext } from './progression.js'
 import {
   createStrengthState,
+  ownedExercisesOf,
   bumpReps,
   confirmSet,
   editSet,
@@ -2551,9 +2552,7 @@ function renderHome() {
     const strength = createStrengthState({
       planSnapshot: plan,
       legsWeek: legsWeekForRoutine(dayRoutine, settings.legsWeek),
-      routineExercises: Array.isArray(dayRoutine?.strength?.exercises)
-        ? dayRoutine.strength.exercises
-        : null,
+      routineExercises: ownedExercisesOf(dayRoutine),
     })
     for (const exercise of strength.exercises) {
       const group = exercise.group === 'upper' ? 'Sup.' : 'Inf.'
@@ -4831,7 +4830,7 @@ function liveMessage(pos, routine) {
   if (seg.kind === 'jog') return `Trotar. Bloque ${seg.block} de ${routine.blocks}.`
   if (seg.kind === 'walk') return `Caminar. Bloque ${seg.block} de ${routine.blocks}.`
   if (seg.durationMs == null) {
-    const label = outingView().arriveLabel
+    const label = arriveControlLabel()
     return `Caminá hasta llegar. Sin temporizador. Tocá ${label} para pasar a fuerza.`
   }
   return 'Enfriamiento.'
@@ -4922,10 +4921,17 @@ function tileButton(label, icon, stop, onClick) {
   return button
 }
 
+function arriveControlLabel() {
+  const view = outingView()
+  if (hasStrengthPart(store.get(sessionState?.routineId)) && view.hidden) return 'Pasar a fuerza'
+  return view.arriveLabel
+}
+
 function syncControls(mode) {
-  if (mode === controlsKey) return
-  controlsKey = mode
-  const arriveLabel = outingView().arriveLabel
+  const arriveLabel = arriveControlLabel()
+  const key = `${mode}|${arriveLabel}`
+  if (key === controlsKey) return
+  controlsKey = key
   const box = el('run-controls')
   box.replaceChildren()
   box.className = 'controls stack-2'
@@ -5225,6 +5231,15 @@ function scheduleNow() {
   scheduler.tick(fromMs)
 }
 
+function strengthStateForSession(planSnapshot) {
+  const routine = store.get(sessionState?.routineId)
+  return createStrengthState({
+    planSnapshot,
+    legsWeek: legsWeekForRoutine(routine, store.getSettings().legsWeek),
+    routineExercises: ownedExercisesOf(routine),
+  })
+}
+
 function beginRun(mode, routine) {
   clearEditableHistory()
   const settings = store.getSettings()
@@ -5239,14 +5254,7 @@ function beginRun(mode, routine) {
     skipped: settings.skippedSlots,
   })
   sessionState = session.start(dayRoutine?.id || `level-${levelId}`, now, { mode, planSnapshot: snap, plannedFor })
-  const ownedExercises = Array.isArray(dayRoutine?.strength?.exercises)
-    ? dayRoutine.strength.exercises
-    : null
-  live.strength = createStrengthState({
-    planSnapshot: snap,
-    legsWeek: legsWeekForRoutine(dayRoutine, settings.legsWeek),
-    routineExercises: ownedExercises,
-  })
+  live.strength = strengthStateForSession(snap)
   live.gapsRun = []
   live.rest = null
   live.pendingGap = null
@@ -5531,8 +5539,17 @@ function leaveSessionToTabs() {
   route()
 }
 
+function paintStopToStrength() {
+  const button = el('stop-to-strength')
+  if (!button) return
+  const view = live.view
+  const inCardio = sessionState?.mode !== 'strength-only' && (view === 'curso' || view === 'traslado')
+  button.hidden = !(inCardio && hasStrengthPart(store.get(sessionState?.routineId)))
+}
+
 function askStopSession() {
   if (!sessionState) return
+  paintStopToStrength()
   openDialog('dlg-stop')
 }
 
@@ -5663,10 +5680,7 @@ function restoreOrRoute() {
   }
   sessionState = restored
   if (!live.strength) {
-    live.strength = createStrengthState({
-      planSnapshot: restored.planSnapshot,
-      legsWeek: restored.planSnapshot.legsWeek,
-    })
+    live.strength = strengthStateForSession(restored.planSnapshot)
   }
   resetRunChrome()
   if (restored.mode === 'strength-only') {
@@ -5875,10 +5889,7 @@ function renderStrength() {
   const host = el('fuerza-list')
   if (!host) return
   if (!live.strength) {
-    live.strength = createStrengthState({
-      planSnapshot: sessionState?.planSnapshot || store.getPlan(),
-      legsWeek: store.getSettings().legsWeek,
-    })
+    live.strength = strengthStateForSession(sessionState?.planSnapshot || store.getPlan())
   }
   if (spoterOn()) ensureLiveSpoter()
   ensureStrengthFocus()
@@ -7726,6 +7737,15 @@ function boot() {
   })
   el('fuerza-stop')?.addEventListener('click', askStopSession)
   el('resumen-stop')?.addEventListener('click', askStopSession)
+  el('stop-to-strength')?.addEventListener('click', () => {
+    closeDialogs()
+    if (sessionState?.arrivedAt != null || live.view === 'traslado') {
+      if (live.pendingGap) completeTraslado()
+      else goToStrength()
+      return
+    }
+    arriveSession()
+  })
   el('stop-confirm')?.addEventListener('click', () => {
     closeDialogs()
     abortSession()

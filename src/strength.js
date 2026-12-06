@@ -105,6 +105,13 @@ function nextSetIndex(exercise) {
   return exercise.sets.reduce((max, set) => Math.max(max, set.setIndex), 0) + 1
 }
 
+/** Lista propia de la rutina (`strength.exercises`). Vacía, ausente o no-array → null (plan de Perfil). */
+export function ownedExercisesOf(routine) {
+  const list = routine?.strength?.exercises
+  if (Array.isArray(list) && list.length > 0) return list
+  return null
+}
+
 /**
  * Stepper inicial = reps prescritas (repsMin), no las hechas.
  * Preferencia: `routineExercises` (lista dueña de la rutina) → `catalog` plano o plan
