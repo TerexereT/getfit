@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.html'), 'utf8')
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const html = readFileSync(join(root, 'index.html'), 'utf8')
+const css = readFileSync(join(root, 'styles.css'), 'utf8')
 
 function section(name) {
   const match = html.match(new RegExp(`<section[^>]*data-screen="${name}"[\\s\\S]*?</section>`))
@@ -358,4 +360,29 @@ test('Formularios de cuenta: ids, name, labels, autocomplete y submit nativo', (
   assert.ok(perfil.includes('id="generate-password"'))
   assert.ok(html.includes('id="hist-clear-session"'))
   assert.ok(html.includes('Quitar filtro'))
+})
+
+test('Volver visible: secundarias con .back, raíces sin él, sticky y atajos de Configuración', () => {
+  const ajustes = section('ajustes')
+  assert.match(ajustes, /class="back" href="#perfil"/)
+  assert.doesNotMatch(ajustes, /aria-label="Volver a Perfil"/)
+  assert.doesNotMatch(ajustes, /screen-action/)
+
+  for (const name of ['curso', 'traslado', 'fuerza', 'resumen', 'jornada', 'editor', 'semana', 'ajustes']) {
+    assert.match(section(name), /class="[^"]*\bback\b/, name)
+  }
+  for (const name of ['hoy', 'historial', 'rutinas', 'rutina', 'perfil']) {
+    assert.doesNotMatch(section(name), /class="[^"]*\bback\b/, name)
+  }
+
+  const sticky = css.match(/\.screen\.scroll > \.page-top\s*\{[^}]*\}/)
+  assert.ok(sticky, 'regla .screen.scroll > .page-top')
+  assert.match(sticky[0], /position:\s*sticky/)
+  const backRule = css.match(/a\.back,\s*button\.back\s*\{[^}]*\}/)
+  assert.ok(backRule, 'regla .back')
+  assert.match(backRule[0], /min-height:\s*44px/)
+  assert.match(css, /#outing-back-wrap\s*\{[^}]*position:\s*sticky/)
+
+  assert.match(html, /href="#ajustes" id="onboarding-settings"/)
+  assert.match(section('perfil'), /class="btn screen-action" href="#ajustes"/)
 })

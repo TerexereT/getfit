@@ -7306,8 +7306,8 @@ function resetPasswordToggles() {
   el('dlg-password')?.querySelectorAll('[data-reveal]').forEach((button) => {
     const input = el(button.getAttribute('data-reveal'))
     if (input) input.type = 'password'
-    button.textContent = 'Mostrar'
     button.setAttribute('aria-pressed', 'false')
+    button.setAttribute('aria-label', 'Mostrar contraseña')
   })
 }
 
@@ -8166,8 +8166,8 @@ function boot() {
     if (!input) return
     const reveal = input.type === 'password'
     input.type = reveal ? 'text' : 'password'
-    toggle.textContent = reveal ? 'Ocultar' : 'Mostrar'
     toggle.setAttribute('aria-pressed', reveal ? 'true' : 'false')
+    toggle.setAttribute('aria-label', reveal ? 'Ocultar contraseña' : 'Mostrar contraseña')
   })
   el('password-form')?.addEventListener('submit', (event) => {
     event.preventDefault()

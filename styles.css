@@ -201,8 +201,22 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
 .brand b { font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -.01em; display: block; line-height: 1.05; }
 .brand small { display: block; font-size: var(--fs-xs); color: var(--muted); margin-top: 2px; }
 .page-top { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2); }
+/* El padding del screen se va con el scroll; el inset y el fondo viven en la barra. */
+.screen.scroll:has(> .page-top) { padding-top: 0; }
+.screen.scroll > .page-top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding-top: max(var(--sat), 6px);
+  background: linear-gradient(var(--bg) 80%, transparent);
+}
+/* Descanso y tablero de fuerza se pegan debajo de la barra, no encima. */
+.screen.scroll:has(> .page-top) .rest-overlay,
+.screen.scroll:has(> .page-top) .duo-board {
+  top: calc(max(var(--sat), 6px) + var(--tap));
+}
 a.back, button.back {
-  display: inline-flex; align-items: center; gap: 2px; min-height: var(--tap);
+  display: inline-flex; align-items: center; gap: 2px; min-height: 44px;
   margin: 0; padding: 0 var(--sp-2) 0 0; border: 0; border-radius: 0;
   background: transparent; box-shadow: none; color: var(--accent);
   font-size: var(--fs-lg); font-weight: 600; cursor: pointer;
@@ -216,12 +230,12 @@ a.back:focus-visible, button.back:focus-visible { outline-offset: 4px; }
   margin-left: auto; display: inline-flex; align-items: center; gap: var(--sp-2); flex: none;
 }
 .page-top .fuerza-spoter-btn {
-  width: var(--tap-sm); min-width: var(--tap-sm); min-height: var(--tap-sm); padding: 0; border-radius: var(--r-md);
+  width: var(--tap); min-width: var(--tap); height: var(--tap); min-height: var(--tap); padding: 0; border-radius: var(--r-lg);
   border: 1px solid var(--line-2); background: transparent; color: var(--cool);
 }
 .page-top .fuerza-spoter-btn svg { width: 22px; height: 22px; }
 .page-top .stop {
-  min-height: var(--tap-sm); padding: 0 var(--sp-3); border-radius: var(--r-md);
+  height: var(--tap); min-height: var(--tap); padding: 0 var(--sp-3); border-radius: var(--r-lg);
   border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); background: transparent; color: var(--danger);
   font-size: var(--fs-md); font-weight: 600; cursor: pointer;
   display: inline-flex; align-items: center; gap: 6px;
@@ -1034,9 +1048,18 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 .account-actions .wide { grid-column: 1 / -1; }
 .account-address { margin: 10px 0 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .form-stack { margin-top: var(--sp-3); }
-.field-pw { display: flex; align-items: center; gap: var(--sp-2); }
-.field-pw .input { flex: 1; min-width: 0; }
-.pw-toggle { flex: none; }
+.field-pw { position: relative; display: block; }
+.field-pw .input { width: 100%; padding-right: 48px; }
+.pw-toggle {
+  position: absolute; top: 50%; right: 6px; transform: translateY(-50%);
+  width: 40px; height: 40px; display: grid; place-items: center; padding: 0;
+  border: 0; border-radius: var(--r-lg); background: transparent; color: var(--muted); cursor: pointer;
+}
+.pw-toggle svg { width: 22px; height: 22px; }
+.pw-toggle .eye-off { display: none; }
+.pw-toggle[aria-pressed="true"] .eye-open { display: none; }
+.pw-toggle[aria-pressed="true"] .eye-off { display: block; }
+.pw-toggle[aria-pressed="true"] { color: var(--fg); }
 .form-stack label { display: grid; gap: 5px; font-size: var(--fs-sm); font-weight: 600; }
 .form-stack .input { width: 100%; min-height: var(--tap); font-size: var(--fs-md); }
 fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
@@ -1204,8 +1227,19 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 }
 .outing-banner-inner {
   position: relative; z-index: 1;
-  padding: calc(var(--sat) + var(--sp-3)) 18px var(--sp-2);
+  padding: 0 18px var(--sp-2);
   display: flex; flex-direction: column; gap: var(--sp-2);
+}
+/* Mismo sticky que .page-top. Hijo del stage (alto de la portada y el cuerpo) para no salir al bajar. */
+#outing-back-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin-bottom: var(--sp-2);
+  padding-top: max(var(--sat), 6px);
+  padding-left: 18px;
+  padding-right: 18px;
+  background: linear-gradient(var(--bg) 80%, transparent);
 }
 .outing-banner h1 { margin: 0; font-size: var(--fs-2xl); letter-spacing: -.03em; text-shadow: 0 2px 18px color-mix(in srgb, black 45%, transparent); }
 #outing-cover-error, #outing-body {

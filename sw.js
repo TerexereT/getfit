@@ -1,4 +1,4 @@
-const CACHE = 'getfit-v79'
+const CACHE = 'getfit-v80'
 
 const APP_SHELL = [
   './',
