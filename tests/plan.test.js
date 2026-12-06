@@ -235,4 +235,13 @@ test('exerciseDisplayName cae a la rutina en memoria y no muestra el id', () => 
     planSnapshot: withSnap,
     routines: [{ strength: { exercises: [{ id: 'pushup', name: 'Otro' }] } }],
   }), 'Flexiones')
+  assert.equal(exerciseDisplayName('ex-mx123', {
+    planSnapshot: { strength: { upper: [{ id: 'ex-mx123', name: 'ex-mx123' }], lower: { semana1: [], semana2: [] } } },
+    routines: [{ strength: { exercises: [{ id: 'ex-mx123', name: 'Sentadilla' }] } }],
+    itemName: 'ex-mx123',
+  }), 'Sentadilla')
+  assert.equal(exerciseDisplayName('ex-ausente-2', {
+    itemName: 'ex-ausente-2',
+    routines: [],
+  }), '')
 })

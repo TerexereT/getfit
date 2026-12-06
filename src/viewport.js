@@ -115,7 +115,10 @@ export function iosDeadBandPx({ screenHeight, layoutHeight, envTopPx } = {}) {
 }
 
 /**
- * Candidatos de altura en standalone: el máximo (vh/lvh/screen), nunca el dvh solo.
+ * Alto del marco en standalone.
+ * Usa vh/lvh (el viewport CSS) y el pin. En iOS, si hay dead band, suma el screen.
+ * En Android el screen incluye las barras del sistema que el webview ya recortó:
+ * si vh/lvh/dvh coinciden y son menores que screen, no estirar (758, no 851).
  * `pinned` evita que un vv posterior encoja el marco.
  */
 export function appFrameHeight({
@@ -146,10 +149,15 @@ export function appFrameHeight({
     layoutHeight: layout,
     envTopPx,
   })
+  const cssMax = cssLarge.reduce((max, value) => Math.max(max, value), 0)
+  const screen = Number(screenHeight)
+  const screenInWebview = Number.isFinite(screen)
+    && screen > 0
+    && (dead > 0 || cssMax <= 0 || screen <= cssMax + 1)
   const raw = [
     ...cssLarge,
     ...live,
-    Number(screenHeight),
+    screenInWebview ? screen : null,
     dead > 0 ? layout + dead : null,
     Number(pinnedHeight),
   ].filter((value) => Number.isFinite(value) && value > 0)

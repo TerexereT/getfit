@@ -6654,19 +6654,13 @@ function openOuting(sessionId) {
 
 function returnFromOuting() {
   const focused = syncHistoryFocus()
-  if (focused?.ok && Number.isFinite(focused.dateMs)) {
-    store.saveSettings({ historyGrain: 'day' })
-    histAnchorMs = focused.dateMs
-  }
+  if (focused?.ok && Number.isFinite(focused.dateMs)) histAnchorMs = focused.dateMs
   setHash('#historial')
 }
 
 function renderHistory() {
   const focused = syncHistoryFocus()
-  if (focused?.filtered && Number.isFinite(focused.dateMs)) {
-    store.saveSettings({ historyGrain: 'day' })
-    histAnchorMs = focused.dateMs
-  }
+  if (focused?.filtered && Number.isFinite(focused.dateMs)) histAnchorMs = focused.dateMs
   const grain = store.getSettings().historyGrain
   const sessions = listSessions(localStorage, activeKeys)
   const range = rangeBounds(grain, histAnchorMs)
@@ -7890,8 +7884,8 @@ function boot() {
     if (!button) return
     const kind = button.dataset.newKind
     if (!KIND_LABEL[kind]) return
-    closeModal(el('dlg-kind'))
-    location.hash = `#editor/nueva-${kind}`
+    closeModal(el('dlg-kind'), { fromHistory: true })
+    setHash(`#editor/nueva-${kind}`, true)
   })
   el('editor-form').addEventListener('submit', onEditorSubmit)
   el('editor-form').addEventListener('input', () => {

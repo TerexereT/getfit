@@ -88,6 +88,19 @@ test('informe issue #2: envTopPx 0 y gap 47 no desplaza el tabbar', () => {
   assert.equal(iosDeadBandPx({ screenHeight: 926, layoutHeight: 879, envTopPx: 0 }), 0)
 })
 
+test('Android standalone no usa el screen si el viewport CSS ya es la vista visible', () => {
+  assert.equal(appFrameHeight({
+    standalone: true,
+    innerHeight: 757,
+    visualHeight: 757.6889038085938,
+    vhHeight: 757.6889038085938,
+    lvhHeight: 757.6889038085938,
+    dvhHeight: 757.6889038085938,
+    screenHeight: 851,
+    envTopPx: 0,
+  }), 758)
+})
+
 test('standalone con dead band estira al screen', () => {
   assert.equal(appFrameHeight({
     standalone: true,

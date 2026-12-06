@@ -329,12 +329,20 @@ function trimmedExerciseName(value) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+/** Un id guardado como nombre (el propio id o un `ex-…`) no se muestra. */
+function isStoredExerciseId(value, exerciseId) {
+  const name = trimmedExerciseName(value)
+  if (!name) return true
+  if (name === exerciseId) return true
+  return /^ex-[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(name)
+}
+
 function nameFromExerciseList(list, exerciseId) {
   if (!Array.isArray(list)) return ''
   for (const item of list) {
     if (item?.id !== exerciseId) continue
     const name = trimmedExerciseName(item.name)
-    if (name && name !== exerciseId) return name
+    if (name && !isStoredExerciseId(name, exerciseId)) return name
   }
   return ''
 }
@@ -367,8 +375,8 @@ export function exerciseDisplayName(exerciseId, {
 } = {}) {
   if (typeof exerciseId !== 'string' || !exerciseId) return ''
   const fromSnap = exerciseNameFromSnapshot(planSnapshot, exerciseId, extras)
-  if (fromSnap && fromSnap !== exerciseId) return fromSnap
+  if (fromSnap && !isStoredExerciseId(fromSnap, exerciseId)) return fromSnap
   const own = trimmedExerciseName(itemName)
-  if (own && own !== exerciseId) return own
+  if (own && !isStoredExerciseId(own, exerciseId)) return own
   return nameFromRoutines(routines, exerciseId)
 }
