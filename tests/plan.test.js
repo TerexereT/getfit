@@ -245,3 +245,25 @@ test('exerciseDisplayName cae a la rutina en memoria y no muestra el id', () => 
     routines: [],
   }), '')
 })
+
+test('historial con nombre vacío usa la rutina aunque el id no empiece por ex-', () => {
+  const snapshot = { strength: { upper: [], lower: { semana1: [], semana2: [] } } }
+  const routines = [{
+    strength: {
+      exercises: [
+        { id: 'demo-flexion-suelo', name: 'Flexiones' },
+        { id: 'demo-sentadilla-libre', name: 'Sentadilla' },
+        { id: 'ex-mx82v4mp-nwbbhf', name: 'Puente de glúteos' },
+      ],
+    },
+  }]
+  assert.equal(exerciseDisplayName('demo-flexion-suelo', {
+    planSnapshot: snapshot, routines, itemName: null,
+  }), 'Flexiones')
+  assert.equal(exerciseDisplayName('demo-sentadilla-libre', {
+    planSnapshot: snapshot, routines, itemName: null,
+  }), 'Sentadilla')
+  assert.equal(exerciseDisplayName('ex-mx82v4mp-nwbbhf', {
+    planSnapshot: snapshot, routines, itemName: null,
+  }), 'Puente de glúteos')
+})
