@@ -202,3 +202,18 @@ export function setWorkSec(set) {
   if (start == null || end == null) return null
   return Math.max(0, Math.floor((end - start) / 1000))
 }
+
+/**
+ * Columnas opcionales de la tabla de series del historial.
+ * Sin sets, Lado y Bajada quedan ocultas (también si la variante es negative).
+ * @param {object|null|undefined} item
+ * @returns {{ side: boolean, ecc: boolean }}
+ */
+export function outingSetColumns(item) {
+  const sets = Array.isArray(item?.sets) ? item.sets : []
+  if (sets.length === 0) return { side: false, ecc: false }
+  const side = sets.some((set) => Boolean(set?.side))
+  const ecc = item.variant === 'negative'
+    || sets.some((set) => Number.isFinite(set?.eccentricsSec))
+  return { side, ecc }
+}

@@ -6,6 +6,7 @@ import {
   buildOutingPartner,
   setRestSec,
   setWorkSec,
+  outingSetColumns,
 } from '../src/outing.js'
 
 const baseCardioStrength = {
@@ -167,4 +168,41 @@ test('9 partner set y dead', () => {
   const armando = p.people.find((x) => x.who === 'Armando')
   assert.equal(armando.sets, 1)
   assert.equal(armando.sec, 70)
+})
+
+test('outingSetColumns: negative con bajada', () => {
+  assert.deepEqual(outingSetColumns({
+    variant: 'negative',
+    sets: [{ reps: 4, eccentricsSec: 4 }],
+  }), { side: false, ecc: true })
+})
+
+test('outingSetColumns: sin sets oculta lado y bajada', () => {
+  assert.deepEqual(
+    outingSetColumns({ variant: 'standard', sets: [] }),
+    { side: false, ecc: false },
+  )
+  assert.deepEqual(outingSetColumns({ variant: 'negative' }), { side: false, ecc: false })
+  assert.deepEqual(outingSetColumns(null), { side: false, ecc: false })
+})
+
+test('outingSetColumns: negative sin dato mantiene Bajada', () => {
+  assert.deepEqual(outingSetColumns({
+    variant: 'negative',
+    sets: [{ reps: 5 }, { reps: 4 }],
+  }), { side: false, ecc: true })
+})
+
+test('outingSetColumns: un lado abre la columna', () => {
+  assert.deepEqual(outingSetColumns({
+    variant: 'standard',
+    sets: [{ reps: 5, side: 'L' }],
+  }), { side: true, ecc: false })
+})
+
+test('outingSetColumns: eccentricsSec finito abre Bajada sin ser negative', () => {
+  assert.deepEqual(outingSetColumns({
+    variant: 'assisted',
+    sets: [{ reps: 6, eccentricsSec: 3 }],
+  }), { side: false, ecc: true })
 })

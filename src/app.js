@@ -28,6 +28,7 @@ import {
   buildOutingPartner,
   setRestSec,
   setWorkSec,
+  outingSetColumns,
 } from './outing.js'
 import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor, kindOf, cardioOf, sessionModeOf, hasStrengthPart } from './routine.js'
 import { countdownCue } from './cues.js'
@@ -70,6 +71,7 @@ import {
   restNextSetAt,
   restNextUp,
   hasApplicableStrength,
+  variantLabel,
 } from './strength.js'
 import {
   saveSession as persistHistory,
@@ -200,18 +202,6 @@ const GAP_AFTER_LABEL = {
   strength: 'Fuerza',
 }
 const SESSION_VIEWS = new Set(['curso', 'fuerza', 'resumen', 'traslado'])
-const VARIANT_LABEL = {
-  assisted: 'Asistida',
-  negative: 'Negativa',
-  row: 'Remo',
-  'omit-shoulder': 'Sin hombro',
-  'incline-pushup': 'Flexión inclinada',
-  standard: 'Estándar',
-  incline: 'Inclinada',
-  'bent-knees': 'Rodillas flexionadas',
-  'more-upright': 'Más vertical',
-  omit: 'Omitir',
-}
 const PHASE_COLOR = {
   warmup: 'var(--walk)',
   jog: 'var(--jog)',
@@ -5881,10 +5871,6 @@ function registerServiceWorker() {
   window.addEventListener('pageshow', () => { void checkForUpdate() })
 }
 
-function variantLabel(id) {
-  return VARIANT_LABEL[id] || id
-}
-
 function renderStrength() {
   const host = el('fuerza-list')
   if (!host) return
@@ -6195,7 +6181,10 @@ function setsList(exercise, resting = false, who = null) {
     const label = document.createElement('span')
     label.className = 'set-label'
     const side = set.side === 'L' ? 'Izq · ' : set.side === 'R' ? 'Der · ' : ''
-    label.textContent = `${side}Serie ${set.setIndex} · ${variantLabel(set.variant)}`
+    const variant = variantLabel(set.variant)
+    label.textContent = variant
+      ? `${side}Serie ${set.setIndex} · ${variant}`
+      : `${side}Serie ${set.setIndex}`
     const input = document.createElement('input')
     input.className = 'num'
     input.inputMode = 'numeric'
@@ -6271,7 +6260,9 @@ function strengthSetRowsHtml(items, sourceState, cardio) {
       const restClock = restMs != null ? ` descanso ${formatClock(Math.floor(restMs / 1000))}` : ''
       return `${side}${set.reps}${setClock}${restClock}`
     }).join(', ')
-    return `<div class="row"><span>${name} · ${variantLabel(item.variant)}</span><b>${parts || '—'}</b></div>`
+    const variant = variantLabel(item.variant)
+    const title = variant ? `${name} · ${variant}` : name
+    return `<div class="row"><span>${title}</span><b>${parts || '—'}</b></div>`
   }).join('')
 }
 
@@ -6946,28 +6937,37 @@ function renderJornada(sessionId) {
       host.append(card)
       continue
     }
+    const cols = outingSetColumns(item)
+    const colCount = 4 + (cols.side ? 1 : 0) + (cols.ecc ? 1 : 0)
     const rows = (item.sets || []).map((set, idx) => {
       const work = setWorkSec(set)
       const rest = setRestSec(set)
-      const ecc = Number.isFinite(set.eccentricsSec) ? `${set.eccentricsSec}s` : '—'
+      const sideCell = cols.side ? `<td>${set.side || '—'}</td>` : ''
+      const eccCell = cols.ecc
+        ? `<td class="num">${Number.isFinite(set.eccentricsSec) ? `${set.eccentricsSec} s` : '—'}</td>`
+        : ''
       return `<tr class="${set.omitted ? 'omitted' : ''}">
         <td class="num">${set.setIndex ?? idx + 1}</td>
-        <td>${set.side || '—'}</td>
+        ${sideCell}
         <td class="num">${set.reps ?? '—'}</td>
         <td class="num">${work != null ? formatClock(work) : '—'}</td>
         <td class="num">${rest != null ? formatClock(rest) : '—'}</td>
-        <td class="num">${ecc}</td>
+        ${eccCell}
       </tr>`
     }).join('')
+    const variantText = variantLabel(item.variant)
+    const variantSpan = variantText ? `<span class="variant">${variantText}</span>` : ''
+    const headSide = cols.side ? '<th>Lado</th>' : ''
+    const headEcc = cols.ecc ? '<th>Bajada</th>' : ''
     card.innerHTML = `<div class="outing-ex-head">
         <span class="name">${name}</span>
-        <span class="variant">${variantLabel(item.variant)}</span>
+        ${variantSpan}
       </div>
       <table class="outing-sets">
         <thead>
-          <tr><th>#</th><th>Lado</th><th>Reps</th><th>Tiempo</th><th>Desc.</th><th>Bajada</th></tr>
+          <tr><th>#</th>${headSide}<th>Reps</th><th>Tiempo</th><th>Desc.</th>${headEcc}</tr>
         </thead>
-        <tbody>${rows || '<tr><td colspan="6">Sin series</td></tr>'}</tbody>
+        <tbody>${rows || `<tr><td colspan="${colCount}">Sin series</td></tr>`}</tbody>
       </table>`
     host.append(card)
   }

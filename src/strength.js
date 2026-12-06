@@ -2,6 +2,25 @@
 
 import { GENERIC_PLAN } from './plan.js'
 
+export const VARIANT_LABEL = {
+  assisted: 'Asistida',
+  negative: 'Negativa',
+  row: 'Remo',
+  'omit-shoulder': 'Sin hombro',
+  'incline-pushup': 'Flexión inclinada',
+  standard: 'Estándar',
+  incline: 'Inclinada',
+  'bent-knees': 'Rodillas flexionadas',
+  'more-upright': 'Más vertical',
+  omit: 'Omitir',
+}
+
+/** Etiqueta visible. Fuera del mapa, o si no es string, no se muestra. */
+export function variantLabel(id) {
+  if (typeof id !== 'string') return ''
+  return VARIANT_LABEL[id] ?? ''
+}
+
 function asReps(value) {
   if (!Number.isFinite(value)) return 0
   return Math.max(0, Math.trunc(value))

@@ -20,6 +20,7 @@ import {
   restClosedAt,
   restNextSetAt,
   restNextUp,
+  variantLabel,
 } from '../src/strength.js'
 
 function exercise(state, id) {
@@ -322,4 +323,20 @@ test('dominada negativa confirma variant y eccentricsSec opcionales', () => {
   assert.equal(set.variant, 'negative')
   assert.equal(set.eccentricsSec, 5)
   assert.equal(set.reps, SEED_PLAN.strength.upper.find((item) => item.id === 'assisted-pullup').repsMin)
+})
+
+test('variantLabel: variantes conocidas', () => {
+  assert.equal(variantLabel('assisted'), 'Asistida')
+  assert.equal(variantLabel('negative'), 'Negativa')
+})
+
+test('variantLabel: id de ejercicio no es etiqueta', () => {
+  assert.equal(variantLabel('ex-mxk3a1-9qz0ab'), '')
+  assert.equal(variantLabel('box-squat-f-s1'), '')
+})
+
+test('variantLabel: entrada inválida queda vacía', () => {
+  assert.equal(variantLabel(undefined), '')
+  assert.equal(variantLabel(null), '')
+  assert.equal(variantLabel(42), '')
 })
