@@ -7886,6 +7886,8 @@ function boot() {
     if (!KIND_LABEL[kind]) return
     closeModal(el('dlg-kind'), { fromHistory: true })
     setHash(`#editor/nueva-${kind}`, true)
+    // replaceState no dispara hashchange: sin esto el hash cambia y sigue la biblioteca.
+    route()
   })
   el('editor-form').addEventListener('submit', onEditorSubmit)
   el('editor-form').addEventListener('input', () => {

@@ -379,6 +379,7 @@ test('Nueva rutina cierra el diálogo sin deshacer el hash del editor', () => {
   const slice = appSrc.slice(at, end)
   assert.match(slice, /closeModal\(el\('dlg-kind'\), \{ fromHistory: true \}\)/)
   assert.match(slice, /setHash\(`#editor\/nueva-\$\{kind\}`, true\)/)
+  assert.match(slice, /route\(\)/)
   assert.doesNotMatch(slice, /location\.hash = `#editor\/nueva-/)
 })
 
