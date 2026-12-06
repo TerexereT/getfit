@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { GENERIC_PLAN, snapshotPlan, plannedJogSec, replaceStrengthList, blankStrengthExercise, isGenericPlan } from '../src/plan.js'
+import { GENERIC_PLAN, snapshotPlan, plannedJogSec, replaceStrengthList, blankStrengthExercise, isGenericPlan, exerciseDisplayName } from '../src/plan.js'
 import { ARMANDO_PLAN, SEED_PLAN } from './fixtures/plan-completo.js'
 import { EXERCISE_REF_SCHEMA, EXERCISEAPI_PROVIDER, buildExerciseRef } from '../src/exerciseMatch.js'
 import { HELP_SUMMARY_SCHEMA, compactHelpSummary } from '../src/exerciseHelp.js'
@@ -201,4 +201,38 @@ test('helpSummary sobrevive replaceStrengthList y viaja en el plan', () => {
   )))
   const dropped = invalid.plan.strength.upper.find((item) => item.id === 'demo-flexion-suelo')
   assert.equal(dropped.helpSummary, undefined)
+})
+
+test('exerciseDisplayName cae a la rutina en memoria y no muestra el id', () => {
+  const snapshot = { strength: { upper: [], lower: { semana1: [], semana2: [] } } }
+  const routines = [{
+    id: 'j-s1',
+    strength: {
+      exercises: [
+        { id: 'assisted-pullup-j-s1', name: 'Dominada asistida' },
+        { id: 'box-squat-j-s1', name: 'Sentadilla a banco' },
+        { id: 'reverse-lunge-j-s1', name: 'Zancada hacia atrás con apoyo' },
+      ],
+    },
+  }]
+  assert.equal(
+    exerciseDisplayName('assisted-pullup-j-s1', { planSnapshot: snapshot, routines, itemName: null }),
+    'Dominada asistida',
+  )
+  assert.equal(exerciseDisplayName('box-squat-j-s1', { planSnapshot: snapshot, routines }), 'Sentadilla a banco')
+  assert.equal(
+    exerciseDisplayName('reverse-lunge-j-s1', { planSnapshot: snapshot, routines }),
+    'Zancada hacia atrás con apoyo',
+  )
+  assert.equal(exerciseDisplayName('ex-ausente', { planSnapshot: snapshot, routines, itemName: null }), '')
+  const withSnap = {
+    strength: {
+      upper: [{ id: 'pushup', name: 'Flexiones' }],
+      lower: { semana1: [], semana2: [] },
+    },
+  }
+  assert.equal(exerciseDisplayName('pushup', {
+    planSnapshot: withSnap,
+    routines: [{ strength: { exercises: [{ id: 'pushup', name: 'Otro' }] } }],
+  }), 'Flexiones')
 })

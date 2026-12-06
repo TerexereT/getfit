@@ -324,3 +324,51 @@ export function exerciseNameFromSnapshot(planSnapshot, exerciseId, extras = {}) 
   const name = typeof found?.name === 'string' ? found.name.trim() : ''
   return name || exerciseId
 }
+
+function trimmedExerciseName(value) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function nameFromExerciseList(list, exerciseId) {
+  if (!Array.isArray(list)) return ''
+  for (const item of list) {
+    if (item?.id !== exerciseId) continue
+    const name = trimmedExerciseName(item.name)
+    if (name && name !== exerciseId) return name
+  }
+  return ''
+}
+
+function nameFromRoutines(routines, exerciseId) {
+  if (!Array.isArray(routines)) return ''
+  for (const routine of routines) {
+    const strength = routine?.strength
+    const owned = nameFromExerciseList(strength?.exercises, exerciseId)
+    if (owned) return owned
+    const { upper, semana1, semana2 } = collectStrengthItems(strength)
+    const catalog = nameFromExerciseList(upper, exerciseId)
+      || nameFromExerciseList(semana1, exerciseId)
+      || nameFromExerciseList(semana2, exerciseId)
+    if (catalog) return catalog
+  }
+  return ''
+}
+
+/**
+ * Nombre para mostrar. El snapshot gana si trae un nombre distinto del id.
+ * Si no, usa el nombre del ítem o el de la rutina/biblioteca ya cargada.
+ * Nunca devuelve el id.
+ */
+export function exerciseDisplayName(exerciseId, {
+  planSnapshot,
+  extras,
+  routines,
+  itemName,
+} = {}) {
+  if (typeof exerciseId !== 'string' || !exerciseId) return ''
+  const fromSnap = exerciseNameFromSnapshot(planSnapshot, exerciseId, extras)
+  if (fromSnap && fromSnap !== exerciseId) return fromSnap
+  const own = trimmedExerciseName(itemName)
+  if (own && own !== exerciseId) return own
+  return nameFromRoutines(routines, exerciseId)
+}

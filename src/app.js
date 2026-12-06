@@ -47,7 +47,7 @@ import {
   blankStrengthExercise,
   blankOwnedExercise,
   ownedStrengthFromPlan,
-  exerciseNameFromSnapshot,
+  exerciseDisplayName,
 } from './plan.js'
 import { searchExerciseCards } from './exerciseCatalog.js'
 import { TIME_ZONE, localYmd, zonedIso, plannedSlots, pendingSlot, plannedForStart, nextOutingSlot } from './calendar.js'
@@ -6233,9 +6233,14 @@ function sessionIsStrengthOnly(row) {
 }
 
 function strengthLabel(row, exerciseId, extras = {}) {
-  return exerciseNameFromSnapshot(row?.planSnapshot, exerciseId, {
-    legsWeek: extras.legsWeek ?? row?.legsWeek ?? row?.planSnapshot?.legsWeek,
-    group: extras.group,
+  return exerciseDisplayName(exerciseId, {
+    planSnapshot: row?.planSnapshot,
+    extras: {
+      legsWeek: extras.legsWeek ?? row?.legsWeek ?? row?.planSnapshot?.legsWeek,
+      group: extras.group,
+    },
+    itemName: extras.itemName,
+    routines: extras.routines ?? store.list(),
   })
 }
 
@@ -6246,6 +6251,7 @@ function strengthSetRowsHtml(items, sourceState, cardio) {
     const name = strengthLabel(cardio, item.exerciseId, {
       group: liveEx?.group,
       legsWeek: sourceState?.legsWeek ?? cardio.planSnapshot?.legsWeek,
+      itemName: liveEx?.name ?? item.name,
     })
     if (item.omitted && item.sets.length === 0) return `<div class="row"><span>${name}</span><b>Omitido</b></div>`
     const parts = item.sets.map((set) => {
@@ -6261,7 +6267,7 @@ function strengthSetRowsHtml(items, sourceState, cardio) {
       return `${side}${set.reps}${setClock}${restClock}`
     }).join(', ')
     const variant = variantLabel(item.variant)
-    const title = variant ? `${name} · ${variant}` : name
+    const title = name && variant ? `${name} · ${variant}` : (name || variant)
     return `<div class="row"><span>${title}</span><b>${parts || '—'}</b></div>`
   }).join('')
 }
@@ -6931,6 +6937,7 @@ function renderJornada(sessionId) {
     card.className = `glass outing-ex${omitted ? ' omitted' : ''}`
     const name = strengthLabel(row, item.exerciseId, {
       legsWeek: row.legsWeek ?? row.planSnapshot?.legsWeek,
+      itemName: item.name,
     })
     if (omitted) {
       card.innerHTML = `<div class="outing-ex-head"><span class="name">${name}</span><span class="variant">Omitido</span></div>`
