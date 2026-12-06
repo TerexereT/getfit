@@ -269,6 +269,12 @@ test('Editor por partes y diálogo de kind de biblioteca', () => {
   assert.match(kind, /data-new-kind="mixed"/)
 })
 
+test('el menú no pinta el fondo opaco detrás del botón central', () => {
+  assert.match(css, /\.tabbar \{[^}]*background:\s*transparent/)
+  assert.match(css, /\.tabbar::before \{[^}]*radial-gradient/)
+  assert.doesNotMatch(css, /0 0 0 6px color-mix\(in srgb, var\(--bg\)/)
+})
+
 test('Editor anida enfriamiento bajo Libre/Con duración', () => {
   const editor = section('editor')
   assert.ok(editor.includes('id="cool-libre"'))

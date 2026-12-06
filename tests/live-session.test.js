@@ -371,3 +371,19 @@ test('Parar en cardio ofrece Pasar a fuerza sin borrar; strength-only no', () =>
   assert.ok(branch >= 0 && completeAt > branch && goAt > completeAt && arriveAt > goAt, 'arriveSession solo si aún no se llegó')
   assert.doesNotMatch(slice, /abortSession/)
 })
+
+test('Nueva rutina cierra el diálogo sin deshacer el hash del editor', () => {
+  const at = appSrc.indexOf("el('dlg-kind')?.addEventListener")
+  const end = appSrc.indexOf("el('editor-form')", at)
+  assert.ok(at >= 0 && end > at, 'handler dlg-kind')
+  const slice = appSrc.slice(at, end)
+  assert.match(slice, /closeModal\(el\('dlg-kind'\), \{ fromHistory: true \}\)/)
+  assert.match(slice, /setHash\(`#editor\/nueva-\$\{kind\}`, true\)/)
+  assert.doesNotMatch(slice, /location\.hash = `#editor\/nueva-/)
+})
+
+test('el historial no pisa el grano guardado al volver de una salida', () => {
+  for (const name of ['returnFromOuting', 'renderHistory']) {
+    assert.doesNotMatch(fnBody(name), /historyGrain:\s*'day'/)
+  }
+})
