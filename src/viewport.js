@@ -187,6 +187,76 @@ function applyFrameHeight(height) {
   document.documentElement.style.setProperty('--app-height', `${height}px`)
 }
 
+function usableTop(value) {
+  if (value == null || value === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) ? n : null
+}
+
+/**
+ * Distancia en px desde el borde inferior del viewport hasta el punto más alto
+ * entre el menú y el FAB. Entero ≥ 0; 0 si faltan datos o la distancia no es positiva.
+ */
+export function tabbarClearance({ viewportHeight, tabbarTop, fabTop } = {}) {
+  const height = Number(viewportHeight)
+  if (!Number.isFinite(height) || height <= 0) return 0
+  const tops = [usableTop(tabbarTop), usableTop(fabTop)].filter((value) => value != null)
+  if (tops.length === 0) return 0
+  const distance = height - Math.min(...tops)
+  if (!Number.isFinite(distance) || distance <= 0) return 0
+  return Math.ceil(distance)
+}
+
+function measuredTop(el) {
+  if (!el || typeof el.getBoundingClientRect !== 'function') return null
+  let rect
+  try {
+    rect = el.getBoundingClientRect()
+  } catch {
+    return null
+  }
+  const height = Number(rect?.height)
+  const top = Number(rect?.top)
+  if (!Number.isFinite(height) || height <= 0) return null
+  if (!Number.isFinite(top)) return null
+  return top
+}
+
+let tabbarResizeObserved = false
+
+function paintTabbarClear() {
+  const root = typeof document === 'undefined' ? null : document.documentElement
+  if (!root?.style?.setProperty) return
+  const app = typeof document.getElementById === 'function' ? document.getElementById('app') : null
+  const menuOff = app?.dataset?.tabs === '0'
+  const px = menuOff
+    ? 0
+    : tabbarClearance({
+      viewportHeight: typeof window === 'undefined' ? Number.NaN : window.innerHeight,
+      tabbarTop: measuredTop(typeof document.querySelector === 'function' ? document.querySelector('.tabbar') : null),
+      fabTop: measuredTop(typeof document.getElementById === 'function' ? document.getElementById('tab-play') : null),
+    })
+  root.style.setProperty('--tabbar-clear', `${px}px`)
+}
+
+function watchTabbarSize() {
+  if (tabbarResizeObserved || typeof ResizeObserver !== 'function' || typeof document === 'undefined') return
+  if (typeof document.querySelector !== 'function') return
+  const tabbar = document.querySelector('.tabbar')
+  if (!tabbar) return
+  tabbarResizeObserved = true
+  const observer = new ResizeObserver(() => {
+    paintTabbarClear()
+  })
+  observer.observe(tabbar)
+}
+
+/** Recalcula `--tabbar-clear` tras cambiar `data-tabs` o el alto del menú. */
+export function refreshTabbarClear() {
+  paintTabbarClear()
+  watchTabbarSize()
+}
+
 export function applyViewport() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return
   const isIPhone = /iPhone/.test(navigator.userAgent || '')
@@ -249,6 +319,7 @@ export function applyViewport() {
   document.documentElement.style.setProperty('--sat-fix', `${fix}px`)
   document.documentElement.style.setProperty('--sab-fix', `${bottomFix}px`)
   document.documentElement.style.setProperty('--tabbar-shift', dead > 0 ? `${dead}px` : '0px')
+  refreshTabbarClear()
   document.documentElement.dataset.vvh = String(Math.round(units.vh) || '')
   document.documentElement.dataset.vdvh = String(Math.round(units.dvh) || '')
   document.documentElement.dataset.vlvh = String(Math.round(units.lvh) || '')

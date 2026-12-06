@@ -403,3 +403,16 @@ test('dlg-stop ofrece Pasar a fuerza y conserva Parar y borrar', () => {
   assert.ok(toStrength >= 0 && toStrength < seguir && seguir < confirm)
   assert.match(block, /id="stop-to-strength"[^>]*hidden/)
 })
+
+test('has-tabs y sticky-actions usan --tabbar-clear con fallback', () => {
+  const screens = css.match(/\.screen\.has-tabs\s*\{[^}]*\}/g) || []
+  assert.ok(screens.some((rule) => /padding-bottom:\s*calc\(var\(--tabbar-clear\s*,/.test(rule)))
+  assert.ok(screens.some((rule) => /108px/.test(rule) && /var\(--tabbar-clear\s*,/.test(rule)))
+  const android = css.match(/:root\[data-android="1"\] \.screen\.has-tabs\s*\{[^}]*\}/)
+  assert.ok(android, 'padding android')
+  assert.match(android[0], /var\(--tabbar-clear\s*,/)
+  assert.match(android[0], /128px/)
+  const sticky = css.match(/\.screen\.has-tabs \.sticky-actions\s*\{[^}]*\}/)
+  assert.ok(sticky, 'sticky-actions')
+  assert.match(sticky[0], /bottom:\s*calc\(var\(--tabbar-clear\s*,/)
+})

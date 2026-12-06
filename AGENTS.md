@@ -56,11 +56,11 @@ El banner «Nueva versión» y el reload automático solo corren si el `CACHE` d
 
 ## Viewport PWA iOS
 
-`apple-mobile-web-app-status-bar-style` lo fija iOS **al instalar** el ícono. Cambiar el meta en el HTML no alcanza: hay que borrar el ícono y volver a Añadir a pantalla de inicio. Preferir `default` (no `black-translucent`: abre un hueco negro bajo el tabbar). En standalone, anclar altura al máximo de probes `vh`/`lvh`/`screen` y no bajarla cuando `visualViewport` se encoja. Con `default`, `--tabbar-shift` solo si `envTopPx > 0` alinea al gap (si no, el hueco screen−inner es la barra superior y no hay que empujar el menú). Volver a Hoy/tabs **no pausa** la sesión; Pausar es solo el control de la ronda. Con sesión abierta, Hoy muestra solo la card de progreso (sin Empezar/Solo caminata); el botón central del tabbar deja de ser Play y muestra un ícono de sesión en curso (runner/barras) para volver a la salida — no hay FAB flotante de «Volver».
+`apple-mobile-web-app-status-bar-style` lo fija iOS **al instalar** el ícono. Cambiar el meta en el HTML no alcanza: hay que borrar el ícono y volver a Añadir a pantalla de inicio. Preferir `default` (no `black-translucent`: abre un hueco negro bajo el tabbar). En standalone, anclar altura al máximo de probes `vh`/`lvh`/`screen` y no bajarla cuando `visualViewport` se encoja. Con `default`, `--tabbar-shift` solo si `envTopPx > 0` alinea al gap (si no, el hueco screen−inner es la barra superior y no hay que empujar el menú). `--tabbar-clear` es la fuente del espacio bajo el menú; no sumar números a mano. Volver a Hoy/tabs **no pausa** la sesión; Pausar es solo el control de la ronda. Con sesión abierta, Hoy muestra solo la card de progreso (sin Empezar/Solo caminata); el botón central del tabbar deja de ser Play y muestra un ícono de sesión en curso (runner/barras) para volver a la salida — no hay FAB flotante de «Volver».
 
 ## Viewport Android
 
-El script temprano de `index.html` pone `data-android="1"` si el UA es Android. El tabbar usa ítems/iconos más grandes y `--sab-tab: max(safe-area, 16px)` porque `env(safe-area-inset-bottom)` suele ser 0 con gesture/nav del sistema.
+El script temprano de `index.html` pone `data-android="1"` si el UA es Android. El tabbar usa ítems/iconos más grandes y `--sab-tab: max(safe-area, 16px)` porque `env(safe-area-inset-bottom)` suele ser 0 con gesture/nav del sistema. `--tabbar-clear` es la fuente del espacio bajo el menú; no sumar números a mano.
 
 ## Audio en iOS
 
@@ -75,7 +75,7 @@ Reanudación suave (`unlockAudio({ soft: true })`): al desbloquear la UI o tocar
 
 Paleta de pitidos (`src/cues.js`): `count` (3, 2 y 1), `start` (el «0» hacia trote/caminata, misma duración que `finish`), `finish` (el «0» al cerrar un trote o al cerrar hacia enfriamiento/fin, grave). En cardio, el «0» de un segmento `jog` es siempre `finish`; en el resto mira el siguiente (`jog`/`walk` → `start`, si no → `finish`). La secuencia arranca a −3 s y el cierre cae en el límite del segmento. Ajustes › **Testeo** reproduce tipos unitarios, Demo 3-2-1-0 y los ciclos de inicio/fin (`test-cycle-start`, `test-cycle-finish`) sin crear sesión.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v81`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v82`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
 
 ## Ajustes permanentes (no borrar)
 

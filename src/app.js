@@ -35,7 +35,7 @@ import { countdownCue } from './cues.js'
 import * as session from './session.js'
 import { unlockAudio, playCue, setVolume, onStateChange, cancelAll, testSound, getAudioStatus, scheduler } from './audio.js'
 import { requestWakeLock, releaseWakeLock, vibrate, capabilities, probeWakeLock } from './device.js'
-import { applyViewport, measureCssViewportHeights, measureEnvTopPx } from './viewport.js'
+import { applyViewport, measureCssViewportHeights, measureEnvTopPx, refreshTabbarClear } from './viewport.js'
 import { buildReport } from './diag.js'
 import { bugTitleFromText, buildBugIssueBody, buildBugIssueUrl } from './bugReport.js'
 import { detectEnv, installGuide, shouldOffer } from './install.js'
@@ -661,6 +661,7 @@ function showView(name) {
     screen.hidden = screen.dataset.screen !== name
   })
   el('app').dataset.tabs = TABS.has(name) || TABBAR_ALSO.has(name) ? '1' : '0'
+  refreshTabbarClear()
   const tab = TABBAR_ALSO.has(name) ? 'rutina' : name
   document.querySelectorAll('.tabbar a').forEach((link) => {
     if (link.dataset.tab === tab) link.setAttribute('aria-current', 'page')
@@ -7104,6 +7105,7 @@ function hideProfileGate() {
 function showProfileGate() {
   syncSessionFab(false)
   el('app').dataset.tabs = '0'
+  refreshTabbarClear()
   document.querySelectorAll('.screen').forEach((screen) => {
     screen.hidden = true
   })

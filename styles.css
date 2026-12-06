@@ -157,7 +157,7 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
     radial-gradient(90% 38% at 0% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%),
     var(--bg);
 }
-.screen.has-tabs { padding-bottom: calc(var(--sab) + 108px); }
+.screen.has-tabs { padding-bottom: calc(var(--tabbar-clear, calc(var(--sab) + 108px - var(--sp-4))) + var(--sp-4)); }
 .screen.scroll {
   overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch; scrollbar-width: none; touch-action: pan-y;
@@ -300,7 +300,7 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
   --tab-item: 64px;
   --sab-tab: max(var(--sab), 20px);
 }
-:root[data-android="1"] .screen.has-tabs { padding-bottom: calc(var(--sab-tab) + 128px); }
+:root[data-android="1"] .screen.has-tabs { padding-bottom: calc(var(--tabbar-clear, calc(var(--sab-tab) + 128px - var(--sp-4))) + var(--sp-4)); }
 :root[data-android="1"] .tabbar {
   padding: 10px calc(var(--sar) + 12px) calc(var(--sab-tab) + 10px + var(--tabbar-shift, 0px)) calc(var(--sal) + 12px);
   gap: 4px;
@@ -682,7 +682,7 @@ select.input { color-scheme: dark; }
   display: grid; grid-template-columns: 1fr 2fr; gap: 10px;
 }
 .screen.has-tabs .sticky-actions {
-  bottom: 0;
+  bottom: calc(var(--tabbar-clear, calc(0px - var(--sp-2))) + var(--sp-2));
   margin-bottom: 0;
   padding-bottom: var(--sp-3);
 }
