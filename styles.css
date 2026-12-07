@@ -199,10 +199,29 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
 }
 
 .brand { display: flex; align-items: center; gap: var(--sp-3); }
-.screen[data-screen="hoy"] > .brand { margin-bottom: var(--sp-7); }
 .brand svg { width: 38px; height: 38px; color: var(--accent); stroke-width: 2.2; }
 .brand b { font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -.01em; display: block; line-height: 1.05; }
 .brand small { display: block; font-size: var(--fs-xs); color: var(--muted); margin-top: 2px; }
+/* Inicio: marca centrada = título de pantalla, todo en el acento del perfil. */
+.screen[data-screen="hoy"] > .brand.brand-home {
+  justify-content: center;
+  gap: var(--sp-3);
+  margin: var(--sp-2) 0 var(--sp-7);
+  color: var(--accent);
+  font-size: var(--fs-3xl);
+  font-weight: 700;
+  letter-spacing: -.02em;
+  line-height: 1.05;
+}
+.screen[data-screen="hoy"] > .brand.brand-home svg {
+  width: 1.15em;
+  height: 1.15em;
+  color: inherit;
+  flex-shrink: 0;
+}
+.screen[data-screen="hoy"] > .brand.brand-home #brand-name {
+  color: inherit;
+}
 .page-top { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2); }
 /* El padding del screen se va con el scroll; el inset y el fondo viven en la barra. */
 .screen.scroll:has(> .page-top) { padding-top: 0; }
@@ -674,7 +693,11 @@ select.input { color-scheme: dark; }
   font-size: clamp(22px, 6vw, 28px); margin: 0 0 10px;
 }
 #dlg-jornada .modal-card p { margin: 0 0 14px; }
-#dlg-jornada #dlg-j-routine { margin-top: -var(--sp-1); }
+#dlg-jornada .jor-pick {
+  display: block; margin: 0 0 14px; color: var(--muted);
+  font-size: var(--fs-sm); font-weight: 600;
+}
+#dlg-jornada #dlg-j-pick { margin-top: 6px; min-height: var(--tap); width: 100%; }
 #dlg-account-gate .modal-card { width: min(380px, calc(100vw - 40px)); }
 #dlg-account-gate .modal-card p { margin: 0 0 14px; }
 #dlg-account-gate .benefit-list {

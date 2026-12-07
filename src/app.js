@@ -50,7 +50,7 @@ import {
   exerciseDisplayName,
 } from './plan.js'
 import { searchExerciseCards } from './exerciseCatalog.js'
-import { TIME_ZONE, localYmd, zonedIso, plannedSlots, pendingSlot, plannedForStart, nextOutingSlot } from './calendar.js'
+import { TIME_ZONE, localYmd, zonedIso, plannedSlots, pendingSlot, plannedForRoutine, suggestStart, nextOutingSlot } from './calendar.js'
 import { suggestNext } from './progression.js'
 import {
   createStrengthState,
@@ -2447,16 +2447,24 @@ function localWeekday(isoOrMs) {
   return new Date(Date.UTC(year, month - 1, day)).getUTCDay()
 }
 
-function resolveStartRoutine(now) {
+function startSuggestion(now) {
   const at = Number.isFinite(now) ? now : Date.now()
   const settings = store.getSettings()
-  const plannedFor = plannedForStart({
+  return suggestStart({
+    week: activeWeekOf(settings),
     slots: plannedCalendar(at),
     sessions: store.listHistory(),
     now: at,
     skipped: settings.skippedSlots,
   })
-  const day = plannedFor ? localWeekday(plannedFor) : localWeekday(at)
+}
+
+function resolveStartRoutine(now) {
+  const settings = store.getSettings()
+  const { day, reason } = startSuggestion(now)
+  if (reason === 'libre' || !Number.isInteger(day)) {
+    return store.get(settings.selectedRoutineId) || store.list()[0] || null
+  }
   const id = resolveRoutineIdForDay(settings, day)
   return store.get(id) || store.get(settings.selectedRoutineId) || store.list()[0] || null
 }
@@ -2538,6 +2546,8 @@ function renderHome() {
   const startLabel = el('start-label')
   if (startLabel) startLabel.textContent = todayDone ? 'Empezar otra' : 'Empezar'
   const dayRoutine = resolveStartRoutine()
+  const stepsTitle = el('h-steps-title')
+  if (stepsTitle) stepsTitle.textContent = startSuggestion().reason === 'hoy' ? 'Hoy toca' : 'Próxima rutina'
   const cardio = cardioOf(dayRoutine)
   const strengthOnly = sessionModeOf(dayRoutine) === 'strength-only'
   setText(el('h-title'), outing ? formatOuting(outing.atIso) : 'Sin salida planificada')
@@ -4596,71 +4606,199 @@ function requireProfile() {
   return false
 }
 
-function openJornadaDialog() {
-  if (sessionState) {
-    openSessionView(sessionTarget(), { replace: true })
-    return
+let jornadaPreferPending = false
+
+function routineIdForDayAssignment(week, day) {
+  const assignments = week?.assignments
+  if (!assignments || typeof assignments !== 'object' || Array.isArray(assignments)) return null
+  const value = assignments[day] ?? assignments[String(day)]
+  return typeof value === 'string' && value ? value : null
+}
+
+function routineIdForSlot(week, slot) {
+  if (!slot || typeof slot.atIso !== 'string') return null
+  let day
+  try {
+    day = localWeekday(slot.atIso)
+  } catch {
+    return null
   }
-  if (!requireProfile()) return
+  return routineIdForDayAssignment(week, day)
+}
+
+function routineCanStart(routine, settings) {
+  if (sessionModeOf(routine) !== 'strength-only') return true
+  const owned = ownedExercisesOf(routine)
+  if (Array.isArray(owned) && owned.length > 0) return true
+  if (routine?.strength?.usePlan === false) return false
+  const snap = snapshotForRun(routine)
+  return hasApplicableStrength(snap, legsWeekForRoutine(routine, settings.legsWeek))
+}
+
+function jornadaContext(now = Date.now()) {
   const settings = store.getSettings()
-  const dayRoutine = resolveStartRoutine()
-  const snap = snapshotForRun(dayRoutine)
-  const strengthOnly = sessionModeOf(dayRoutine) === 'strength-only'
-  const canStart = !strengthOnly || hasApplicableStrength(snap, settings.legsWeek)
+  const slots = plannedCalendar(now)
+  const sessions = store.listHistory()
+  const skipped = settings.skippedSlots
+  const week = activeWeekOf(settings)
+  const suggestion = suggestStart({ week, slots, sessions, now, skipped })
+  const pending = pendingSlot({ slots, sessions, now, skipped })
+  let todayYmd = ''
+  try {
+    todayYmd = localYmd(new Date(now).toISOString())
+  } catch { /* sin zona */ }
+  const todaySlot = slots.find((slot) => {
+    try {
+      return localYmd(slot.atIso) === todayYmd
+    } catch {
+      return false
+    }
+  }) || null
+  const outing = nextOutingSlot({ slots, sessions, now })
+  return { settings, week, slots, sessions, now, suggestion, pending, todaySlot, outing }
+}
+
+function offeredRoutineId(ctx) {
+  if (jornadaPreferPending && ctx.pending) {
+    const pendingId = routineIdForSlot(ctx.week, ctx.pending)
+    if (pendingId) return pendingId
+  }
+  const { day, reason } = ctx.suggestion
+  if (reason !== 'libre' && Number.isInteger(day)) {
+    const assigned = routineIdForDayAssignment(ctx.week, day)
+    if (assigned) return assigned
+  }
+  return store.get(ctx.settings.selectedRoutineId)?.id || store.list()[0]?.id || null
+}
+
+function fillJornadaPick(ctx) {
+  const select = el('dlg-j-pick')
+  if (!select) return
+  const todayId = ctx.outing?.todayDone ? null : routineIdForSlot(ctx.week, ctx.todaySlot)
+  let nextId = null
+  if (todayId && ctx.todaySlot) {
+    let todayYmd = ''
+    try {
+      todayYmd = localYmd(ctx.todaySlot.atIso)
+    } catch { /* sin zona */ }
+    const later = ctx.slots.filter((slot) => {
+      try {
+        return localYmd(slot.atIso) !== todayYmd
+      } catch {
+        return false
+      }
+    })
+    nextId = routineIdForSlot(ctx.week, nextOutingSlot({
+      slots: later,
+      sessions: ctx.sessions,
+      now: ctx.now,
+    }).slot)
+  } else {
+    nextId = routineIdForSlot(ctx.week, ctx.outing?.slot)
+  }
+  if (nextId === todayId) nextId = null
+  select.replaceChildren()
+  for (const routine of store.list()) {
+    const option = document.createElement('option')
+    option.value = routine.id
+    let label = routine.name || routine.id
+    if (routine.id === todayId) label = `${label} · toca hoy`
+    else if (nextId && routine.id === nextId) label = `${label} · próxima`
+    option.textContent = label
+    select.append(option)
+  }
+  const preferred = offeredRoutineId(ctx) || ''
+  if (preferred) select.value = preferred
+  select.onchange = () => paintJornadaDialog()
+}
+
+function paintJornadaDialog() {
+  const ctx = jornadaContext()
+  const selected = store.get(el('dlg-j-pick')?.value) || resolveStartRoutine()
+  const settings = ctx.settings
+  const snap = snapshotForRun(selected)
+  const strengthOnly = sessionModeOf(selected) === 'strength-only'
+  const canStart = routineCanStart(selected, settings)
   const levelId = snap.levelId || settings.activeLevelId
   const level = (snap.levels || []).find((row) => row.id === levelId) || activeLevelOf(snap, settings)
-  const { slot: outing, todayDone } = nextOuting()
-  const routineLabel = el('dlg-j-routine')
-  const routineSummaryText = dayRoutine?.name || ''
-  const walk = el('dlg-walk')
-  if (walk) walk.hidden = strengthOnly
-  const startBtn = el('dlg-start')
-  if (startBtn) startBtn.disabled = !canStart
+  const cardio = cardioOf(selected)
+  const plannedFor = plannedForRoutine({
+    week: ctx.week,
+    routineId: selected?.id,
+    slots: ctx.slots,
+    sessions: ctx.sessions,
+    now: ctx.now,
+    skipped: settings.skippedSlots,
+    preferPending: jornadaPreferPending,
+  })
+  const fulfills = plannedFor === ctx.todaySlot?.atIso || plannedFor === ctx.pending?.atIso
+  const other = !fulfills && selected?.id !== offeredRoutineId(ctx)
+  let reason = ctx.suggestion.reason
+  if (plannedFor && plannedFor === ctx.pending?.atIso) reason = 'pendiente'
+  else if (plannedFor && plannedFor === ctx.todaySlot?.atIso) reason = 'hoy'
+  const eyebrows = {
+    hoy: 'Toca hoy',
+    pendiente: 'Salida pendiente',
+    proxima: 'Hoy no toca',
+    libre: 'Jornada',
+  }
+  setText(el('dlg-j-eyebrow'), other ? 'Otra rutina' : (eyebrows[reason] || 'Jornada'))
+  let title = selected?.name || 'Empezar salida'
+  if (!other) {
+    if (reason === 'hoy' && ctx.todaySlot) title = formatOuting(ctx.todaySlot.atIso)
+    else if (reason === 'pendiente' && ctx.pending) title = formatOuting(ctx.pending.atIso)
+    else if (reason === 'proxima' && ctx.outing?.slot) {
+      const dayLabel = formatOuting(ctx.outing.slot.atIso).split(' · ')[0]
+      title = `Próxima: ${dayLabel}`
+    }
+  }
+  setText(el('dlg-j-t'), title)
+  const todayDone = Boolean(ctx.outing?.todayDone)
   const todayDoneNote = el('dlg-j-today-done')
   if (todayDoneNote) {
     todayDoneNote.hidden = !todayDone
     todayDoneNote.textContent = todayDone ? 'Hoy ya registraste una salida' : ''
   }
-  const cardio = cardioOf(dayRoutine)
+  const resume = el('dlg-j-resume')
+  if (resume) {
+    let today = ''
+    try {
+      today = localYmd(new Date(ctx.now).toISOString())
+    } catch { /* sin zona */ }
+    const show = !other && typeof plannedFor === 'string' && plannedFor !== 'libre' && localYmd(plannedFor) !== today
+    resume.hidden = !show
+    resume.textContent = show ? `Retomás la salida del ${formatOuting(plannedFor)}` : ''
+  }
+  const copy = el('dlg-j-copy')
   if (strengthOnly) {
-    setText(el('dlg-j-t'), 'Fuerza')
-    const copy = el('dlg-j-copy')
     if (copy) copy.hidden = false
     setText(copy, canStart
       ? 'Sin cronómetro de cardio. Abrís la fuerza del plan con la rutina del día.'
       : 'Agregá al menos un ejercicio de fuerza en Rutina para iniciar.')
-    if (routineLabel) {
-      routineLabel.textContent = routineSummaryText || ''
-      routineLabel.hidden = !routineSummaryText
-    }
-    setText(el('dlg-j-level'), dayRoutine?.name || '—')
+    setText(el('dlg-j-level'), selected?.name || '—')
     setText(el('dlg-j-jog'), '—')
     setText(el('dlg-j-blocks'), '—')
   } else {
-    setText(el('dlg-j-t'), outing ? formatOuting(outing.atIso) : (dayRoutine?.name || `Nivel ${level.id}`))
-    paintCommuteCopy(el('dlg-j-copy'))
-    if (routineLabel) {
-      routineLabel.textContent = routineSummaryText || ''
-      routineLabel.hidden = !routineSummaryText
-    }
-    setText(el('dlg-j-level'), dayRoutine?.name || String(level.id))
+    paintCommuteCopy(copy)
+    setText(el('dlg-j-level'), selected?.name || String(level.id))
     setText(el('dlg-j-jog'), formatClock(plannedJogSec(cardio || level)))
     setText(el('dlg-j-blocks'), String((cardio || level).blocks))
   }
-  const resume = el('dlg-j-resume')
-  if (resume) {
-    const now = Date.now()
-    const plannedFor = plannedForStart({
-      slots: plannedCalendar(now),
-      sessions: store.listHistory(),
-      now,
-      skipped: settings.skippedSlots,
-    })
-    const today = localYmd(new Date(now).toISOString())
-    const show = typeof plannedFor === 'string' && localYmd(plannedFor) !== today
-    resume.hidden = !show
-    resume.textContent = show ? `Retomás la salida del ${formatOuting(plannedFor)}` : ''
+  const walk = el('dlg-walk')
+  if (walk) walk.hidden = strengthOnly
+  const startBtn = el('dlg-start')
+  if (startBtn) startBtn.disabled = !canStart
+}
+
+function openJornadaDialog(options) {
+  if (sessionState) {
+    openSessionView(sessionTarget(), { replace: true })
+    return
   }
+  if (!requireProfile()) return
+  jornadaPreferPending = options?.preferPending === true
+  fillJornadaPick(jornadaContext())
+  paintJornadaDialog()
   openDialog('dlg-jornada')
 }
 
@@ -5259,12 +5397,16 @@ function beginRun(mode, routine) {
   const snap = snapshotForRun(dayRoutine)
   const levelId = snap.levelId || settings.activeLevelId
   const now = Date.now()
-  const plannedFor = plannedForStart({
+  const plannedFor = plannedForRoutine({
+    week: activeWeekOf(settings),
+    routineId: dayRoutine?.id,
     slots: plannedCalendar(now),
     sessions: store.listHistory(),
     now,
     skipped: settings.skippedSlots,
+    preferPending: jornadaPreferPending,
   })
+  jornadaPreferPending = false
   sessionState = session.start(dayRoutine?.id || `level-${levelId}`, now, { mode, planSnapshot: snap, plannedFor })
   live.strength = strengthStateForSession(snap)
   live.gapsRun = []
@@ -5305,14 +5447,17 @@ function beginRun(mode, routine) {
   el('run-controls').querySelector('.go')?.focus()
 }
 
+function routineFromPick() {
+  const picked = store.get(el('dlg-j-pick')?.value)
+  return picked || resolveStartRoutine()
+}
+
 function startSession() {
   const settings = store.getSettings()
-  const routine = resolveStartRoutine()
-  const snap = snapshotForRun(routine)
-  const mode = sessionModeOf(routine)
-  if (mode === 'strength-only') {
-    if (!hasApplicableStrength(snap, settings.legsWeek)) {
-      openJornadaDialog()
+  const routine = routineFromPick()
+  if (sessionModeOf(routine) === 'strength-only') {
+    if (!routineCanStart(routine, settings)) {
+      paintJornadaDialog()
       return
     }
     beginRun('strength-only', routine)
@@ -5322,7 +5467,8 @@ function startSession() {
 }
 
 function startWalkOnly() {
-  beginRun('walk-only')
+  const routine = routineFromPick()
+  beginRun('walk-only', routine)
 }
 
 function skipCurrent() {
@@ -7699,7 +7845,7 @@ function boot() {
   el('start').addEventListener('click', openJornadaDialog)
   el('start-another')?.addEventListener('click', openJornadaDialog)
   el('walk-only')?.addEventListener('click', openJornadaDialog)
-  el('pending-start')?.addEventListener('click', openJornadaDialog)
+  el('pending-start')?.addEventListener('click', () => openJornadaDialog({ preferPending: true }))
   el('pending-skip')?.addEventListener('click', () => {
     const now = Date.now()
     const settings = store.getSettings()

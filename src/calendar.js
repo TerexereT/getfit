@@ -296,6 +296,7 @@ function latestSessionMs(sessions) {
   if (!Array.isArray(sessions)) return null
   let max = null
   for (const row of sessions) {
+    if (row?.plannedFor === 'libre') continue
     const ms = sessionStartMs(row)
     if (!Number.isFinite(ms)) continue
     if (max == null || ms > max) max = ms
@@ -322,7 +323,8 @@ function dayCovered(sessions, ymd, timeZone) {
 
 /**
  * La salida pasada más reciente de la ventana, sin cubrir, no omitida
- * y posterior al inicio de la última sesión. Sin sesiones con
+ * y posterior al inicio de la última sesión. Las sesiones con
+ * `plannedFor` `'libre'` no cuentan como última sesión. Sin sesiones con
  * `startedAt`/`savedAt` válido, null. Una sola, o null.
  * No usa Date.now ni muta los argumentos.
  */
@@ -438,4 +440,106 @@ export function plannedForStart({ slots, sessions, now, skipped = [], timeZone =
   const todays = slotOnLocalDay(list, today, zone)
   if (todays && !dayCovered(sessions, today, zone)) return todays.atIso
   return pendingSlot({ slots: list, sessions, now, skipped, timeZone: zone })?.atIso ?? null
+}
+
+function assignedRoutineId(week, day) {
+  const assignments = week?.assignments
+  if (!assignments || typeof assignments !== 'object' || Array.isArray(assignments)) return null
+  if (!Number.isInteger(day) || day < 0 || day > 6) return null
+  const value = assignments[day] ?? assignments[String(day)]
+  return typeof value === 'string' && value ? value : null
+}
+
+function weekdayOfIso(iso, timeZone) {
+  let ymd
+  try {
+    ymd = localYmd(iso, timeZone)
+  } catch {
+    return null
+  }
+  const [year, month, day] = ymd.split('-').map(Number)
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay()
+}
+
+/** Día 0–6 del slot si la semana lo asigna. `week` null no filtra. */
+function suggestionDay(week, slot, timeZone) {
+  if (!slot || typeof slot.atIso !== 'string' || isoMs(slot.atIso) == null) return null
+  const day = weekdayOfIso(slot.atIso, timeZone)
+  if (day == null) return null
+  if (week != null && !assignedRoutineId(week, day)) return null
+  return day
+}
+
+/**
+ * Rutina a ofrecer al empezar.
+ * Orden: hoy si toca y no está hecha → pendiente → próxima salida → libre (✓).
+ * No muta los argumentos. No usa Date.now.
+ * @returns {{day: number|null, reason: 'hoy'|'pendiente'|'proxima'|'libre'}}
+ */
+export function suggestStart({ week = null, slots, sessions, now, skipped = [], timeZone = TIME_ZONE } = {}) {
+  if (!Number.isFinite(now)) return { day: null, reason: 'libre' }
+  const zone = zoneOf(timeZone)
+  const list = Array.isArray(slots) ? slots : []
+  let today
+  try {
+    today = localDayOfMs(now, zone)
+  } catch {
+    return { day: null, reason: 'libre' }
+  }
+  const todays = slotOnLocalDay(list, today, zone)
+  const todayDay = suggestionDay(week, todays, zone)
+  if (todayDay != null && !dayCovered(sessions, today, zone)) {
+    return { day: todayDay, reason: 'hoy' }
+  }
+  const pending = pendingSlot({ slots: list, sessions, now, skipped, timeZone: zone })
+  const pendingDay = suggestionDay(week, pending, zone)
+  if (pendingDay != null) return { day: pendingDay, reason: 'pendiente' }
+  const next = earliestFutureUncovered(list, sessions, now, zone)
+  const nextDay = suggestionDay(week, next, zone)
+  if (nextDay != null) return { day: nextDay, reason: 'proxima' }
+  return { day: null, reason: 'libre' }
+}
+
+/**
+ * `plannedFor` de la sesión según la rutina elegida.
+ * Hoy libre y es su rutina → ISO de hoy; si no, la pendiente si es su rutina;
+ * si había salida de hoy o pendiente y no es su rutina → `'libre'`;
+ * día libre sin pendiente → null.
+ * `preferPending` (Retomar) cumple la pendiente aunque la misma rutina también sea la de hoy.
+ * No muta los argumentos. No usa Date.now.
+ * @returns {string|null}
+ */
+export function plannedForRoutine({
+  week = null,
+  routineId,
+  slots,
+  sessions,
+  now,
+  skipped = [],
+  timeZone = TIME_ZONE,
+  preferPending = false,
+} = {}) {
+  if (!Number.isFinite(now)) return null
+  const zone = zoneOf(timeZone)
+  const list = Array.isArray(slots) ? slots : []
+  const chosen = typeof routineId === 'string' ? routineId : ''
+  let today
+  try {
+    today = localDayOfMs(now, zone)
+  } catch {
+    return null
+  }
+  const todays = slotOnLocalDay(list, today, zone)
+  const todayDay = todays ? weekdayOfIso(todays.atIso, zone) : null
+  const todayFree = Boolean(todays) && todayDay != null && !dayCovered(sessions, today, zone)
+  const todayMatch = todayFree && chosen !== '' && assignedRoutineId(week, todayDay) === chosen
+  const pending = pendingSlot({ slots: list, sessions, now, skipped, timeZone: zone })
+  const pendingDay = pending ? weekdayOfIso(pending.atIso, zone) : null
+  const pendingMatch = Boolean(pending) && pendingDay != null && chosen !== '' && assignedRoutineId(week, pendingDay) === chosen
+  if (preferPending && pendingMatch) return pending.atIso
+  if (todayMatch) return todays.atIso
+  if (pendingMatch) return pending.atIso
+  if (todayFree || pending) return 'libre'
+  return null
 }

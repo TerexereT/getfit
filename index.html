@@ -278,12 +278,11 @@
     </form>
   </section>
 
-  <section class="screen scroll has-tabs" data-screen="hoy" aria-label="Hoy" hidden>
-    <h1 class="h1" id="hoy-heading">Hoy</h1>
-    <div class="brand">
+  <section class="screen scroll has-tabs" data-screen="hoy" aria-label="Inicio" hidden>
+    <h1 class="brand brand-home">
       <svg aria-hidden="true"><use href="#i-runner"/></svg>
-      <div><b id="brand-name"></b></div>
-    </div>
+      <span id="brand-name"></span>
+    </h1>
     <div class="empty card" id="hoy-empty" hidden>
       <h3 id="hoy-empty-title">Todavía no hay rutinas</h3>
       <p id="hoy-empty-copy">Cuando haya una rutina, Hoy muestra la próxima sesión.</p>
@@ -342,7 +341,7 @@
       </div>
     </div>
     <div class="routine-list card">
-      <h3>Hoy toca</h3>
+      <h3 id="h-steps-title">Hoy toca</h3>
       <div id="h-steps"></div>
     </div>
     <div class="home-foot">
@@ -1012,7 +1011,7 @@
   </section>
 
   <nav class="tabbar" aria-label="Principal">
-    <a href="#hoy" data-tab="hoy"><svg aria-hidden="true"><use href="#i-home"/></svg>Hoy</a>
+    <a href="#hoy" data-tab="hoy"><svg aria-hidden="true"><use href="#i-home"/></svg>Inicio</a>
     <a href="#historial" data-tab="historial"><svg aria-hidden="true"><use href="#i-list"/></svg>Historial</a>
     <button class="fab-play" type="button" id="tab-play" aria-label="Play, jornada de hoy">
       <svg aria-hidden="true"><use href="#i-play"/></svg>
@@ -1061,12 +1060,14 @@
 </div>
 <div class="modal" id="dlg-jornada" role="dialog" aria-modal="true" aria-labelledby="dlg-j-t" hidden>
   <div class="modal-card glass glow">
-    <span class="eyebrow">Jornada de hoy</span>
+    <span class="eyebrow" id="dlg-j-eyebrow">Jornada</span>
     <h2 id="dlg-j-t">Empezar salida</h2>
     <p class="jor-row" id="dlg-j-today-done" hidden></p>
     <p class="jor-row" id="dlg-j-resume" hidden></p>
     <p id="dlg-j-copy"></p>
-    <p class="set-help" id="dlg-j-routine" hidden></p>
+    <label class="jor-pick" for="dlg-j-pick">Rutina
+      <select class="input" id="dlg-j-pick"></select>
+    </label>
     <div class="dlg-stats">
       <div><b class="num" id="dlg-j-level"></b><span>Nivel</span></div>
       <div><b class="num" id="dlg-j-jog"></b><span>Trote</span></div>

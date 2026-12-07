@@ -11,6 +11,8 @@ import {
   pendingSlot,
   plannedForStart,
   nextOutingSlot,
+  suggestStart,
+  plannedForRoutine,
 } from '../src/calendar.js'
 
 function partsOf(iso, timeZone = TIME_ZONE) {
@@ -386,6 +388,98 @@ test('B1 nextOutingSlot a las 23:30 del día del slot sigue siendo hoy', () => {
   assert.equal(result.todayDone, false)
   assert.equal(result.slot.id, today.id)
   assert.notEqual(result.slot.id, utcDay.id)
+})
+
+function weekdayOf(year, month, day) {
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay()
+}
+
+function weekAssigning(entries) {
+  const assignments = {}
+  for (const [year, month, day, routineId] of entries) {
+    assignments[weekdayOf(year, month, day)] = routineId
+  }
+  return { assignments }
+}
+
+test('suggestStart: hoy, pendiente, próxima y libre', () => {
+  const monday = softSlot(2026, 11, 30)
+  const tuesday = softSlot(2026, 12, 1)
+  const thursday = softSlot(2026, 12, 3)
+  const week = weekAssigning([
+    [2026, 11, 30, 's1'],
+    [2026, 12, 1, 's2'],
+    [2026, 12, 3, 's1'],
+  ])
+  const prior = [{ startedAt: Date.parse(zonedIso(2026, 11, 20, 8, 0)) }]
+  const tuesdayMorning = Date.parse(zonedIso(2026, 12, 1, 8, 0))
+  const slots = [monday, tuesday, thursday]
+  const copy = slots.map((slot) => ({ ...slot }))
+  assert.deepEqual(
+    suggestStart({ week, slots, sessions: prior, now: tuesdayMorning, skipped: [] }),
+    { day: weekdayOf(2026, 12, 1), reason: 'hoy' },
+  )
+  assert.deepEqual(slots, copy)
+  const wednesday = Date.parse(zonedIso(2026, 12, 2, 8, 0))
+  assert.deepEqual(
+    suggestStart({ week, slots: [monday, thursday], sessions: prior, now: wednesday, skipped: [] }),
+    { day: weekdayOf(2026, 11, 30), reason: 'pendiente' },
+  )
+  assert.deepEqual(
+    suggestStart({ week, slots: [thursday], sessions: [], now: wednesday, skipped: [] }),
+    { day: weekdayOf(2026, 12, 3), reason: 'proxima' },
+  )
+  assert.deepEqual(
+    suggestStart({ week, slots: [], sessions: [], now: wednesday, skipped: [] }),
+    { day: null, reason: 'libre' },
+  )
+})
+
+test('plannedFor libre no cubre el día ni borra la pendiente; la rutina programada sí cubre', () => {
+  const monday = softSlot(2026, 11, 30)
+  const tuesday = softSlot(2026, 12, 1)
+  const now = Date.parse(zonedIso(2026, 12, 1, 8, 0))
+  const week = weekAssigning([
+    [2026, 11, 30, 's1'],
+    [2026, 12, 1, 's2'],
+  ])
+  const libre = [
+    { startedAt: Date.parse(zonedIso(2026, 11, 20, 8, 0)) },
+    { startedAt: Date.parse(zonedIso(2026, 11, 30, 17, 0)), plannedFor: 'libre' },
+  ]
+  assert.equal(pendingSlot({ slots: [monday], sessions: libre, now }).id, monday.id)
+  assert.equal(plannedForStart({ slots: [tuesday], sessions: [{ startedAt: Date.parse(zonedIso(2026, 12, 1, 7, 0)), plannedFor: 'libre' }], now }), tuesday.atIso)
+  const covered = [{ startedAt: Date.parse(zonedIso(2026, 11, 20, 8, 0)), plannedFor: monday.atIso }]
+  assert.equal(pendingSlot({ slots: [monday], sessions: covered, now }), null)
+  const base = { week, slots: [monday, tuesday], sessions: libre, now, skipped: [] }
+  assert.equal(plannedForRoutine({ ...base, routineId: 's2' }), tuesday.atIso)
+  assert.equal(plannedForRoutine({ ...base, routineId: 's1' }), monday.atIso)
+  assert.equal(plannedForRoutine({ ...base, routineId: 'otra' }), 'libre')
+  const thursday = softSlot(2026, 12, 3)
+  const freeDay = Date.parse(zonedIso(2026, 12, 2, 8, 0))
+  assert.equal(plannedForRoutine({
+    week: weekAssigning([[2026, 12, 3, 's1']]),
+    routineId: 's1',
+    slots: [thursday],
+    sessions: [],
+    now: freeDay,
+  }), null)
+})
+
+test('Retomar cumple la pendiente aunque hoy también toque y sea la misma rutina', () => {
+  const monday = softSlot(2026, 11, 30)
+  const tuesday = softSlot(2026, 12, 1)
+  const now = Date.parse(zonedIso(2026, 12, 1, 8, 0))
+  const week = weekAssigning([
+    [2026, 11, 30, 's2'],
+    [2026, 12, 1, 's2'],
+  ])
+  const sessions = [{ startedAt: Date.parse(zonedIso(2026, 11, 20, 8, 0)) }]
+  const args = { week, routineId: 's2', slots: [monday, tuesday], sessions, now, skipped: [] }
+  assert.equal(plannedForRoutine(args), tuesday.atIso)
+  assert.equal(plannedForRoutine({ ...args, preferPending: true }), monday.atIso)
+  assert.equal(args.slots.length, 2)
+  assert.equal(args.sessions.length, 1)
 })
 
 test('B2 nextOutingSlot sin slot hoy y con sesión libre hoy queda la próxima', () => {
