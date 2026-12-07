@@ -388,3 +388,9 @@ test('el historial no pisa el grano guardado al volver de una salida', () => {
     assert.doesNotMatch(fnBody(name), /historyGrain:\s*'day'/)
   }
 })
+
+test('parar no deja el aviso de versión nueva si el CACHE no cambió', () => {
+  const body = fnBody('abortSession')
+  assert.doesNotMatch(body, /showUpdateBanner\(\)/)
+  assert.match(body, /offerUpdateIfRemoteNewer\(\)/)
+})

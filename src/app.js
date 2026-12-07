@@ -2856,7 +2856,7 @@ function renderEditorExerciseCard(item, index, total) {
       <div class="ex-edit-tools">
         <button class="icon-btn" type="button" data-ex-up aria-label="Subir">↑</button>
         <button class="icon-btn" type="button" data-ex-down aria-label="Bajar">↓</button>
-        <button class="icon-btn" type="button" data-ex-remove aria-label="Quitar">×</button>
+        <button class="icon-btn" type="button" data-ex-remove aria-label="Quitar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
     </div>
     <div class="grid2">
@@ -4120,7 +4120,7 @@ function renderStrengthExerciseCard(plan, listKey, item, index, total) {
       <div class="ex-edit-tools">
         <button class="icon-btn" type="button" data-ex-up aria-label="Subir">↑</button>
         <button class="icon-btn" type="button" data-ex-down aria-label="Bajar">↓</button>
-        <button class="icon-btn" type="button" data-ex-remove aria-label="Quitar">×</button>
+        <button class="icon-btn" type="button" data-ex-remove aria-label="Quitar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
     </div>
     <div class="grid2">
@@ -4913,11 +4913,20 @@ function goButton(label, icon, pause, onClick) {
   return button
 }
 
+function controlFace(label) {
+  if (label === 'Pasar a fuerza') return { text: 'Fuerza', aria: 'Pasar a fuerza' }
+  if (typeof label === 'string' && label.startsWith('Llegué')) return { text: 'Llegué', aria: label }
+  if (label === 'Saltar tramo') return { text: 'Saltar', aria: 'Saltar tramo' }
+  return { text: label, aria: label }
+}
+
 function tileButton(label, icon, stop, onClick) {
+  const face = controlFace(label)
   const button = document.createElement('button')
   button.type = 'button'
   button.className = stop ? 'tile stop' : 'tile'
-  button.append(svgIcon(icon), document.createTextNode(label))
+  button.setAttribute('aria-label', face.aria)
+  button.append(svgIcon(icon), document.createTextNode(face.text))
   button.addEventListener('click', onClick)
   return button
 }
@@ -4942,12 +4951,13 @@ function syncControls(mode) {
   const secondary = document.createElement('div')
   secondary.className = 'controls-row duo'
   if (mode === 'paused') {
-    primary.append(
-      tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
-      goButton('Reanudar', 'i-play', false, resumeSession),
-      tileButton(arriveLabel, 'i-flag', false, arriveSession),
-    )
+    primary.className = 'controls-row'
+    primary.style.gridTemplateColumns = '1fr'
+    primary.append(goButton('Reanudar', 'i-play', false, resumeSession))
+    secondary.className = 'controls-row icons'
     secondary.append(
+      tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
+      tileButton(arriveLabel, 'i-flag', false, arriveSession),
       tileButton('Saltar tramo', 'i-skip', false, skipCurrent),
       tileButton('Parar', 'i-stop', true, askStopSession),
     )
@@ -4964,12 +4974,13 @@ function syncControls(mode) {
       tileButton('Parar', 'i-stop', true, askStopSession),
     )
   } else {
-    primary.append(
-      tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
-      goButton('Pausar', 'i-pause', true, pauseSession),
-      tileButton(arriveLabel, 'i-flag', false, arriveSession),
-    )
+    primary.className = 'controls-row'
+    primary.style.gridTemplateColumns = '1fr'
+    primary.append(goButton(arriveLabel, 'i-flag', false, arriveSession))
+    secondary.className = 'controls-row icons'
     secondary.append(
+      tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
+      tileButton('Pausar', 'i-pause', false, pauseSession),
       tileButton('Saltar tramo', 'i-skip', false, skipCurrent),
       tileButton('Parar', 'i-stop', true, askStopSession),
     )
@@ -5527,7 +5538,8 @@ function abortSession() {
   syncSessionFab(false)
   setHash('#hoy', true)
   route()
-  showUpdateBanner()
+  // El aviso solo si la red trae otro CACHE. Mostrarlo acá lo dejaba fijo al volver a Hoy.
+  void offerUpdateIfRemoteNewer()
 }
 
 function leaveSessionToTabs() {

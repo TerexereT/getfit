@@ -292,7 +292,7 @@ function calloutHtml(kind, title, items) {
 }
 
 function sheetChrome(title, extra = '', { back = false } = {}) {
-  const close = `<button class="icon-btn" type="button" data-close id="exercise-help-close" aria-label="Cerrar">×</button>`
+  const close = `<button class="icon-btn" type="button" data-close id="exercise-help-close" aria-label="Cerrar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>`
   if (back) {
     return `<div class="sheet-handle" aria-hidden="true"></div>
     <div class="sheet-head sheet-head-nav">
@@ -481,7 +481,7 @@ export function searchPanelHtml({
           <b>${escapeHelpHtml(localName)}</b>
         </p>
       </div>
-      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar">×</button>
+      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="sheet-body" id="exercise-search-body">
       ${quotaHtml ? `<div id="exercise-search-quota">${quotaHtml}</div>` : '<div id="exercise-search-quota" hidden></div>'}
@@ -536,7 +536,7 @@ export function searchRateHtml(error) {
         <p class="eyebrow">Biblioteca</p>
         <h2 id="dlg-exercise-search-t">Límite de la API</h2>
       </div>
-      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar">×</button>
+      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="sheet-body" id="exercise-search-body">
       <div class="upgrade" id="exercise-search-429">
@@ -560,7 +560,7 @@ export function searchQuotaHtml(status) {
         <p class="eyebrow">Biblioteca</p>
         <h2 id="dlg-exercise-search-t">${escapeHelpHtml(copy.title)}</h2>
       </div>
-      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar">×</button>
+      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="sheet-body" id="exercise-search-body">
       <div id="exercise-search-quota">${quotaBarHtml(status)}</div>
@@ -638,7 +638,7 @@ export function matchConfirmHtml({ local, pick, detail, linked, loading = false 
       <div class="sheet-head-main">
         <h2 id="dlg-exercise-search-t">${loading ? 'Cargando…' : escapeHelpHtml(pickName)}</h2>
       </div>
-      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar">×</button>
+      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="sheet-body" id="exercise-search-body">
       <p class="muted" style="margin:0 0 12px;font-size:14px;line-height:1.45">Revisá el video y la ficha. Volvé a la lista con «Lista» arriba a la izquierda.</p>
