@@ -16,6 +16,7 @@ import {
   createStore,
   resolveRoutineIdForDay,
   activeWeekOf,
+  planActiveMeta,
   validateWeek,
   WEEKDAY_ORDER,
   WEEKDAY_NAMES,
@@ -4376,7 +4377,8 @@ function paintTrainingExtras() {
     const p = document.createElement('p')
     const summary = dayRoutine ? librarySummary(dayRoutine) : 'Sin rutina asignada'
     const legs = legsWeekForRoutine(dayRoutine, settings.legsWeek)
-    p.textContent = `${summary} · Piernas semana ${legs}`
+    const meta = planActiveMeta(dayRoutine, activeWeekOf(settings))
+    p.textContent = `${summary} · Piernas semana ${legs} · ${meta}`
     planBox.replaceChildren(title, p)
   }
   const host = el('gaps-list')

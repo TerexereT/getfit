@@ -1,7 +1,8 @@
 import { STORAGE_KEYS } from './config.js'
 import { addSoftDay } from './calendar.js'
 import { GENERIC_PLAN, ownedStrengthFromPlan, snapshotPlan, validateStrengthExercise } from './plan.js'
-import { SEED_ROUTINES, cardioOf } from './routine.js'
+import { SEED_ROUTINES, cardioOf, buildTimeline, totalFixedMs } from './routine.js'
+import { formatClock } from './format.js'
 import { bumpUpdatedAt, SYNC_FIELDS } from './sync.js'
 
 const MSG_INT = 'Debe ser un número entero'
@@ -392,6 +393,22 @@ export function activeWeekOf(settings) {
   const weeks = Array.isArray(settings?.weeks) ? settings.weeks : []
   if (!weeks.length) return null
   return weeks.find((week) => week.id === settings.activeWeekId) || weeks[0]
+}
+
+/**
+ * Días de la semana activa que asignan esta rutina («Lun · Jue» o «sin día asignado»)
+ * y, si hay cardio, la duración fija (suma de `buildTimeline`; el enfriamiento libre no suma).
+ */
+export function planActiveMeta(routine, week) {
+  const days = []
+  if (routine && typeof routine.id === 'string' && week) {
+    for (const day of WEEKDAY_ORDER) {
+      if (assignmentOf(week.assignments, day) === routine.id) days.push(WEEKDAY_SHORT[day])
+    }
+  }
+  const daysLabel = days.length ? days.join(' · ') : 'sin día asignado'
+  if (!cardioOf(routine)) return daysLabel
+  return `${daysLabel} · ${formatClock(totalFixedMs(buildTimeline(routine)) / 1000)}`
 }
 
 /**

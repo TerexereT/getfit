@@ -1926,6 +1926,11 @@ button.btn.primary[aria-busy="true"] {
   border-color: transparent;
   box-shadow: 0 8px 28px color-mix(in srgb, var(--accent) 14%, transparent);
 }
+button.btn.danger-fill[aria-busy="true"] {
+  background: color-mix(in srgb, var(--danger) 72%, var(--bg));
+  border-color: transparent;
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--danger) 14%, transparent);
+}
 button[aria-busy="true"]:disabled { opacity: 1; cursor: progress; }
 button[aria-busy="true"]::before,
 [role="button"][aria-busy="true"]::before {
@@ -1950,6 +1955,11 @@ button.btn.primary[aria-busy="true"]::before {
   border-color: color-mix(in srgb, currentColor 35%, transparent);
   border-top-color: var(--on-accent);
 }
+button.btn.danger-fill[aria-busy="true"]::before {
+  color: var(--on-danger);
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+  border-top-color: var(--on-danger);
+}
 @keyframes getfit-busy-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   button[aria-busy="true"]::before,
@@ -1966,6 +1976,11 @@ button.btn.primary[aria-busy="true"]::before {
     border: 0;
     background: var(--on-accent);
     box-shadow: -12px 0 0 var(--on-accent), 12px 0 0 var(--on-accent);
+  }
+  button.btn.danger-fill[aria-busy="true"]::before {
+    border: 0;
+    background: var(--on-danger);
+    box-shadow: -12px 0 0 var(--on-danger), 12px 0 0 var(--on-danger);
   }
 }
 
