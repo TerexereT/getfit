@@ -421,5 +421,7 @@ test('has-tabs y sticky-actions usan --tabbar-clear con fallback', () => {
   assert.match(android[0], /128px/)
   const sticky = css.match(/\.screen\.has-tabs \.sticky-actions\s*\{[^}]*\}/)
   assert.ok(sticky, 'sticky-actions')
+  assert.match(sticky[0], /position:\s*fixed/)
   assert.match(sticky[0], /bottom:\s*calc\(var\(--tabbar-clear\s*,/)
+  assert.match(sticky[0], /\+\s*8px\)/)
 })

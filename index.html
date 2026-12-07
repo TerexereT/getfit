@@ -353,15 +353,18 @@
   <section class="screen run" id="curso" data-screen="curso" aria-label="En curso" hidden>
     <div class="run-top">
       <button class="back" type="button" id="curso-back" aria-label="Volver a Hoy"><svg aria-hidden="true"><use href="#i-back"/></svg>Hoy</button>
-      <p class="total num" id="run-total"><span class="muted">Total</span><span id="run-elapsed"></span><span class="muted" id="run-fixed-wrap"> / <span id="run-fixed"></span></span></p>
     </div>
-    <p class="u-3 eyebrow" id="run-name"></p>
-    <div class="tl big" id="run-bar" role="progressbar" aria-label="Progreso de la rutina" aria-valuemin="0"></div>
-    <div class="slot-banner" id="banners"></div>
+    <div class="run-stage">
     <div class="run-head">
-      <span class="eyebrow" id="run-eyebrow"></span>
       <h1 class="title" id="run-title"></h1>
     </div>
+    <div class="run-meta">
+      <span class="eyebrow" id="run-eyebrow"></span>
+      <p class="total num" id="run-total"><span class="muted">Total</span><span id="run-elapsed"></span><span class="muted" id="run-fixed-wrap"> / <span id="run-fixed"></span></span></p>
+      <p class="eyebrow" id="run-name"></p>
+      <div class="tl big" id="run-bar" role="progressbar" aria-label="Progreso de la rutina" aria-valuemin="0"></div>
+    </div>
+    <div class="slot-banner" id="banners"></div>
     <div class="run-main">
       <div class="ring">
         <svg viewBox="0 0 300 300" aria-hidden="true">
@@ -374,6 +377,7 @@
           <span class="ring-next" id="run-next"></span>
         </div>
       </div>
+    </div>
     </div>
     <div class="controls" id="run-controls"></div>
     <div class="sr-only" id="run-live" aria-live="polite"></div>

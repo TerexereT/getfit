@@ -7781,6 +7781,14 @@ function boot() {
   el('spoter-save')?.addEventListener('change', persistSpoterFromUi)
   el('spoter-bro')?.addEventListener('change', persistSpoterFromUi)
   el('fuerza-spoter-btn')?.addEventListener('click', () => {
+    if (otherProfiles().length === 0) {
+      const host = el('spoter-add')
+      const empty = el('spoter-add-empty')
+      if (host) host.hidden = false
+      if (empty) empty.hidden = false
+      host?.scrollIntoView({ block: 'nearest' })
+      return
+    }
     if (spoterOn()) openSpoterManage()
     else openSpoterPick()
   })
