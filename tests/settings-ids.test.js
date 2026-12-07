@@ -271,6 +271,7 @@ test('Editor por partes y diálogo de kind de biblioteca', () => {
 
 test('el menú no pinta el fondo opaco detrás del botón central', () => {
   assert.match(css, /\.tabbar \{[^}]*background:\s*transparent/)
+  assert.match(css, /\.tabbar::before \{[^}]*background:\s*transparent/)
   assert.match(css, /\.tabbar::before \{[^}]*radial-gradient/)
   assert.doesNotMatch(css, /0 0 0 6px color-mix\(in srgb, var\(--bg\)/)
 })

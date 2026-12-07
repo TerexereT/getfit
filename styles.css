@@ -284,11 +284,10 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
 .tabbar::before {
   content: "";
   position: absolute; z-index: -1; left: 0; right: 0; bottom: 0; top: 18px;
-  background: color-mix(in srgb, var(--bg) 62%, transparent);
+  background: transparent;
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-  border-top: 1px solid var(--line);
   pointer-events: none;
-  /* Hueco del FAB: el fondo de la pantalla se ve alrededor del botón, no una fila negra. */
+  /* Hueco del FAB: el fondo de la pantalla se ve alrededor del botón. */
   -webkit-mask: radial-gradient(circle at 50% 0, transparent 34px, black 36px);
   mask: radial-gradient(circle at 50% 0, transparent 34px, black 36px);
 }
@@ -696,7 +695,7 @@ select.input { color-scheme: dark; }
 .preview .num { font-weight: 700; }
 .sticky-actions {
   position: sticky; bottom: calc(-1 * (var(--sab) + 16px)); margin: auto -var(--sp-5) calc(-1 * (var(--sab) + var(--sp-4)));
-  padding: var(--sp-3) var(--sp-5) calc(var(--sab) + var(--sp-4)); background: linear-gradient(transparent, var(--bg) 18px);
+  padding: var(--sp-3) var(--sp-5) calc(var(--sab) + var(--sp-4)); background: transparent;
   display: grid; grid-template-columns: 1fr 2fr; gap: 10px;
 }
 .screen.has-tabs .sticky-actions {
