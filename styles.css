@@ -1420,7 +1420,13 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .rest-cue, .gap-cue {
   margin: 0 0 var(--sp-2); font-size: 48px; font-weight: 800; letter-spacing: -.04em; line-height: 1; color: var(--cool); min-height: 48px;
 }
-#spoter-add { display: grid; gap: var(--sp-2); margin: 0 0 var(--sp-3); }
+#spoter-empty-profile {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; min-width: 44px; margin: 0; padding: 0 4px; box-sizing: border-box;
+  border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700;
+  line-height: 1.2; text-decoration: underline; text-underline-offset: 3px;
+  cursor: pointer; vertical-align: middle;
+}
 .add-partner {
   margin: 0; padding: 14px var(--sp-4); border-radius: var(--r-lg); border: 1px dashed var(--line-2);
   background: transparent; color: var(--cool); font-weight: 700; width: 100%; min-height: var(--tap);

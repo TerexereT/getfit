@@ -240,6 +240,7 @@ const LIBRARY_GROUPS = [
 
 let sessionState = null
 let pendingSwitchUserId = null
+let spoterCreatePending = false
 let editorId = 'nueva'
 let editorKind = 'cardio'
 /** @type {object[]} lista dueña en el editor de rutina (fuerza/mixta) */
@@ -440,9 +441,14 @@ function forgetDialog(fromHistory) {
   history.back()
 }
 
+function dropSpoterCreateMark(modal) {
+  if (modal?.id === 'dlg-profile-create') spoterCreatePending = false
+}
+
 function closeModal(modal, options) {
   const fromHistory = options?.fromHistory === true
   if (!modal || modal.hidden) return
+  dropSpoterCreateMark(modal)
   clearHistoryOnModalClose(modal)
   const back = modalReturn.get(modal) || null
   modal.hidden = true
@@ -456,6 +462,7 @@ function closeDialogs({ fromHistory = false } = {}) {
   const open = openModals()
   const back = open.reduce((found, modal) => modalReturn.get(modal) || found, null)
   for (const modal of open) {
+    dropSpoterCreateMark(modal)
     clearHistoryOnModalClose(modal)
     modal.hidden = true
     modalReturn.delete(modal)
@@ -473,6 +480,7 @@ function openDialog(id) {
   if (owner) back = modalReturn.get(owner) || null
   for (const node of document.querySelectorAll('.modal')) {
     if (node.hidden) continue
+    dropSpoterCreateMark(node)
     clearHistoryOnModalClose(node)
     node.hidden = true
     modalReturn.delete(node)
@@ -3330,12 +3338,6 @@ function addSpoterNow(broId, canSave) {
 function paintSpoterAdd() {
   const inFuerza = Boolean(sessionState && live.view === 'fuerza')
   const on = spoterOn()
-  const others = otherProfiles()
-  const showEmpty = inFuerza && !on && others.length === 0
-  const host = el('spoter-add')
-  if (host) host.hidden = !showEmpty
-  const empty = el('spoter-add-empty')
-  if (empty) empty.hidden = !showEmpty
   const top = el('fuerza-spoter-btn')
   if (top) {
     top.hidden = !inFuerza
@@ -7704,6 +7706,11 @@ function syncProfileCreateKind() {
   return external
 }
 
+function openProfileFromSpoterEmpty() {
+  spoterCreatePending = true
+  openProfileCreateDialog()
+}
+
 function openProfileCreateDialog() {
   const name = el('profile-create-name')
   const email = el('profile-create-email')
@@ -7742,8 +7749,11 @@ async function confirmProfileCreate() {
     theme,
   })
   if (!ok) return
-  closeModal(el('dlg-profile-create'))
+  const fromSpoterEmpty = spoterCreatePending
+  spoterCreatePending = false
   setProfileStatus('profiles-status', note)
+  if (fromSpoterEmpty) openSpoterPick()
+  if (!el('dlg-profile-create')?.hidden) closeModal(el('dlg-profile-create'))
 }
 
 function onProfileClick(event) {
@@ -7932,16 +7942,13 @@ function boot() {
   el('spoter-bro')?.addEventListener('change', persistSpoterFromUi)
   el('fuerza-spoter-btn')?.addEventListener('click', () => {
     if (otherProfiles().length === 0) {
-      const host = el('spoter-add')
-      const empty = el('spoter-add-empty')
-      if (host) host.hidden = false
-      if (empty) empty.hidden = false
-      host?.scrollIntoView({ block: 'nearest' })
+      openDialog('dlg-spoter-empty')
       return
     }
     if (spoterOn()) openSpoterManage()
     else openSpoterPick()
   })
+  el('spoter-empty-profile')?.addEventListener('click', openProfileFromSpoterEmpty)
   el('spoter-pick-confirm')?.addEventListener('click', confirmSpoterPick)
   el('spoter-manage-save-btn')?.addEventListener('click', confirmSpoterManage)
   el('spoter-manage-remove')?.addEventListener('click', removeSpoterFromManage)

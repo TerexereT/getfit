@@ -85,7 +85,7 @@ Sonido, Permisos, Instalación, **Testeo** (`test-count`, `test-start`, `test-fi
 
 Rutina › Partner (`#spoter-on`, `#spoter-bro`, `#spoter-save`): cada persona lleva sus series (reps, variante, segundos de bajada) sobre el mismo plan. El turno y el `n/N` son por persona y por ejercicio. Con «Guardar sus series en su perfil» (`broCanSave`), al guardar se escribe una fila `strength-only` en el historial del partner (`spaceKeys(broId)`); no altera su progresión de nivel. Sin esa casilla, las series se ven en el resumen y no se guardan.
 
-Con la jornada de fuerza ya abierta, `#spoter-add` suma un partner (`#dlg-spoter-pick`). El partner arranca en el ejercicio actual del dueño. Con partner activo, `#fuerza-spoter-btn` (ícono duo junto a Parar) abre `#dlg-spoter-manage` para cambiar partner/casilla de guardado o quitarlo; también se puede apagar en Rutina.
+Con la jornada de fuerza ya abierta, `#fuerza-spoter-btn` suma un partner (`#dlg-spoter-pick`). Si no hay otro perfil, abre `#dlg-spoter-empty` (enlace Perfil → crear sin salir de la sesión). El partner arranca en el ejercicio actual del dueño. Con partner activo, el mismo botón abre `#dlg-spoter-manage` para cambiar partner/casilla de guardado o quitarlo; también se puede apagar en Rutina.
 
 ## Avisos
 
