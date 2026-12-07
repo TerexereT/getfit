@@ -60,7 +60,7 @@ El banner «Nueva versión» y el reload automático solo corren si el `CACHE` d
 
 ## Viewport Android
 
-El script temprano de `index.html` pone `data-android="1"` si el UA es Android. El tabbar usa ítems/iconos más grandes y `--sab-tab: max(safe-area, 16px)` porque `env(safe-area-inset-bottom)` suele ser 0 con gesture/nav del sistema. `--tabbar-clear` es la fuente del espacio bajo el menú; no sumar números a mano.
+El script temprano de `index.html` pone `data-android="1"` si el UA es Android. El tabbar usa ítems/iconos más grandes y `--sab-tab: max(safe-area, 8px)` porque `env(safe-area-inset-bottom)` suele ser 0 con gesture/nav del sistema. `--tabbar-clear` es la fuente del espacio bajo el menú; no sumar números a mano.
 
 ## Audio en iOS
 

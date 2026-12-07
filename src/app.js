@@ -195,7 +195,7 @@ let helpGen = 0
 const helpInflight = new Map()
 const prefetchedHelp = new Set()
 const TABS = new Set(['hoy', 'historial', 'rutina', 'perfil'])
-const TABBAR_ALSO = new Set(['rutinas', 'editor', 'semana'])
+const TABBAR_ALSO = new Set(['rutinas'])
 const GAP_AFTER = ['commute', 'cardio', 'strength']
 const GAP_AFTER_LABEL = {
   commute: 'Desplazamiento',

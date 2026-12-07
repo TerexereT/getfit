@@ -153,10 +153,28 @@ test('script temprano aplica el acento antes del CSS; meta y manifiesto usan el 
 test('tabbar Android agranda ítems, iconos y safe bottom mínimo', () => {
   assert.match(css, /:root\[data-android="1"\]/)
   assert.match(css, /--tab-item:\s*64px/)
-  assert.match(css, /--sab-tab:\s*max\(var\(--sab\),\s*20px\)/)
+  assert.match(css, /--sab-tab:\s*max\(var\(--sab\),\s*8px\)/)
+  assert.match(css, /data-android="1"\] \.tabbar\s*\{[^}]*padding:\s*6px[^}]*calc\(var\(--sab-tab\)\s*\+\s*4px\s*\+\s*var\(--tabbar-shift,\s*0px\)\)/)
   assert.match(css, /data-android="1"\] \.tabbar a[\s\S]*?min-height:\s*var\(--tab-item\)/)
   assert.match(css, /data-android="1"\] \.tabbar a svg\s*\{\s*width:\s*28px/)
   assert.match(css, /data-android="1"\] \.fab-play[\s\S]*?width:\s*72px/)
+})
+
+test('editor y semana no están en el menú; sticky sin tabs reserva safe area', () => {
+  const app = readFileSync(join(root, 'src/app.js'), 'utf8')
+  const also = app.match(/const TABBAR_ALSO = new Set\(\[([^\]]*)\]\)/)
+  assert.ok(also, 'TABBAR_ALSO')
+  assert.match(also[1], /'rutinas'/)
+  assert.doesNotMatch(also[1], /'editor'/)
+  assert.doesNotMatch(also[1], /'semana'/)
+  const off = css.match(/\.app\[data-tabs="0"\] \.screen\.has-tabs \.sticky-actions\s*\{[^}]*\}/)
+  assert.ok(off, 'bottom sin menú')
+  assert.match(off[0], /bottom:\s*calc\(max\(var\(--sab\),\s*12px\)\s*\+\s*8px\)/)
+  const reserve = css.match(/\.app\[data-tabs="0"\] \.screen\.has-tabs:has\(\.sticky-actions\)\s*\{[^}]*\}/)
+  assert.ok(reserve, 'padding sin menú')
+  assert.match(reserve[0], /padding-bottom:\s*calc\(max\(var\(--sab\),\s*12px\)\s*\+\s*8px\s*\+\s*var\(--tap\)\)/)
+  assert.match(css, /:root\[data-android="1"\] \.app\[data-tabs="0"\] \.screen\.has-tabs \.sticky-actions\s*\{[^}]*bottom:\s*calc\(max\(var\(--sab\),\s*12px\)\s*\+\s*8px\)/)
+  assert.match(css, /:root\[data-android="1"\] \.app\[data-tabs="0"\] \.screen\.has-tabs:has\(\.sticky-actions\)\s*\{[^}]*padding-bottom:\s*calc\(max\(var\(--sab\),\s*12px\)\s*\+\s*8px\s*\+\s*var\(--tap\)\)/)
 })
 
 test('CACHE_NAME coincide con el literal CACHE de sw.js', () => {

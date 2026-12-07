@@ -332,14 +332,14 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
 /* Android: sab suele ser 0 con gesture/nav del sistema; el menú se ve y se toca chico. */
 :root[data-android="1"] {
   --tab-item: 64px;
-  --sab-tab: max(var(--sab), 20px);
+  --sab-tab: max(var(--sab), 8px);
 }
 :root[data-android="1"] .screen.has-tabs { padding-bottom: calc(var(--tabbar-clear, calc(var(--sab-tab) + 128px - var(--sp-4))) + var(--sp-4)); }
 :root[data-android="1"] .screen.has-tabs:has(.sticky-actions) {
   padding-bottom: calc(var(--tabbar-clear, calc(var(--sab-tab) + 128px - var(--sp-4))) + var(--tap) + 8px);
 }
 :root[data-android="1"] .tabbar {
-  padding: 10px calc(var(--sar) + 12px) calc(var(--sab-tab) + 10px + var(--tabbar-shift, 0px)) calc(var(--sal) + 12px);
+  padding: 6px calc(var(--sar) + 12px) calc(var(--sab-tab) + 4px + var(--tabbar-shift, 0px)) calc(var(--sal) + 12px);
   gap: 4px;
 }
 :root[data-android="1"] .app[data-tabs="1"] .tabbar { grid-template-columns: 1fr 1fr 80px 1fr 1fr; }
@@ -756,6 +756,20 @@ select.input { color-scheme: dark; }
   bottom: calc(var(--tabbar-clear, calc(var(--sab) + 88px)) + 8px);
   margin: 0;
   padding: 0;
+}
+/* Editor y semana: has-tabs se conserva, el menú no. El padding deja pasar el último campo.
+   La variante Android gana a :root[data-android] .screen.has-tabs:has(.sticky-actions). */
+.app[data-tabs="0"] .screen.has-tabs .sticky-actions {
+  bottom: calc(max(var(--sab), 12px) + 8px);
+}
+.app[data-tabs="0"] .screen.has-tabs:has(.sticky-actions) {
+  padding-bottom: calc(max(var(--sab), 12px) + 8px + var(--tap));
+}
+:root[data-android="1"] .app[data-tabs="0"] .screen.has-tabs .sticky-actions {
+  bottom: calc(max(var(--sab), 12px) + 8px);
+}
+:root[data-android="1"] .app[data-tabs="0"] .screen.has-tabs:has(.sticky-actions) {
+  padding-bottom: calc(max(var(--sab), 12px) + 8px + var(--tap));
 }
 
 .set-card {
