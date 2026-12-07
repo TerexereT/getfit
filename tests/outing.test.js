@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   buildOutingSummary,
   buildOutingTimeline,
@@ -205,4 +208,58 @@ test('outingSetColumns: eccentricsSec finito abre Bajada sin ser negative', () =
     variant: 'assisted',
     sets: [{ reps: 6, eccentricsSec: 3 }],
   }), { side: false, ecc: true })
+})
+
+const appSrc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src/app.js'), 'utf8')
+
+function fnBody(name) {
+  const start = appSrc.search(new RegExp(`function ${name}\\([^)]*\\)\\s*\\{`))
+  assert.ok(start >= 0, `no se encontró ${name}`)
+  let i = appSrc.indexOf('{', start)
+  let depth = 0
+  for (; i < appSrc.length; i += 1) {
+    const ch = appSrc[i]
+    if (ch === '{') depth += 1
+    else if (ch === '}') {
+      depth -= 1
+      if (depth === 0) return appSrc.slice(start, i + 1)
+    }
+  }
+  throw new Error(`cuerpo incompleto de ${name}`)
+}
+
+test('portada: Foto abre el selector; Portada no; custom sigue el ciclo; cuota avisa', () => {
+  assert.match(appSrc, /const COVER_CYCLE_UI = \['foto', 'lima', 'aurora', 'dusk', 'pista'\]/)
+  assert.doesNotMatch(appSrc, /COVER_CYCLE_UI = \[[^\]]*custom/)
+
+  const cycle = fnBody('cycleOutingCover')
+  assert.match(cycle, /COVER_CYCLE_UI/)
+  assert.match(cycle, /index < 0 \? 0 : index \+ 1/)
+  assert.doesNotMatch(cycle, /outing-cover-file|\.click\(/)
+
+  const open = fnBody('openOutingCoverFile')
+  assert.match(open, /outing-cover-file/)
+  assert.match(open, /input\.value = ''/)
+  assert.match(open, /input\.click\(\)/)
+  assert.doesNotMatch(open, /persistOutingCover|style:\s*'custom'/)
+
+  const render = fnBody('renderJornada')
+  const portadaAt = render.indexOf('<span>Portada</span>')
+  const fotoAt = render.indexOf("textContent = 'Foto'")
+  assert.ok(portadaAt >= 0 && fotoAt > portadaAt)
+  const portada = render.slice(portadaAt, fotoAt)
+  assert.match(portada, /cycleOutingCover\(\)/)
+  assert.doesNotMatch(portada, /outing-cover-file|openOutingCoverFile/)
+  assert.match(render.slice(fotoAt), /openOutingCoverFile\(\)/)
+
+  const changeAt = appSrc.indexOf("el('outing-cover-file')?.addEventListener('change'")
+  assert.ok(changeAt >= 0)
+  const change = appSrc.slice(changeAt, changeAt + 900)
+  assert.match(change, /target\.value = ''/)
+  assert.match(change, /if \(!file \|\| !openOutingId\) return/)
+  assert.match(change, /persistOutingCover\(openOutingId, \{ style: 'custom', dataUrl \}\)/)
+
+  const persist = fnBody('persistOutingCover')
+  assert.match(persist, /outing-cover-error/)
+  assert.match(persist, /No se pudo guardar la portada\. Se mantiene la anterior\./)
 })

@@ -288,7 +288,7 @@ const lastCustomCover = new Map()
 const HIST_GRAINS = ['day', 'week', 'month', 'year']
 const HIST_GRAIN_LABEL = { day: 'Día', week: 'Semana', month: 'Mes', year: 'Año' }
 const COVER_CYCLE = ['foto', 'lima', 'aurora', 'dusk', 'pista', 'custom']
-/** Ciclo del botón Portada: sin `custom` (carga de foto en backlog). */
+/** Ciclo del botón Portada. `custom` no entra: lo abre el botón Foto. */
 const COVER_CYCLE_UI = ['foto', 'lima', 'aurora', 'dusk', 'pista']
 const COVER_MAX_PX = 720
 const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
@@ -6957,6 +6957,13 @@ function cycleOutingCover() {
   persistOutingCover(openOutingId, { style: next })
 }
 
+function openOutingCoverFile() {
+  const input = el('outing-cover-file')
+  if (!input || !openOutingId) return
+  input.value = ''
+  input.click()
+}
+
 function resizeCoverFile(file) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file)
@@ -7039,7 +7046,14 @@ function renderJornada(sessionId) {
   coverBtn.title = 'Cambiar portada'
   coverBtn.innerHTML = `${COVER_FRAME_ICON}<span>Portada</span>`
   coverBtn.addEventListener('click', () => cycleOutingCover())
-  coverRow.append(coverBtn)
+  const photoBtn = document.createElement('button')
+  photoBtn.type = 'button'
+  photoBtn.className = 'cover-frame-btn'
+  photoBtn.setAttribute('aria-label', 'Elegir foto de portada')
+  photoBtn.title = 'Elegir foto'
+  photoBtn.textContent = 'Foto'
+  photoBtn.addEventListener('click', () => openOutingCoverFile())
+  coverRow.append(coverBtn, photoBtn)
   host.append(coverRow)
 
   const sum = document.createElement('div')
