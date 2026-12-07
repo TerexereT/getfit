@@ -916,6 +916,149 @@ test('pushLocalBlob no pisa si hay conflicto de revision', async () => {
   assert.equal(readRevision(storage, keys), 4)
 })
 
+function remoteArmando(revision, historyId) {
+  return {
+    user_id: 'uid-1',
+    profile_id: 'armando',
+    display_name: 'Armando',
+    theme: 'lima',
+    revision,
+    updated_at_ms: 10,
+    deleted: false,
+    blob: { history: [{ id: historyId }], updatedAt: 10 },
+  }
+}
+
+function armandoStorage(historyId, revision) {
+  const storage = memory()
+  const spaceId = setAccountContext(storage, 'uid-1')
+  createUser(storage, 'Armando')
+  const keys = keysFor('armando', spaceId)
+  storage.setItem(keys.history, JSON.stringify([{ id: historyId }]))
+  storage.setItem(revisionKey(keys), String(revision))
+  setLastRemoteRevision(storage, keys, 1)
+  return { storage, keys }
+}
+
+async function waitUntil(pred) {
+  for (let i = 0; i < 40; i += 1) {
+    if (pred()) return
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  assert.fail('la subida no llegó a upsert')
+}
+
+function serialUpsertClient(onUpsert) {
+  return accountClient({
+    profiles: [remoteArmando(1, 'h0')],
+    onUpsert,
+  })
+}
+
+test('pushLocalBlob no solapa subidas y la última revisión queda arriba', { timeout: 5000 }, async () => {
+  const { storage, keys } = armandoStorage('h1', 2)
+  let inFlight = 0
+  let maxInFlight = 0
+  const seen = []
+  let release = () => {}
+  const gate = new Promise((resolve) => { release = resolve })
+  const fake = serialUpsertClient(async (row) => {
+    inFlight += 1
+    maxInFlight = Math.max(maxInFlight, inFlight)
+    seen.push({ revision: row.revision, history: row.blob?.history?.[0]?.id })
+    if (seen.length === 1) await gate
+    inFlight -= 1
+    return { error: null }
+  })
+  const backupKey = 'getfit.acct.uid-1.backup.armando.v1'
+  let first
+  let second
+  let third
+  try {
+    first = pushLocalBlob(storage, keys, fake)
+    await waitUntil(() => seen.length === 1)
+    storage.setItem(keys.history, JSON.stringify([{ id: 'h2' }]))
+    storage.setItem(revisionKey(keys), '3')
+    second = pushLocalBlob(storage, keys, fake)
+    storage.setItem(keys.history, JSON.stringify([{ id: 'h3' }]))
+    storage.setItem(revisionKey(keys), '4')
+    third = pushLocalBlob(storage, keys, fake)
+    assert.equal(seen.length, 1)
+    assert.equal(maxInFlight, 1)
+    release()
+    const [a, b, c] = await Promise.all([first, second, third])
+    assert.equal(a.ok, true)
+    assert.equal(a.skipped, undefined)
+    assert.equal(a.conflict, undefined)
+    assert.equal(b.ok, true)
+    assert.equal(b.conflict, undefined)
+    assert.equal(c.ok, true)
+    assert.equal(c.conflict, undefined)
+    assert.equal(maxInFlight, 1)
+    assert.equal(seen.length, 2)
+    assert.equal(seen[0].revision, 2)
+    assert.equal(seen[0].history, 'h1')
+    assert.equal(seen[1].revision, 4)
+    assert.equal(seen[1].history, 'h3')
+    assert.equal(storage.getItem(backupKey), null)
+    assert.equal(readRevision(storage, keys), 4)
+    assert.equal(readLastRemoteRevision(storage, keys), 4)
+  } finally {
+    release()
+    await Promise.allSettled([first, second, third])
+  }
+})
+
+test('un error de red no traba la cola y el siguiente push corre', { timeout: 5000 }, async () => {
+  const { storage, keys } = armandoStorage('h1', 2)
+  let inFlight = 0
+  let maxInFlight = 0
+  const seen = []
+  let release = () => {}
+  const gate = new Promise((resolve) => { release = resolve })
+  const fake = serialUpsertClient(async (row) => {
+    const shouldFail = seen.length === 0
+    inFlight += 1
+    maxInFlight = Math.max(maxInFlight, inFlight)
+    seen.push(row.revision)
+    if (seen.length === 1) await gate
+    inFlight -= 1
+    if (shouldFail) return { error: { message: 'Failed to fetch', name: 'TypeError' } }
+    return { error: null }
+  })
+  const backupKey = 'getfit.acct.uid-1.backup.armando.v1'
+  let first
+  let second
+  try {
+    first = pushLocalBlob(storage, keys, fake)
+    await waitUntil(() => seen.length === 1)
+    storage.setItem(keys.history, JSON.stringify([{ id: 'h2' }]))
+    storage.setItem(revisionKey(keys), '3')
+    second = pushLocalBlob(storage, keys, fake)
+    assert.equal(seen.length, 1)
+    release()
+    const [failed, queued] = await Promise.all([first, second])
+    assert.equal(failed.ok, false)
+    assert.equal(queued.ok, true)
+    assert.equal(queued.skipped, undefined)
+    assert.equal(queued.conflict, undefined)
+    assert.equal(maxInFlight, 1)
+    assert.deepEqual(seen, [2, 3])
+    assert.equal(storage.getItem(backupKey), null)
+    const next = await pushLocalBlob(storage, keys, fake)
+    assert.equal(next.ok, true)
+    assert.equal(next.conflict, undefined)
+    assert.equal(maxInFlight, 1)
+    assert.deepEqual(seen, [2, 3, 3])
+    assert.equal(readLastRemoteRevision(storage, keys), 3)
+    assert.equal(storage.getItem(backupKey), null)
+  } finally {
+    release()
+    setAccountStatus('')
+    await Promise.allSettled([first, second])
+  }
+})
+
 test('import legacy no marca already-imported si el push falla', async () => {
   const storage = memory()
   setAccountContext(storage, 'uid-1')

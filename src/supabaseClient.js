@@ -998,7 +998,56 @@ export async function updatePassword(password, clientOverride) {
   }
 }
 
-export async function pushLocalBlob(storage, keys, clientOverride) {
+const pushLanes = new Map()
+
+function followPushLane(lane, run) {
+  if (!lane.repeat) {
+    let resolve
+    const promise = new Promise((res) => { resolve = res })
+    lane.repeat = { run, promise, resolve }
+  } else {
+    lane.repeat.run = run
+  }
+  return lane.repeat.promise
+}
+
+function schedulePushLane(laneKey, run) {
+  let lane = pushLanes.get(laneKey)
+  if (!lane) {
+    lane = { busy: false, repeat: null }
+    pushLanes.set(laneKey, lane)
+  }
+  if (lane.busy) return followPushLane(lane, run)
+  lane.busy = true
+  return drivePushLane(lane, laneKey, run)
+}
+
+async function drivePushLane(lane, laneKey, run) {
+  try {
+    return await run()
+  } finally {
+    await finishPushLane(lane, laneKey)
+  }
+}
+
+async function finishPushLane(lane, laneKey) {
+  const repeat = lane.repeat
+  if (!repeat) {
+    lane.busy = false
+    if (!lane.repeat) pushLanes.delete(laneKey)
+    return
+  }
+  lane.repeat = null
+  try {
+    repeat.resolve(await repeat.run())
+  } catch (err) {
+    repeat.resolve({ ok: false, error: err })
+  } finally {
+    await finishPushLane(lane, laneKey)
+  }
+}
+
+async function pushLocalBlobNow(storage, keys, clientOverride) {
   try {
     const parsed = parseKeys(keys)
     if (!parsed.userId || isGuestSpace(parsed.spaceId)) return { ok: true, skipped: true }
@@ -1049,6 +1098,16 @@ export async function pushLocalBlob(storage, keys, clientOverride) {
     setAccountStatus(formatSyncError(err))
     return { ok: false, error: err }
   }
+}
+
+/** Una subida en vuelo por `uid:perfil`. Otra llamada deja una sola repetición con el estado más reciente. */
+export async function pushLocalBlob(storage, keys, clientOverride) {
+  const parsed = parseKeys(keys)
+  if (!parsed.userId || isGuestSpace(parsed.spaceId) || !parsed.uid) {
+    return pushLocalBlobNow(storage, keys, clientOverride)
+  }
+  const laneKey = pendingPushKey(parsed.uid, parsed.userId)
+  return schedulePushLane(laneKey, () => pushLocalBlobNow(storage, keys, clientOverride))
 }
 
 export async function retryPendingPushes(clientOverride) {
