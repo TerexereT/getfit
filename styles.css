@@ -431,49 +431,63 @@ h1, h2, h3, .r-name, .hero h2 { overflow-wrap: anywhere; }
 .run.cool { --phase: var(--cool); }
 .run.walk .eyebrow, .run.cool .eyebrow { color: var(--phase); }
 .run.is-locked { overflow: hidden; }
-.run-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 44px; flex: none; }
+.run-top { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); min-height: 44px; flex: none; }
 .run-top .back { flex: none; }
+.run-top #run-bar { flex: 1; min-width: 0; align-self: flex-end; }
 .run-stage {
-  flex: 1 0 auto;
+  flex: 1 1 0;
+  min-height: 0;
   display: flex; flex-direction: column; justify-content: center; align-items: stretch;
   gap: var(--sp-6);
   min-width: 0; width: 100%;
 }
 .run-head {
   display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
-  text-align: center; margin: 0;
+  text-align: center; margin: 0; min-width: 0; max-width: 100%;
 }
-.run-head .title { font-size: clamp(28px, 6.5svh, 46px); font-weight: 800; letter-spacing: -.02em; line-height: 1.05; margin: 0; color: var(--phase); }
-.run-head .title.compact { font-size: 38px; }
+.run-head .title {
+  font-size: clamp(28px, min(6.5svh, 11.5vw), 46px);
+  font-weight: 800; letter-spacing: -.02em; line-height: 1.05; margin: 0; color: var(--phase);
+  white-space: nowrap; max-width: 100%; overflow: hidden;
+}
+.run-head .title.compact { font-size: min(38px, clamp(28px, min(6.5svh, 11.5vw), 46px)); }
 .run-head .title.white { color: var(--fg); }
 .run-meta {
   display: flex; flex-direction: column; align-items: center; gap: var(--sp-3);
   width: 100%;
 }
-.run-meta .total { margin: 0; font-size: var(--fs-md); font-weight: 600; text-align: center; }
-.run-meta .eyebrow { margin: 0; }
+.run-meta .total { margin: 0; font-size: var(--fs-xs); font-weight: 600; text-align: center; color: var(--faint); }
+.run .run-meta .eyebrow,
+.run.walk .run-meta .eyebrow,
+.run.cool .run-meta .eyebrow,
+.run .run-meta #run-name { margin: 0; font-size: var(--fs-xs); color: var(--faint); }
 .run-meta #run-name:empty { display: none; }
-.run-meta .tl { width: 100%; }
 .run-main {
-  flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  flex: 1 1 0; min-height: 0; container-type: size;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-width: 0; width: 100%;
 }
 .ring {
   position: relative; flex: none; aspect-ratio: 1; container-type: size;
-  width: min(248px, 100%, 32svh); height: min(248px, 100%, 32svh);
+  width: min(290px, 100cqw, 100cqh); height: min(290px, 100cqw, 100cqh);
 }
 .ring svg { width: 100%; height: 100%; display: block; }
 .ring circle { fill: none; stroke-width: 15; stroke-linecap: round; }
 .ring .track { stroke: color-mix(in srgb, var(--phase) 14%, var(--surface-2)); stroke-dasharray: 75 100; }
 .ring .prog { stroke: var(--phase); stroke-dasharray: 0 100; filter: drop-shadow(0 0 9px color-mix(in srgb, var(--phase) 55%, transparent)); }
 .ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: var(--sp-2); text-align: center; }
-.ring-label { font-size: var(--fs-sm); letter-spacing: .2em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
 .time {
   font-size: 92px; font-size: calc(100cqw * 92 / 316);
   font-weight: 800; line-height: 1.02; letter-spacing: -.03em; margin: 2px 0 6px;
 }
 .run.cool .time { font-size: 78px; font-size: calc(100cqw * 78 / 316); }
-.ring-next { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-md); color: var(--fg); font-weight: 500; }
+.ring-next {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0; line-height: 1.25; text-align: center;
+  font-size: var(--fs-md); color: var(--fg); font-weight: 500;
+}
+.ring-next-line { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.ring-next .num { font-size: var(--fs-xl); font-weight: 700; }
 .ring-next.muted { color: var(--muted); }
 .ring-next .dot { width: 8px; height: 8px; }
 .controls {

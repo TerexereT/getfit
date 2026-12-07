@@ -5028,12 +5028,13 @@ function renderNext(pos, timeline) {
   const dot = document.createElement('i')
   dot.className = 'dot'
   dot.style.setProperty('--c', PHASE_COLOR[next.kind] || 'var(--muted)')
-  let phrase = 'Sigue: '
-  if (next.kind === 'jog') phrase += 'trotar '
-  else if (next.kind === 'walk') phrase += 'caminar '
-  else if (next.durationMs == null) phrase += 'enfriamiento libre'
-  else phrase += 'enfriamiento '
-  node.append(dot, document.createTextNode(phrase))
+  let word = 'enfriamiento'
+  if (next.kind === 'jog') word = 'trotar'
+  else if (next.kind === 'walk') word = 'caminar'
+  const line = document.createElement('span')
+  line.className = 'ring-next-line'
+  line.append(dot, document.createTextNode(`Sigue: ${word}`))
+  node.append(line)
   if (next.durationMs != null) {
     const time = document.createElement('span')
     time.className = 'num'
@@ -5173,12 +5174,15 @@ function renderRun(routine, timeline, pos, elapsedMs) {
   if (el('run-bar').getAttribute('aria-valuenow') !== shown) {
     el('run-bar').setAttribute('aria-valuenow', shown)
   }
-  setText(el('run-eyebrow'), headEyebrow(pos, routine))
+  const titleText = sessionState.pausedAt != null ? 'En pausa' : ringLabel(pos)
+  const eyebrowText = headEyebrow(pos, routine)
+  const eyebrow = el('run-eyebrow')
+  setText(eyebrow, eyebrowText)
+  eyebrow.hidden = eyebrowText === titleText
   const title = el('run-title')
-  setText(title, headTitle(pos))
+  setText(title, titleText)
   title.classList.toggle('compact', Boolean(pos.openEnded) && sessionState.pausedAt == null)
   title.classList.toggle('white', sessionState.pausedAt != null)
-  setText(el('run-label'), ringLabel(pos))
   setText(el('run-time'), timeText(pos))
   renderNext(pos, timeline)
   const duration = pos.segment?.durationMs

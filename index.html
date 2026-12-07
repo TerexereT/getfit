@@ -352,6 +352,7 @@
   <section class="screen run" id="curso" data-screen="curso" aria-label="En curso" hidden>
     <div class="run-top">
       <button class="back" type="button" id="curso-back" aria-label="Volver a Hoy"><svg aria-hidden="true"><use href="#i-back"/></svg>Hoy</button>
+      <div class="tl big" id="run-bar" role="progressbar" aria-label="Progreso de la rutina" aria-valuemin="0"></div>
     </div>
     <div class="run-stage">
     <div class="run-head">
@@ -361,7 +362,6 @@
       <span class="eyebrow" id="run-eyebrow"></span>
       <p class="total num" id="run-total"><span class="muted">Total</span><span id="run-elapsed"></span><span class="muted" id="run-fixed-wrap"> / <span id="run-fixed"></span></span></p>
       <p class="eyebrow" id="run-name"></p>
-      <div class="tl big" id="run-bar" role="progressbar" aria-label="Progreso de la rutina" aria-valuemin="0"></div>
     </div>
     <div class="slot-banner" id="banners"></div>
     <div class="run-main">
@@ -371,7 +371,6 @@
           <circle class="prog" id="run-prog" pathLength="100" cx="150" cy="150" r="130" transform="rotate(135 150 150)"/>
         </svg>
         <div class="ring-center">
-          <span class="ring-label" id="run-label"></span>
           <span class="time num" id="run-time"></span>
           <span class="ring-next" id="run-next"></span>
         </div>
