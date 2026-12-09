@@ -222,7 +222,8 @@ svg.solid { fill: currentColor; stroke-width: 2.4; }
 }
 .screen.has-tabs { padding-bottom: calc(var(--tabbar-clear, calc(var(--sab) + 108px - var(--sp-4))) + var(--sp-4)); }
 .screen.has-tabs:has(.sticky-actions) {
-  padding-bottom: calc(var(--tabbar-clear, calc(var(--sab) + 108px - var(--sp-4))) + var(--tap) + 8px);
+  /* Menú visible: offset 8 + filete + botón + 8 px de aire sobre la barra. */
+  padding-bottom: calc(var(--tabbar-clear, calc(var(--sab) + 108px - var(--sp-4))) + 8px + 1px + var(--tap) + 8px);
 }
 .screen.scroll {
   overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain;
@@ -758,6 +759,7 @@ input[type="search"].input { min-height: var(--tap); border-radius: var(--r-btn)
   background: var(--bg); border: 1px solid var(--line-2); box-shadow: var(--well);
 }
 .search .input { min-height: 0; border: 0; box-shadow: none; background: transparent; padding: 0; }
+.search > svg { width: 22px; height: 22px; flex: none; color: var(--muted); }
 .add {
   display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--tap);
   padding: 0 14px 0 10px; border-radius: var(--r-btn); cursor: pointer; color: inherit;
@@ -765,7 +767,18 @@ input[type="search"].input { min-height: var(--tap); border-radius: var(--r-btn)
   background: color-mix(in srgb, var(--accent) 5%, transparent);
   font-size: var(--fs-md); font-weight: 700;
 }
+.add .sp { flex: 1; min-width: 0; }
+.add > svg { width: 20px; height: 20px; flex: none; color: var(--muted); }
 .add:active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.addn {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--tap);
+  margin-top: 8px; padding: 8px 14px; border-radius: var(--r-btn); cursor: pointer; text-align: left;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--fg); font-weight: 800;
+}
+.addn svg { width: 22px; height: 22px; flex: none; color: var(--accent); }
+.addn small { display: block; color: var(--muted); font-weight: 400; font-size: var(--fs-sm); }
 .banner {
   display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--tap); min-width: 0;
   padding: 6px 6px 6px 10px; border-radius: var(--r-btn);
@@ -855,13 +868,41 @@ input[type="search"].input { min-height: var(--tap); border-radius: var(--r-btn)
 .gap-card .gap-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); }
 .gap-card .gap-head b { font-size: var(--fs-md); }
 .ex-edit-list { display: grid; gap: 10px; margin-top: 10px; }
-.ex-edit { padding: 14px var(--sp-4); border-radius: var(--r-lg); display: grid; gap: 10px; }
+.ex-edit { padding: var(--gap-card); border-radius: var(--r-card); display: grid; gap: 10px; }
 .ex-edit-head { display: grid; gap: var(--sp-2); }
+.ex-edit-head:has(> .drag) {
+  grid-template-columns: var(--tap-sm) minmax(0, 1fr) var(--tap-sm);
+  align-items: end;
+}
 .ex-edit-tools { display: flex; justify-content: flex-end; gap: 6px; }
-.ex-edit-tools .icon-btn { width: var(--tap); min-height: var(--tap); }
 .ex-edit-head .field { min-width: 0; }
 .ex-edit label.field, .ex-edit .field > span { color: var(--muted); font-size: var(--fs-sm); }
 .ex-edit label .input, .ex-rest-controls { margin-top: 6px; }
+#editor-ex-list .drag {
+  width: var(--tap-sm); height: var(--tap-sm); min-width: var(--tap-sm); min-height: var(--tap-sm);
+  display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-field);
+  background: transparent; color: var(--muted); cursor: grab; touch-action: none;
+}
+#editor-ex-list .drag svg { width: 22px; height: 22px; fill: currentColor; stroke: none; }
+#editor-ex-list .drag:active,
+#editor-ex-list .ex-edit.is-dragging .drag { cursor: grabbing; }
+#editor-ex-list .icon-btn.danger {
+  width: var(--tap-sm); height: var(--tap-sm); min-width: var(--tap-sm); min-height: var(--tap-sm);
+  border-radius: var(--r-field);
+}
+#editor-ex-list .field { margin-bottom: 0; }
+#editor-ex-list .field label,
+#editor-ex-list .field > span { margin: 0 0 6px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+#editor-ex-list label .input,
+#editor-ex-list .ex-rest-controls { margin-top: 0; }
+#editor-ex-list .input {
+  min-height: var(--tap-sm); height: var(--tap-sm); border-radius: var(--r-field); box-shadow: var(--well);
+}
+#editor-ex-list .ex-edit.is-dragging { position: relative; z-index: 1; }
+#editor-ex-list .ex-edit.is-shifting { transition: transform var(--dur-state) var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  #editor-ex-list .ex-edit.is-shifting { transition: none; }
+}
 .ex-edit .grid2 { align-items: end; }
 .ex-rest-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1); }
 .ex-rest-controls .input { min-width: 0; padding: 0 6px; }
@@ -931,7 +972,10 @@ select.input { color-scheme: dark; }
 .preview .num { font-weight: 700; }
 .sticky-actions {
   position: sticky; bottom: calc(-1 * (var(--sab) + 16px)); margin: auto -var(--sp-5) calc(-1 * (var(--sab) + var(--sp-4)));
-  padding: var(--sp-3) var(--sp-5) calc(var(--sab) + var(--sp-4)); background: transparent;
+  padding: 14px var(--sp-5) calc(var(--sab-tab) + 2px);
+  background: var(--bg);
+  border-top: 1px solid var(--line-2);
+  box-shadow: var(--elev);
   display: grid; grid-template-columns: 1fr 2fr; gap: 10px;
 }
 .screen.has-tabs .sticky-actions {
@@ -944,19 +988,18 @@ select.input { color-scheme: dark; }
   margin: 0;
   padding: 0;
 }
-/* Editor y semana: has-tabs se conserva, el menú no. El padding deja pasar el último campo.
-   La variante Android gana a :root[data-android] .screen.has-tabs:has(.sticky-actions). */
+/* Editor y semana: has-tabs se conserva, el menú no.
+   El borde inferior llega al piso de la pantalla (como el tabbar) y el padding
+   inferior es --sab-tab + 2. iOS y Android coinciden: una sola regla.
+   La reserva es filete + 14 px + botón + piso + 8 px; el shift se cancela con bottom negativo. */
 .app[data-tabs="0"] .screen.has-tabs .sticky-actions {
-  bottom: calc(max(var(--sab), 12px) + 8px);
+  left: 0;
+  right: 0;
+  bottom: calc(-1 * var(--tabbar-shift, 0px));
+  padding: 14px calc(var(--sar) + var(--sp-5)) calc(var(--sab-tab) + 2px + var(--tabbar-shift, 0px)) calc(var(--sal) + var(--sp-5));
 }
 .app[data-tabs="0"] .screen.has-tabs:has(.sticky-actions) {
-  padding-bottom: calc(max(var(--sab), 12px) + 8px + var(--tap));
-}
-:root[data-android="1"] .app[data-tabs="0"] .screen.has-tabs .sticky-actions {
-  bottom: calc(max(var(--sab), 12px) + 8px);
-}
-:root[data-android="1"] .app[data-tabs="0"] .screen.has-tabs:has(.sticky-actions) {
-  padding-bottom: calc(max(var(--sab), 12px) + 8px + var(--tap));
+  padding-bottom: calc(14px + 1px + var(--tap) + var(--sab-tab) + 2px + 8px);
 }
 
 .set-card {
@@ -2167,6 +2210,21 @@ button.duo-play svg { width: 16px; height: 16px; max-width: 16px; max-height: 16
 .hit .ex-chip {
   flex: none; align-self: center; display: inline-flex; align-items: center;
   color: var(--on-accent);
+}
+/* Buscador del editor: 56 px, filas por filete, cierre de cabecera a 44. */
+#dlg-ex-search .sheet-head .icon-btn {
+  width: var(--tap-sm); height: var(--tap-sm);
+  min-width: var(--tap-sm); min-height: var(--tap-sm);
+  border-radius: var(--r-btn-sm);
+}
+#dlg-ex-search .search .input {
+  min-height: 0; border-radius: 0;
+}
+#dlg-ex-search .result-list { gap: 0; }
+#dlg-ex-search .hit {
+  min-height: var(--tap); padding: 0; border: 0; border-radius: 0;
+  border-top: 1px solid var(--line); background: transparent;
+  font-weight: 600;
 }
 .plan-note { display: block; margin-top: 2px; font-size: var(--fs-xs); color: var(--muted); }
 .act-item .plan-note { color: var(--warn); }

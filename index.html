@@ -94,8 +94,10 @@
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
     <symbol id="i-toggle" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10" rx="5"/><circle cx="16.5" cy="12" r="2.6" fill="currentColor"/></symbol>
     <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.6" fill="currentColor"/><circle cx="15" cy="6" r="1.6" fill="currentColor"/><circle cx="9" cy="12" r="1.6" fill="currentColor"/><circle cx="15" cy="12" r="1.6" fill="currentColor"/><circle cx="9" cy="18" r="1.6" fill="currentColor"/><circle cx="15" cy="18" r="1.6" fill="currentColor"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
     <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></symbol>
   </defs>
 </svg>
 
@@ -663,15 +665,13 @@
           <p class="err" id="e-venues" hidden></p>
         </div>
         <div class="ex-edit-list" id="editor-ex-list" aria-label="Ejercicios de la rutina"></div>
+        <p class="sr-only" id="editor-ex-live" aria-live="polite"></p>
         <p class="err" id="e-exercises" hidden></p>
-        <button class="btn block" type="button" id="editor-ex-add">Agregar ejercicio</button>
-        <div id="editor-ex-picker" class="set-card card glass" hidden>
-          <label class="u-19 field" for="editor-ex-search">Buscar en catálogo
-            <input autocapitalize="off" inputmode="search" enterkeyhint="done" class="input" id="editor-ex-search" type="search" autocomplete="off" placeholder="Nombre…">
-          </label>
-          <div id="editor-ex-results" class="ex-edit-list"></div>
-          <button class="u-20 btn block" type="button" id="editor-ex-custom">Alta custom</button>
-          <button class="u-20 btn block" type="button" id="editor-ex-picker-close">Cerrar</button>
+        <div class="add" id="editor-ex-add" role="button" tabindex="0" aria-haspopup="dialog">
+          <span class="chipic acc" aria-hidden="true"><svg><use href="#i-plus"/></svg></span>
+          Agregar ejercicio
+          <span class="sp"></span>
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
         </div>
       </div>
       <div class="sticky-actions">
@@ -1270,6 +1270,25 @@
 </div>
 <div class="modal sheet-modal" id="dlg-exercise-search" role="dialog" aria-modal="true" aria-labelledby="dlg-exercise-search-t" hidden>
   <div class="sheet" id="exercise-search-sheet"></div>
+</div>
+<div class="modal sheet-modal" id="dlg-ex-search" role="dialog" aria-modal="true" aria-labelledby="dlg-ex-search-t" hidden>
+  <div class="sheet">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <h2 id="dlg-ex-search-t">Elegir ejercicio</h2>
+      </div>
+      <button class="icon-btn" type="button" data-close aria-label="Cerrar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="sheet-body">
+      <label class="search" for="editor-ex-search">
+        <svg aria-hidden="true"><use href="#i-search"/></svg>
+        <span class="sr-only">Buscar ejercicio</span>
+        <input autocapitalize="off" inputmode="search" enterkeyhint="search" class="input" id="editor-ex-search" type="search" autocomplete="off" placeholder="Nombre…">
+      </label>
+      <div id="editor-ex-results" class="result-list"></div>
+    </div>
+  </div>
 </div>
 <div class="modal" id="dlg-bug" role="dialog" aria-modal="true" aria-labelledby="dlg-bug-t" hidden>
   <div class="modal-card">

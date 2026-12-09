@@ -249,6 +249,7 @@ let editorKind = 'cardio'
 /** @type {object[]} lista dueña en el editor de rutina (fuerza/mixta) */
 let editorExercises = []
 let editorPickerTimer = 0
+let editorCatalogSeq = 0
 let weekEditorId = 'nueva'
 let pendingDeleteId = null
 let routineFilter = 'all'
@@ -318,7 +319,7 @@ function clearEditableHistory() {
 }
 
 function clearHistoryOnModalClose(modal) {
-  if (modal?.id === 'dlg-exercise-search' || modal?.id === 'dlg-bug') clearEditableHistory()
+  if (modal?.id === 'dlg-exercise-search' || modal?.id === 'dlg-ex-search' || modal?.id === 'dlg-bug') clearEditableHistory()
 }
 
 function setText(node, text) {
@@ -448,9 +449,16 @@ function dropSpoterCreateMark(modal) {
   if (modal?.id === 'dlg-profile-create') spoterCreatePending = false
 }
 
+function dropEditorSearchPending(modal) {
+  if (modal?.id !== 'dlg-ex-search') return
+  window.clearTimeout(editorPickerTimer)
+  editorCatalogSeq += 1
+}
+
 function closeModal(modal, options) {
   const fromHistory = options?.fromHistory === true
   if (!modal || modal.hidden) return
+  dropEditorSearchPending(modal)
   dropSpoterCreateMark(modal)
   clearHistoryOnModalClose(modal)
   const back = modalReturn.get(modal) || null
@@ -466,6 +474,7 @@ function closeDialogs({ fromHistory = false } = {}) {
   const back = open.reduce((found, modal) => modalReturn.get(modal) || found, null)
   for (const modal of open) {
     dropSpoterCreateMark(modal)
+    dropEditorSearchPending(modal)
     clearHistoryOnModalClose(modal)
     modal.hidden = true
     modalReturn.delete(modal)
@@ -3102,21 +3111,176 @@ function syncEditorExercisesFromDom() {
   return editorExercises
 }
 
-function renderEditorExerciseCard(item, index, total) {
+function placeEditorExercise(items, from, to) {
+  const next = items.slice()
+  if (from < 0 || from >= next.length) return next
+  const dest = Math.max(0, Math.min(to, next.length - 1))
+  if (dest === from) return next
+  const [item] = next.splice(from, 1)
+  next.splice(dest, 0, item)
+  return next
+}
+
+function editorDropIndex(midpoints, clientY) {
+  for (let i = 0; i < midpoints.length; i += 1) {
+    if (clientY < midpoints[i]) return i
+  }
+  return midpoints.length
+}
+
+function editorDragAnchor(host, card, clientY) {
+  const others = [...host.querySelectorAll('.ex-edit[data-ex-id]')].filter((node) => node !== card)
+  const midpoints = others.map((node) => {
+    const rect = node.getBoundingClientRect()
+    return rect.top + rect.height / 2
+  })
+  return others[editorDropIndex(midpoints, clientY)] || null
+}
+
+function prefersReducedEditorMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+let editorFlipGen = 0
+
+function flipEditorCards(host, mutate) {
+  if (prefersReducedEditorMotion()) {
+    mutate()
+    return
+  }
+  editorFlipGen += 1
+  const gen = editorFlipGen
+  for (const node of host.querySelectorAll('.ex-edit')) {
+    node.style.transition = 'none'
+    node.style.transform = ''
+    node.classList.remove('is-shifting')
+  }
+  const before = new Map()
+  for (const node of host.querySelectorAll('.ex-edit')) {
+    before.set(node, node.getBoundingClientRect().top)
+  }
+  mutate()
+  for (const node of host.querySelectorAll('.ex-edit')) {
+    if (node.classList.contains('is-dragging')) continue
+    const prev = before.get(node)
+    if (prev == null) continue
+    const dy = prev - node.getBoundingClientRect().top
+    if (!dy) continue
+    node.style.transition = 'none'
+    node.style.transform = `translateY(${dy}px)`
+    requestAnimationFrame(() => {
+      if (gen !== editorFlipGen) return
+      node.classList.add('is-shifting')
+      node.style.transition = ''
+      node.style.transform = ''
+      const clear = () => {
+        node.classList.remove('is-shifting')
+        node.removeEventListener('transitionend', done)
+      }
+      const done = (event) => {
+        if (event.propertyName !== 'transform') return
+        clear()
+      }
+      node.addEventListener('transitionend', done)
+      setTimeout(clear, 240)
+    })
+  }
+}
+
+function applyEditorExerciseDomOrder() {
+  editorExercises = syncEditorExercisesFromDom()
+  updateEditorPreview()
+}
+
+function announceEditorExercise(name, index, total) {
+  const live = el('editor-ex-live')
+  if (!live) return
+  const label = String(name || '').trim() || 'Ejercicio'
+  live.textContent = `${label}, posición ${index + 1} de ${total}`
+}
+
+function moveEditorExerciseWithKeyboard(card, delta) {
+  syncEditorExercisesFromDom()
+  const from = editorExercises.findIndex((row) => row.id === card.dataset.exId)
+  const to = from + delta
+  if (from < 0 || to < 0 || to >= editorExercises.length) return
+  const moved = editorExercises[from]
+  editorExercises = placeEditorExercise(editorExercises, from, to)
+  renderEditorExerciseList()
+  const handle = el('editor-ex-list')?.querySelector(`.ex-edit[data-ex-id="${CSS.escape(moved.id)}"] .drag`)
+  handle?.focus()
+  announceEditorExercise(moved.name, to, editorExercises.length)
+}
+
+function bindEditorExerciseDrag(card) {
+  const handle = card.querySelector('.drag')
+  if (!handle) return
+  let dragging = false
+  const finish = () => {
+    if (!dragging) return
+    dragging = false
+    editorFlipGen += 1
+    card.classList.remove('is-dragging')
+    const host = el('editor-ex-list')
+    for (const node of host?.querySelectorAll('.ex-edit') || []) {
+      node.style.transform = ''
+      node.style.transition = ''
+      node.classList.remove('is-shifting')
+    }
+    applyEditorExerciseDomOrder()
+  }
+  handle.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || dragging) return
+    const host = el('editor-ex-list')
+    if (!host) return
+    try {
+      handle.setPointerCapture(event.pointerId)
+    } catch {
+      return
+    }
+    dragging = true
+    card.classList.add('is-dragging')
+    event.preventDefault()
+    const move = (ev) => {
+      if (!dragging || ev.pointerId !== event.pointerId) return
+      const before = editorDragAnchor(host, card, ev.clientY)
+      const parked = before ? card.nextElementSibling === before : host.lastElementChild === card
+      if (parked) return
+      flipEditorCards(host, () => {
+        if (before) host.insertBefore(card, before)
+        else host.append(card)
+      })
+    }
+    const up = (ev) => {
+      if (ev.pointerId !== event.pointerId) return
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+      handle.removeEventListener('pointercancel', up)
+      finish()
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+    handle.addEventListener('pointercancel', up)
+  })
+  handle.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    event.preventDefault()
+    moveEditorExerciseWithKeyboard(card, event.key === 'ArrowUp' ? -1 : 1)
+  })
+}
+
+function renderEditorExerciseCard(item) {
   const card = document.createElement('div')
   card.className = 'ex-edit glass'
   card.dataset.exId = item.id
   card.innerHTML = `<div class="ex-edit-head">
+      <button class="drag" type="button" aria-label="Mover ejercicio"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
       <div class="ua-1 field">
         <label>Nombre del ejercicio
           <input class="input" data-ex-name maxlength="40" autocomplete="off">
         </label>
       </div>
-      <div class="ex-edit-tools">
-        <button class="icon-btn" type="button" data-ex-up aria-label="Subir">↑</button>
-        <button class="icon-btn" type="button" data-ex-down aria-label="Bajar">↓</button>
-        <button class="icon-btn" type="button" data-ex-remove aria-label="Quitar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
-      </div>
+      <button class="icon-btn danger" type="button" data-ex-remove aria-label="Eliminar ejercicio"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
     </div>
     <div class="grid2">
       <label class="ua-2 field">Series
@@ -3155,10 +3319,6 @@ function renderEditorExerciseCard(item, index, total) {
   })
   card.querySelector('[data-ex-reps-min]').value = String(item.repsMin ?? '')
   card.querySelector('[data-ex-reps-max]').value = String(item.repsMax ?? '')
-  const up = card.querySelector('[data-ex-up]')
-  const down = card.querySelector('[data-ex-down]')
-  if (up) up.disabled = index === 0
-  if (down) down.disabled = index >= total - 1
   const persist = () => {
     syncEditorExercisesFromDom()
     updateEditorPreview()
@@ -3166,24 +3326,7 @@ function renderEditorExerciseCard(item, index, total) {
   for (const input of card.querySelectorAll('input, select')) {
     input.addEventListener('change', persist)
   }
-  up?.addEventListener('click', () => {
-    syncEditorExercisesFromDom()
-    if (index <= 0) return
-    const swap = editorExercises[index - 1]
-    editorExercises[index - 1] = editorExercises[index]
-    editorExercises[index] = swap
-    renderEditorExerciseList()
-    updateEditorPreview()
-  })
-  down?.addEventListener('click', () => {
-    syncEditorExercisesFromDom()
-    if (index < 0 || index >= editorExercises.length - 1) return
-    const swap = editorExercises[index + 1]
-    editorExercises[index + 1] = editorExercises[index]
-    editorExercises[index] = swap
-    renderEditorExerciseList()
-    updateEditorPreview()
-  })
+  bindEditorExerciseDrag(card)
   card.querySelector('[data-ex-remove]')?.addEventListener('click', () => {
     syncEditorExercisesFromDom()
     editorExercises = editorExercises.filter((row) => row.id !== item.id)
@@ -3197,55 +3340,87 @@ function renderEditorExerciseList() {
   const host = el('editor-ex-list')
   if (!host) return
   host.replaceChildren()
-  editorExercises.forEach((item, index) => {
-    host.append(renderEditorExerciseCard(item, index, editorExercises.length))
+  editorExercises.forEach((item) => {
+    host.append(renderEditorExerciseCard(item))
   })
 }
 
 function setEditorPickerOpen(open) {
-  const picker = el('editor-ex-picker')
-  if (!picker) return
-  picker.hidden = !open
-  if (open) {
-    const search = el('editor-ex-search')
-    if (search) {
-      search.value = ''
-      void refreshEditorCatalogResults('')
-      search.focus()
-    }
+  const modal = el('dlg-ex-search')
+  if (!modal) return
+  if (!open) {
+    closeModal(modal)
+    return
   }
+  if (modal.hidden) openDialog('dlg-ex-search')
+  const search = el('editor-ex-search')
+  if (search) {
+    search.value = ''
+    search.focus()
+  }
+  void refreshEditorCatalogResults('')
+}
+
+function appendEditorCustomRow(host, name) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'addn'
+  button.append(svgIcon('i-pencil'))
+  const copy = document.createElement('span')
+  const title = document.createElement('span')
+  title.textContent = `Agregar «${name}»`
+  const hint = document.createElement('small')
+  hint.textContent = 'Ejercicio propio con ese nombre'
+  copy.append(title, hint)
+  button.append(copy)
+  button.addEventListener('click', () => addCustomEditorExercise(name))
+  host.append(button)
 }
 
 async function refreshEditorCatalogResults(query) {
   const host = el('editor-ex-results')
   if (!host) return
+  const seq = ++editorCatalogSeq
+  const q = String(query ?? '').trim()
+  const customName = q.slice(0, 40)
   host.replaceChildren()
   const loading = document.createElement('p')
   loading.className = 'muted'
   loading.textContent = 'Buscando…'
   host.append(loading)
-  const client = await getClient()
-  const result = await searchExerciseCards(client, { query, limit: 20 })
+  let result
+  try {
+    const client = await getClient()
+    result = await searchExerciseCards(client, { query: q, limit: 20 })
+  } catch {
+    result = { ok: false, rows: [] }
+  }
+  if (seq !== editorCatalogSeq || el('dlg-ex-search')?.hidden) return
   host.replaceChildren()
-  if (!result.ok) {
+  const rows = result?.ok && Array.isArray(result.rows) ? result.rows : null
+  if (!rows) {
     const err = document.createElement('p')
     err.className = 'muted'
     err.textContent = 'No se pudo cargar el catálogo.'
     host.append(err)
+    if (customName) appendEditorCustomRow(host, customName)
     return
   }
-  if (!result.rows.length) {
+  if (!rows.length) {
+    if (customName) {
+      appendEditorCustomRow(host, customName)
+      return
+    }
     const empty = document.createElement('p')
     empty.className = 'muted'
-    empty.textContent = query ? 'Sin coincidencias.' : 'Catálogo vacío.'
+    empty.textContent = 'Catálogo vacío.'
     host.append(empty)
     return
   }
-  for (const row of result.rows) {
+  for (const row of rows) {
     const button = document.createElement('button')
     button.type = 'button'
-    button.className = 'btn block'
-    button.style.marginTop = '6px'
+    button.className = 'hit'
     button.textContent = row.title || row.slug || 'Ejercicio'
     button.addEventListener('click', () => {
       syncEditorExercisesFromDom()
@@ -3261,9 +3436,12 @@ async function refreshEditorCatalogResults(query) {
   }
 }
 
-function addCustomEditorExercise() {
+function addCustomEditorExercise(name) {
   syncEditorExercisesFromDom()
-  editorExercises.push(blankOwnedExercise(editorExercises))
+  const blank = blankOwnedExercise(editorExercises)
+  const label = String(name || '').trim().slice(0, 40)
+  if (label) blank.name = label
+  editorExercises.push(blank)
   renderEditorExerciseList()
   setEditorPickerOpen(false)
   updateEditorPreview()
@@ -8505,8 +8683,11 @@ function boot() {
   el('editor-ex-add')?.addEventListener('click', () => {
     setEditorPickerOpen(true)
   })
-  el('editor-ex-picker-close')?.addEventListener('click', () => setEditorPickerOpen(false))
-  el('editor-ex-custom')?.addEventListener('click', () => addCustomEditorExercise())
+  el('editor-ex-add')?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    setEditorPickerOpen(true)
+  })
   el('editor-ex-search')?.addEventListener('input', () => {
     window.clearTimeout(editorPickerTimer)
     const value = el('editor-ex-search')?.value || ''
@@ -8828,7 +9009,7 @@ function boot() {
     })
   })
   document.addEventListener('click', (event) => {
-    if (event.target.id === 'dlg-exercise-help' || event.target.id === 'dlg-exercise-search') {
+    if (event.target.id === 'dlg-exercise-help' || event.target.id === 'dlg-exercise-search' || event.target.id === 'dlg-ex-search') {
       if (event.target.id === 'dlg-exercise-help' && helpCtx?.view === 'detail') {
         reopenHelpBrief()
         return
