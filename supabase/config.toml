@@ -3,6 +3,9 @@ project_id = "ajiqkxxuosweluezsums"
 [functions.exercise-api]
 verify_jwt = true
 
+[functions.exercise-sync]
+verify_jwt = false
+
 [auth]
 # Prod Pages getFit; localhost solo para smokes locales.
 site_url = "https://terexeret.github.io/getfit/"

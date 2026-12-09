@@ -24,8 +24,8 @@ test('arranque, alcance, presentación y colores', () => {
   assert.equal(manifest.scope, './')
   assert.equal(manifest.display, 'standalone')
   assert.equal(manifest.orientation, 'portrait')
-  assert.equal(manifest.background_color, '#080a09')
-  assert.equal(manifest.theme_color, '#080a09')
+  assert.equal(manifest.background_color, '#0e1514')
+  assert.equal(manifest.theme_color, '#0e1514')
 })
 
 test('declara 192, 512 y 512 maskable, y cada archivo es PNG', () => {

@@ -1,0 +1,132 @@
+[
+  {
+    "id": "Sample_Press",
+    "name": "Sample Press",
+    "keywords": ["sample", "press"],
+    "primaryMuscles": ["pectoralis major sternal head"],
+    "secondaryMuscles": ["triceps brachii long head", "mystery flexor"],
+    "equipment": "Body Only",
+    "force": "Push",
+    "level": "Beginner",
+    "mechanic": "Compound",
+    "category": "Olympic Weightlifting",
+    "instructions": ["Step one of the sample press.", "Step two of the sample press."],
+    "exerciseTips": ["Keep the sample bar steady."],
+    "commonMistakes": ["Rushing the sample press."],
+    "safetyInfo": "Synthetic safety note.",
+    "overview": "A synthetic press used only in tests.",
+    "variations": ["Sample press wide."],
+    "images": [
+      "Sample_Press/0.jpg",
+      "http://cdn.example.test/nope.jpg",
+      "https://cdn.example.test/sample-press.jpg"
+    ],
+    "videos": [
+      {
+        "url": "https://cdn.example.test/sample-press.mp4",
+        "format": "mp4",
+        "resolution": "480p",
+        "aspectRatio": "16:9",
+        "durationSeconds": 5,
+        "generatedWith": "synthetic-renderer",
+        "generatedAt": "2026-01-01T00:00:00Z"
+      }
+    ]
+  },
+  {
+    "id": "Sample_Row",
+    "name": "Sample Row",
+    "keywords": [],
+    "primaryMuscles": ["latissimus dorsi"],
+    "secondaryMuscles": [],
+    "equipment": null,
+    "force": null,
+    "level": "intermediate",
+    "mechanic": null,
+    "category": "strength",
+    "instructions": ["Pull the sample handle."],
+    "exerciseTips": [],
+    "commonMistakes": [],
+    "safetyInfo": null,
+    "overview": null,
+    "variations": [],
+    "images": [],
+    "videos": [
+      {
+        "url": "http://cdn.example.test/insecure.mp4",
+        "aspectRatio": "16:9",
+        "durationSeconds": 3,
+        "generatedAt": "2026-01-02T00:00:00Z",
+        "format": "mp4"
+      }
+    ]
+  },
+  {
+    "id": "Sample_Curl",
+    "name": "Sample Curl",
+    "keywords": ["curl"],
+    "primaryMuscles": ["biceps brachii short head"],
+    "secondaryMuscles": ["brachialis"],
+    "equipment": "dumbbell",
+    "force": "pull",
+    "level": "beginner",
+    "mechanic": "isolation",
+    "category": "strength",
+    "instructions": ["Curl the sample dumbbell."],
+    "exerciseTips": ["Synthetic tip."],
+    "commonMistakes": [],
+    "safetyInfo": "",
+    "overview": "Synthetic curl.",
+    "variations": [],
+    "images": ["/Sample_Curl/0.jpg"],
+    "videos": []
+  },
+  {
+    "id": "Sample_Hold",
+    "name": "Sample Hold",
+    "keywords": ["hold"],
+    "primaryMuscles": [],
+    "secondaryMuscles": ["neck extensors"],
+    "equipment": "other",
+    "force": "static",
+    "level": "advanced",
+    "mechanic": "isolation",
+    "category": "stretching",
+    "instructions": ["Hold the sample position."],
+    "exerciseTips": [],
+    "commonMistakes": [],
+    "safetyInfo": null,
+    "overview": "Synthetic hold.",
+    "variations": [],
+    "images": ["https://cdn.example.test/sample-hold.jpg"],
+    "videos": [
+      {
+        "url": "https://cdn.example.test/sample-hold.mp4",
+        "aspectRatio": "4:3",
+        "durationSeconds": 8,
+        "generatedAt": "2026-02-02T00:00:00Z",
+        "extraField": "drop-me"
+      }
+    ]
+  },
+  {
+    "id": "not valid",
+    "name": "Broken Sample",
+    "keywords": [],
+    "primaryMuscles": [],
+    "secondaryMuscles": [],
+    "equipment": null,
+    "force": null,
+    "level": null,
+    "mechanic": null,
+    "category": null,
+    "instructions": ["Should be omitted."],
+    "exerciseTips": [],
+    "commonMistakes": [],
+    "safetyInfo": null,
+    "overview": null,
+    "variations": [],
+    "images": [],
+    "videos": []
+  }
+]

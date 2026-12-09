@@ -299,6 +299,31 @@ test('summaries acumula salidas hechas, trote total y series×reps por variante'
   assert.equal(push.totalReps, 28)
 })
 
+test('saveSession persiste pausedTotalMs y skippedMs', () => {
+  const storage = memory()
+  const saved = saveSession(storage, {
+    planSnapshot: snapshotPlan(SEED_PLAN),
+    levelId: 1,
+    startedAt: 1_000,
+    endedAt: 1_000 + 13 * 60_000,
+    pausedTotalMs: 12 * 60_000,
+    skippedMs: 290_000,
+    cardio: { mode: 'intervals', actualJogMs: 10_000 },
+    strength: [],
+    feel: 'comfortable',
+    discomfort: false,
+    status: 'complete',
+  })
+  assert.equal(saved.pausedTotalMs, 12 * 60_000)
+  assert.equal(saved.skippedMs, 290_000)
+  const listed = getSession(storage, saved.id)
+  assert.equal(listed.pausedTotalMs, 12 * 60_000)
+  assert.equal(listed.skippedMs, 290_000)
+  const edited = editSession(storage, saved.id, { feel: 'ok' })
+  assert.equal(edited.pausedTotalMs, 12 * 60_000)
+  assert.equal(edited.skippedMs, 290_000)
+})
+
 test('saveSession persiste startedAt/endedAt; edit de sensación no los toca', () => {
   const storage = memory()
   const saved = saveSession(storage, {

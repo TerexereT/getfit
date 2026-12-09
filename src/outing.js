@@ -1,5 +1,7 @@
 /** Resumen y línea de tiempo de una jornada guardada (sin DOM). */
 
+import { buildTimeline } from './routine.js'
+
 function finiteMs(value) {
   const n = typeof value === 'number' ? value : Number(value)
   return Number.isFinite(n) ? n : null
@@ -7,6 +9,101 @@ function finiteMs(value) {
 
 function sessionIsStrengthOnly(row) {
   return row?.mode === 'strength-only' || row?.cardio?.mode === 'strength-only'
+}
+
+function sessionIsWalkOnly(row) {
+  return row?.status === 'walk-only' || row?.cardio?.mode === 'walk-only' || row?.mode === 'walk-only'
+}
+
+const PHASE_LABEL = {
+  warmup: 'Calentamiento',
+  jog: 'Trote suave',
+  walk: 'Caminata',
+  cooldown: 'Enfriamiento',
+}
+
+const PHASE_EFFORT = { warmup: 2, jog: 4, walk: 1, cooldown: 1 }
+
+function levelOfRow(row) {
+  const snap = row?.planSnapshot
+  const levelId = row?.levelId ?? row?.level ?? snap?.levelId
+  const levels = Array.isArray(snap?.levels) ? snap.levels : []
+  return levels.find((item) => item.id === levelId) || levels[0] || null
+}
+
+/** Fin del cardio: arrivedAt, si no el primer traslado, si no la fuerza, si no el fin. */
+function cardioEndMs(row) {
+  const arrived = finiteMs(row?.cardio?.arrivedAt)
+  if (arrived != null) return arrived
+  let firstGap = null
+  for (const gap of Array.isArray(row?.gapsRun) ? row.gapsRun : []) {
+    const t = finiteMs(gap?.startedAt)
+    if (t == null) continue
+    if (firstGap == null || t < firstGap) firstGap = t
+  }
+  if (firstGap != null) return firstGap
+  const strength = finiteMs(row?.strengthStartedAt)
+  if (strength != null) return strength
+  return finiteMs(row?.endedAt)
+}
+
+/**
+ * Segundos de cardio en el plan, la misma cuenta que `elapsed`:
+ * `(fin − startedAt) − pausedTotalMs + skippedMs`.
+ * Fin = `cardioEndMs`. Sin `startedAt` o sin fin, null. No usa `actualJogMs`.
+ * @returns {number|null}
+ */
+export function cardioCutSec(row) {
+  const start = finiteMs(row?.startedAt)
+  const end = cardioEndMs(row)
+  if (start == null || end == null) return null
+  let ms = end - start
+  const paused = finiteMs(row?.pausedTotalMs)
+  if (paused != null) ms -= Math.max(0, paused)
+  const skipped = finiteMs(row?.skippedMs)
+  if (skipped != null) ms += Math.max(0, skipped)
+  if (ms < 0) return 0
+  return Math.floor(ms / 1000)
+}
+
+function clipTimeline(timeline, doneSec) {
+  const out = []
+  let left = doneSec
+  for (const seg of timeline) {
+    if (!(left > 0)) break
+    if (seg.durationMs == null) {
+      out.push({ kind: seg.kind, sec: left })
+      break
+    }
+    const full = seg.durationMs / 1000
+    if (!(full > 0)) continue
+    const take = Math.min(full, left)
+    out.push({ kind: seg.kind, sec: take })
+    left -= take
+  }
+  return out
+}
+
+/**
+ * Fases de cardio recortadas al tiempo hecho. Walk-only: una caminata de ese reloj.
+ * Sin reloj o sin nivel, [] (el caller no inventa el plan).
+ * @returns {Array<{ kind: string, label: string, sec: number, effort: number }>}
+ */
+export function cardioPhases(row) {
+  if (!row || typeof row !== 'object' || sessionIsStrengthOnly(row)) return []
+  const cut = cardioCutSec(row)
+  if (!(cut > 0)) return []
+  if (sessionIsWalkOnly(row)) {
+    return [{ kind: 'walk', label: 'Caminata', sec: cut, effort: 1 }]
+  }
+  const level = levelOfRow(row)
+  if (!level) return []
+  return clipTimeline(buildTimeline(level), cut).map((seg) => ({
+    kind: seg.kind,
+    label: PHASE_LABEL[seg.kind] || 'Cardio',
+    sec: seg.sec,
+    effort: PHASE_EFFORT[seg.kind] ?? 2,
+  }))
 }
 
 /**
@@ -101,7 +198,7 @@ export function buildOutingSummary(row) {
 
 /**
  * @param {object|null|undefined} row
- * @returns {Array<{ kind: 'cardio'|'gap'|'strength', label: string, startMs: number|null, endMs: number|null, durSec: number|null }>}
+ * @returns {Array<{ kind: 'cardio'|'gap'|'strength', label: string, startMs: number|null, endMs: number|null, durSec: number|null, effort?: number }>}
  */
 export function buildOutingTimeline(row) {
   if (!row || typeof row !== 'object') return []
@@ -117,20 +214,41 @@ export function buildOutingTimeline(row) {
     || (row.cardio && row.cardio.mode && row.cardio.mode !== 'strength-only')
   )
   if (hasCardioSignal) {
-    const arrived = finiteMs(row.cardio?.arrivedAt)
-    const firstGap = Array.isArray(row.gapsRun) ? finiteMs(row.gapsRun[0]?.startedAt) : null
-    const strengthStarted = finiteMs(row.strengthStartedAt)
-    const end = arrived ?? firstGap ?? strengthStarted
-    let durSec = null
-    if (jogMs != null) durSec = Math.max(0, Math.floor(jogMs / 1000))
-    else if (start != null && end != null) durSec = Math.max(0, Math.floor((end - start) / 1000))
-    stages.push({
-      kind: 'cardio',
-      label: row.cardio?.mode === 'walk-only' ? 'Caminata' : 'Cardio',
-      startMs: start,
-      endMs: end,
-      durSec,
-    })
+    const phases = cardioPhases(row)
+    if (phases.length) {
+      let cursor = start
+      for (const phase of phases) {
+        const durMs = Math.round(phase.sec * 1000)
+        const startMs = cursor
+        const endMs = cursor != null ? cursor + durMs : null
+        stages.push({
+          kind: 'cardio',
+          label: phase.label,
+          startMs,
+          endMs,
+          durSec: phase.sec,
+          effort: phase.effort,
+        })
+        if (cursor != null) cursor = endMs
+      }
+    } else if (!sessionIsWalkOnly(row) && cardioCutSec(row) !== 0) {
+      const arrived = finiteMs(row.cardio?.arrivedAt)
+      const firstGap = Array.isArray(row.gapsRun) ? finiteMs(row.gapsRun[0]?.startedAt) : null
+      const strengthStarted = finiteMs(row.strengthStartedAt)
+      const end = arrived ?? firstGap ?? strengthStarted
+      const cut = cardioCutSec(row)
+      let durSec = null
+      if (cut != null) durSec = cut
+      else if (jogMs != null) durSec = Math.max(0, Math.floor(jogMs / 1000))
+      else if (start != null && end != null) durSec = Math.max(0, Math.floor((end - start) / 1000))
+      stages.push({
+        kind: 'cardio',
+        label: 'Cardio',
+        startMs: start,
+        endMs: end,
+        durSec,
+      })
+    }
   }
 
   for (const gap of Array.isArray(row.gapsRun) ? row.gapsRun : []) {

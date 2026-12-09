@@ -88,6 +88,8 @@ test('Descanso no modal: barra antes de #fuerza-list y sin aria-modal', () => {
   assert.ok(fuerza.includes('id="rest-cue"'))
   assert.ok(fuerza.includes('id="rest-hint"'))
   assert.ok(fuerza.includes('id="rest-skip"'))
+  assert.ok(fuerza.includes('id="rest-add"'))
+  assert.ok(fuerza.includes('+15 s'))
   assert.match(fuerza, /id="rest-time"[^>]*role="timer"/)
 })
 
@@ -260,7 +262,13 @@ test('Editor por partes y diálogo de kind de biblioteca', () => {
   assert.match(editor, /Lista propia de esta rutina/)
   assert.ok(editor.includes('id="editor-ex-list"'))
   assert.ok(editor.includes('id="editor-ex-add"'))
-  assert.ok(editor.includes('id="editor-ex-picker"'))
+  assert.match(editor, /id="editor-ex-add"[^>]*role="button"[^>]*aria-haspopup="dialog"/)
+  assert.ok(html.includes('id="dlg-ex-search"'))
+  assert.ok(html.includes('id="editor-ex-search"'))
+  assert.ok(html.includes('id="editor-ex-results"'))
+  assert.doesNotMatch(html, /id="editor-ex-picker"/)
+  assert.doesNotMatch(html, /id="editor-ex-custom"/)
+  assert.doesNotMatch(html, /id="editor-ex-picker-close"/)
   const kindStart = html.indexOf('id="dlg-kind"')
   const lastStart = html.indexOf('id="dlg-last"')
   assert.ok(kindStart >= 0 && kindStart < lastStart)
@@ -275,10 +283,12 @@ test('Editor por partes y diálogo de kind de biblioteca', () => {
   assert.match(kind, /data-new-kind="mixed"/)
 })
 
-test('el menú no pinta el fondo opaco detrás del botón central', () => {
-  assert.match(css, /\.tabbar \{[^}]*background:\s*transparent/)
-  assert.match(css, /\.tabbar::before \{[^}]*background:\s*transparent/)
-  assert.match(css, /\.tabbar::before \{[^}]*radial-gradient/)
+test('el tabbar es opaco con filete y el Play no flota sobre un hueco', () => {
+  assert.match(css, /\.tabbar \{[^}]*background:\s*linear-gradient\(180deg,\s*var\(--tabbar-a\),\s*var\(--tabbar-b\)\)/)
+  assert.match(css, /\.tabbar \{[^}]*border-top:\s*1px solid var\(--line-2\)/)
+  assert.match(css, /\.tabbar \{[^}]*box-shadow:\s*var\(--elev\)/)
+  assert.doesNotMatch(css, /\.tabbar::before/)
+  assert.doesNotMatch(css, /radial-gradient\(circle at 50%/)
   assert.doesNotMatch(css, /0 0 0 6px color-mix\(in srgb, var\(--bg\)/)
 })
 
@@ -393,7 +403,7 @@ test('Volver visible: secundarias con .back, raíces sin él, sticky y atajos de
   assert.match(sticky[0], /position:\s*sticky/)
   const backRule = css.match(/a\.back,\s*button\.back\s*\{[^}]*\}/)
   assert.ok(backRule, 'regla .back')
-  assert.match(backRule[0], /min-height:\s*44px/)
+  assert.match(backRule[0], /min-height:\s*var\(--tap-sm\)/)
   assert.match(css, /#outing-back-wrap\s*\{[^}]*position:\s*sticky/)
 
   assert.match(html, /href="#ajustes" id="onboarding-settings"/)
@@ -421,10 +431,8 @@ test('has-tabs y sticky-actions usan --tabbar-clear con fallback', () => {
   const screens = css.match(/\.screen\.has-tabs\s*\{[^}]*\}/g) || []
   assert.ok(screens.some((rule) => /padding-bottom:\s*calc\(var\(--tabbar-clear\s*,/.test(rule)))
   assert.ok(screens.some((rule) => /108px/.test(rule) && /var\(--tabbar-clear\s*,/.test(rule)))
-  const android = css.match(/:root\[data-android="1"\] \.screen\.has-tabs\s*\{[^}]*\}/)
-  assert.ok(android, 'padding android')
-  assert.match(android[0], /var\(--tabbar-clear\s*,/)
-  assert.match(android[0], /128px/)
+  assert.doesNotMatch(css, /:root\[data-android="1"\] \.screen\.has-tabs\s*\{/)
+  assert.doesNotMatch(css, /128px/)
   const sticky = css.match(/\.screen\.has-tabs \.sticky-actions\s*\{[^}]*\}/)
   assert.ok(sticky, 'sticky-actions')
   assert.match(sticky[0], /position:\s*fixed/)

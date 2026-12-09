@@ -1,4 +1,6 @@
-/** Catálogo de ejercicios desde Supabase (`exercise_card_v`). */
+/** Catálogo de ejercicios desde Supabase (`gf_catalog_search`). */
+
+import { normalizeSearchText } from './exerciseLibrary.js'
 
 /**
  * @param {object} client supabase-js
@@ -6,23 +8,38 @@
  * @returns {Promise<{ ok: boolean, rows: object[], error?: object }>}
  */
 export async function searchExerciseCards(client, opts = {}) {
-  if (!client || typeof client.from !== 'function') {
+  if (!client || typeof client.rpc !== 'function') {
     return { ok: false, rows: [], error: { message: 'Sin cliente' } }
   }
   const locale = typeof opts.locale === 'string' && opts.locale.trim() ? opts.locale.trim() : 'es'
   const limit = Number.isInteger(opts.limit) && opts.limit > 0 ? Math.min(opts.limit, 50) : 20
-  const query = typeof opts.query === 'string' ? opts.query.trim() : ''
+  const query = typeof opts.query === 'string' ? opts.query : ''
   try {
-    let request = client
-      .from('exercise_card_v')
-      .select('exercise_id,slug,title,description,source,has_video')
-      .eq('locale', locale)
-      .order('title', { ascending: true })
-      .limit(limit)
-    if (query) request = request.ilike('title', `%${query}%`)
-    const { data, error } = await request
+    // PostgREST exige todos los args sin default (p_category…); null = sin filtro.
+    const { data, error } = await client.rpc('gf_catalog_search', {
+      p_q: normalizeSearchText(query),
+      p_category: null,
+      p_level: null,
+      p_muscle_group: null,
+      p_equipment: null,
+      p_limit: limit,
+      p_offset: 0,
+      p_locale: locale,
+    })
     if (error) return { ok: false, rows: [], error }
-    return { ok: true, rows: Array.isArray(data) ? data : [] }
+    const body = data && typeof data === 'object' ? data : {}
+    const rows = Array.isArray(body.data) ? body.data : []
+    return {
+      ok: true,
+      rows: rows.map((row) => ({
+        exercise_id: row?.exerciseId ?? null,
+        slug: row?.id ?? null,
+        title: row?.name ?? null,
+        description: row?.description ?? null,
+        source: row?.source ?? null,
+        has_video: Boolean(row?.hasVideo),
+      })),
+    }
   } catch (error) {
     return { ok: false, rows: [], error }
   }

@@ -27,6 +27,7 @@ import {
   buildOutingSummary,
   buildOutingTimeline,
   buildOutingPartner,
+  cardioPhases,
   setRestSec,
   setWorkSec,
   outingSetColumns,
@@ -145,9 +146,10 @@ import {
   getExerciseQuota,
   renderQuotaBar,
 } from './exerciseQuota.js'
-import { getExerciseApi, normalizeSearchParams } from './exerciseApi.js'
+import { normalizeSearchParams } from './exerciseApi.js'
+import { getExerciseLibrary } from './exerciseLibrary.js'
 import { buildExerciseRef, EXERCISEAPI_PROVIDER, resolveLookup } from './exerciseMatch.js'
-import { cacheKeyDetail, cacheKeySearch } from './exerciseCache.js'
+import { cacheKeySearch } from './exerciseCache.js'
 import {
   HELP_TIP,
   SEARCH_DEBOUNCE_MS,
@@ -164,13 +166,11 @@ import {
   peekFreshExerciseDetail,
   searchHits,
   searchPanelHtml,
-  searchQuotaHtml,
   searchRateHtml,
   sheetBriefHtml,
   sheetEmptyHtml,
   sheetLoadingHtml,
   sheetNotFoundHtml,
-  sheetQuotaHtml,
   sheetRateHtml,
   sheetRichHtml,
   wireVideoFallback,
@@ -210,6 +210,7 @@ const PHASE_COLOR = {
   walk: 'var(--walk)',
   cooldown: 'var(--cool)',
 }
+const HOME_EFFORT = { warmup: 2, jog: 4, walk: 1, cooldown: 1 }
 const STEPS = {
   warmup: ['f-warm', 15, 0, 1800],
   jog: ['f-jog', 5, 5, 1800],
@@ -247,6 +248,7 @@ let editorKind = 'cardio'
 /** @type {object[]} lista dueña en el editor de rutina (fuerza/mixta) */
 let editorExercises = []
 let editorPickerTimer = 0
+let editorCatalogSeq = 0
 let weekEditorId = 'nueva'
 let pendingDeleteId = null
 let routineFilter = 'all'
@@ -316,7 +318,7 @@ function clearEditableHistory() {
 }
 
 function clearHistoryOnModalClose(modal) {
-  if (modal?.id === 'dlg-exercise-search' || modal?.id === 'dlg-bug') clearEditableHistory()
+  if (modal?.id === 'dlg-exercise-search' || modal?.id === 'dlg-ex-search' || modal?.id === 'dlg-bug') clearEditableHistory()
 }
 
 function setText(node, text) {
@@ -446,9 +448,16 @@ function dropSpoterCreateMark(modal) {
   if (modal?.id === 'dlg-profile-create') spoterCreatePending = false
 }
 
+function dropEditorSearchPending(modal) {
+  if (modal?.id !== 'dlg-ex-search') return
+  window.clearTimeout(editorPickerTimer)
+  editorCatalogSeq += 1
+}
+
 function closeModal(modal, options) {
   const fromHistory = options?.fromHistory === true
   if (!modal || modal.hidden) return
+  dropEditorSearchPending(modal)
   dropSpoterCreateMark(modal)
   clearHistoryOnModalClose(modal)
   const back = modalReturn.get(modal) || null
@@ -464,6 +473,7 @@ function closeDialogs({ fromHistory = false } = {}) {
   const back = open.reduce((found, modal) => modalReturn.get(modal) || found, null)
   for (const modal of open) {
     dropSpoterCreateMark(modal)
+    dropEditorSearchPending(modal)
     clearHistoryOnModalClose(modal)
     modal.hidden = true
     modalReturn.delete(modal)
@@ -772,11 +782,6 @@ function refreshQuotaSession() {
 function exerciseQuotaStatus() {
   refreshQuotaSession()
   return getExerciseQuota().getStatus()
-}
-
-function consumeExerciseQuota(result) {
-  refreshQuotaSession()
-  return getExerciseQuota().consume(result)
 }
 
 function paintQuotaBar(host = el('exercise-quota-bar')) {
@@ -2051,6 +2056,19 @@ function finishRest({ skipped = false } = {}) {
   }, wait)
 }
 
+function extendRest(seconds = 15) {
+  if (!rest.active || rest.closing) return
+  if (live.rest?.endedAt != null) return
+  const addMs = Math.trunc(seconds) * 1000
+  if (!Number.isFinite(rest.endsAt) || addMs <= 0) return
+  rest.endsAt += addMs
+  if (live.rest && typeof live.rest === 'object' && live.rest.endedAt == null) {
+    live.rest = { ...live.rest, endsAt: rest.endsAt }
+    writeLive()
+  }
+  paintRest()
+}
+
 function startRest(seconds, hint) {
   if (spoterOn()) return
   const sec = Math.max(1, Math.trunc(seconds) || 90)
@@ -2522,6 +2540,208 @@ function formatOuting(iso) {
   }
 }
 
+function paintHomeStrip(host, routine) {
+  if (!host) return
+  host.replaceChildren()
+  const bars = buildTimeline(routine).filter((seg) => seg.durationMs != null && seg.durationMs > 0)
+  if (!bars.length) return
+  const strip = document.createElement('div')
+  strip.className = 'strip'
+  strip.setAttribute('role', 'img')
+  strip.setAttribute('aria-label', 'Perfil de esfuerzo de la salida')
+  let total = 0
+  for (const seg of bars) {
+    const sec = seg.durationMs / 1000
+    total += sec
+    const effort = HOME_EFFORT[seg.kind] ?? 2
+    const bar = document.createElement('i')
+    bar.className = `e${effort}`
+    bar.style.flex = String(sec)
+    bar.style.height = `${18 + effort * 8.2}%`
+    strip.append(bar)
+  }
+  const axis = document.createElement('div')
+  axis.className = 'axis'
+  const start = document.createElement('span')
+  start.className = 'num'
+  start.textContent = '0:00'
+  const end = document.createElement('span')
+  end.className = 'num'
+  end.textContent = formatClock(total)
+  axis.append(start, end)
+  host.append(strip, axis)
+}
+
+function clampEffort(n) {
+  const effort = Math.round(Number(n))
+  if (!Number.isFinite(effort)) return 2
+  return Math.min(10, Math.max(0, effort))
+}
+
+function gapSeconds(gap) {
+  if (Number.isFinite(gap?.endedAt) && Number.isFinite(gap?.startedAt)) {
+    return Math.max(0, (gap.endedAt - gap.startedAt) / 1000)
+  }
+  return 0
+}
+
+function strengthSeconds(row) {
+  if (Number.isFinite(row?.strengthStartedAt) && Number.isFinite(row?.endedAt)) {
+    return Math.max(0, (row.endedAt - row.strengthStartedAt) / 1000)
+  }
+  return 0
+}
+
+function effortSegments(row) {
+  const parts = []
+  const strengthOnly = sessionIsStrengthOnly(row)
+  if (!strengthOnly) {
+    for (const phase of cardioPhases(row)) {
+      if (phase.sec > 0) parts.push({ effort: phase.effort, sec: phase.sec })
+    }
+  }
+  for (const gap of Array.isArray(row?.gapsRun) ? row.gapsRun : []) {
+    const sec = gapSeconds(gap)
+    if (sec > 0) parts.push({ effort: 1, sec })
+  }
+  const hasStrength = strengthOnly
+    || (Array.isArray(row?.strength) && row.strength.length > 0)
+    || Number.isFinite(row?.strengthStartedAt)
+  if (hasStrength) {
+    const sec = strengthSeconds(row)
+    if (sec > 0) parts.push({ effort: 7, sec })
+    else if (strengthOnly && parts.length === 0) {
+      const fallback = outingDurationSec(row)
+      if (fallback > 0) parts.push({ effort: 7, sec: fallback })
+    }
+  }
+  if (parts.length === 0) {
+    const sec = outingDurationSec(row)
+    if (sec > 0) parts.push({ effort: strengthOnly ? 7 : 2, sec })
+  }
+  return parts
+}
+
+function effortStripHtml(segments, height) {
+  if (!segments.length) return ''
+  const bars = segments.map((seg) => {
+    const effort = clampEffort(seg.effort)
+    const sec = Math.max(0.001, Number(seg.sec) || 0)
+    return `<i class="e${effort}" style="flex:${sec} 1 0;height:${18 + effort * 8.2}%"></i>`
+  }).join('')
+  const style = height ? ` style="height:${height}px"` : ''
+  return `<div class="strip" role="img" aria-label="Perfil de esfuerzo de la salida"${style}>${bars}</div>`
+}
+
+function segmentTotalSec(segments) {
+  return segments.reduce((sum, seg) => sum + (Number(seg.sec) || 0), 0)
+}
+
+function stageEffort(stage) {
+  if (Number.isFinite(stage?.effort)) return clampEffort(stage.effort)
+  if (stage?.kind === 'strength') return 7
+  if (stage?.kind === 'gap') return 1
+  if (stage?.kind === 'cardio' && /calentamiento/i.test(stage.label || '')) return 2
+  if (stage?.kind === 'cardio' && /caminata|enfriamiento/i.test(stage.label || '')) return 1
+  if (stage?.kind === 'cardio') return 4
+  return 2
+}
+
+function fillSummaryResult() {
+  const host = el('summary-result')
+  if (!host) return
+  if (!sessionState) {
+    host.replaceChildren()
+    return
+  }
+  const routine = routineFromSession()
+  const cardio = cardioOf(routine)
+  const strengthOnly = sessionIsStrengthOnly(sessionState)
+  const started = sessionState.startedAt
+  const totalSec = Number.isFinite(started)
+    ? Math.max(0, Math.floor((Date.now() - started) / 1000))
+    : Math.floor((sessionState.actualJogMs || 0) / 1000)
+  const jogSec = Math.floor((sessionState.actualJogMs || 0) / 1000)
+  const levelId = sessionState.planSnapshot?.levelId
+  const summaryRow = {
+    planSnapshot: sessionState.planSnapshot,
+    levelId,
+    mode: sessionState.mode,
+    status: sessionState.mode === 'walk-only' ? 'walk-only' : undefined,
+    cardio: {
+      mode: sessionState.mode,
+      actualJogMs: sessionState.actualJogMs,
+      arrivedAt: sessionState.arrivedAt,
+    },
+    startedAt: sessionState.startedAt,
+    endedAt: Date.now(),
+    pausedTotalMs: sessionState.pausedTotalMs,
+    skippedMs: sessionState.skippedMs,
+    strengthStartedAt: live.strengthStartedAt,
+    strength: countedStrength(live.strength),
+    gapsRun: live.gapsRun || [],
+  }
+  const segments = effortSegments(summaryRow)
+  const phases = cardioPhases(summaryRow)
+  host.replaceChildren()
+  const meta = document.createElement('p')
+  meta.className = 'summary-meta'
+  const bits = [`${formatClock(totalSec)} en total`]
+  if (!strengthOnly && levelId != null) bits.push(`nivel ${levelId}`)
+  meta.textContent = bits.join(' · ')
+  const stripHost = document.createElement('div')
+  stripHost.className = 'summary-strip'
+  stripHost.innerHTML = effortStripHtml(segments, 96)
+  if (segments.length) {
+    const axis = document.createElement('div')
+    axis.className = 'axis'
+    const start = document.createElement('span')
+    start.className = 'num'
+    start.textContent = '0:00'
+    const end = document.createElement('span')
+    end.className = 'num'
+    end.textContent = formatClock(segmentTotalSec(segments) || totalSec)
+    axis.append(start, end)
+    stripHost.append(axis)
+  }
+  const stats = document.createElement('div')
+  stats.className = 'stats'
+  const cells = [[formatClock(totalSec), 'Tiempo total']]
+  if (!strengthOnly) cells.push([formatClock(jogSec), 'Trote'])
+  if (cardio && cardio.blocks > 0) {
+    const fixed = (cardio.warmupSec || 0)
+      + cardio.blocks * ((cardio.jogSec || 0) + (cardio.walkSec || 0))
+      + (cardio.cooldownSec == null ? 0 : cardio.cooldownSec)
+    const done = phases.reduce((sum, phase) => sum + phase.sec, 0)
+    const early = phases.length > 0 && done < fixed
+    const ran = phases.filter((phase) => phase.kind === 'jog' && phase.sec > 0).length
+    const count = early ? ran : cardio.blocks
+    const word = count === 1 ? 'bloque' : 'bloques'
+    const walkDone = phases.filter((phase) => phase.kind === 'walk').reduce((sum, phase) => sum + phase.sec, 0)
+    const detail = early
+      ? `Trote ${formatClock(jogSec)} y caminata ${formatClock(walkDone)}`
+      : `Trote ${formatClock(cardio.jogSec)} y caminata ${formatClock(cardio.walkSec)}`
+    cells.push([`${count} ${word}`, detail])
+  } else if (strengthOnly) {
+    const n = countedStrength(live.strength).length
+    cells.push([String(n), n === 1 ? 'Ejercicio' : 'Ejercicios'])
+  }
+  stats.innerHTML = cells.map(([value, label]) => `<div class="stat"><b class="num">${value}</b><span>${label}</span></div>`).join('')
+  host.append(meta, stripHost, stats)
+}
+
+function syncHomePrimary() {
+  const offer = el('offer-card')
+  const offerOn = Boolean(offer && !offer.hidden)
+  const start = el('start')
+  const accept = el('offer-accept')
+  if (accept) accept.classList.toggle('primary', offerOn)
+  if (start) {
+    start.classList.toggle('primary', !offerOn)
+    start.classList.toggle('xl', !offerOn)
+  }
+}
+
 function paintPendingCard() {
   const card = el('pending-card')
   if (!card) return
@@ -2559,11 +2779,33 @@ function renderHome() {
   if (stepsTitle) stepsTitle.textContent = startSuggestion().reason === 'hoy' ? 'Hoy toca' : 'Próxima rutina'
   const cardio = cardioOf(dayRoutine)
   const strengthOnly = sessionModeOf(dayRoutine) === 'strength-only'
-  setText(el('h-title'), outing ? formatOuting(outing.atIso) : 'Sin salida planificada')
+  const routineName = dayRoutine?.name || (strengthOnly ? 'Fuerza' : '')
+  setText(el('h-title'), routineName || (outing ? 'Próxima salida' : 'Sin salida planificada'))
+  const meta = el('h-meta')
+  if (meta) {
+    if (outing) {
+      const levelBit = strengthOnly ? 'fuerza' : `nivel ${level.id}`
+      meta.hidden = false
+      meta.textContent = `Próxima salida · ${formatOuting(outing.atIso)} · ${levelBit}`
+    } else if (routineName) {
+      meta.hidden = false
+      meta.textContent = 'Sin salida planificada'
+    } else {
+      meta.hidden = true
+      meta.textContent = ''
+    }
+  }
   paintCommuteCopy(el('h-desc'))
-  setText(el('h-level'), dayRoutine?.name || (strengthOnly ? 'Fuerza' : `Nivel ${level.id}`))
-  setText(el('h-blocks'), cardio ? String(cardio.blocks) : '—')
+  setText(el('h-level'), strengthOnly ? 'Fuerza' : `Nivel ${level.id}`)
+  setText(el('h-blocks'), cardio ? `${cardio.blocks} bloques` : '—')
   setText(el('h-jog'), cardio ? formatClock(plannedJogSec(cardio)) : '—')
+  const blocksLabel = el('h-blocks')?.nextElementSibling
+  if (blocksLabel) {
+    blocksLabel.textContent = cardio
+      ? `Trote ${formatClock(cardio.jogSec)} y caminata ${formatClock(cardio.walkSec)}`
+      : 'Bloques'
+  }
+  paintHomeStrip(el('h-strip'), dayRoutine)
   const host = el('h-steps')
   host.replaceChildren()
   if (cardio) renderSteps(host, buildTimeline(dayRoutine))
@@ -2600,6 +2842,7 @@ function renderHome() {
     }
   }
   paintTrainingHome()
+  syncHomePrimary()
 }
 
 function paintTrainingHome() {
@@ -2612,7 +2855,7 @@ function paintTrainingHome() {
   if (box) box.hidden = !setup
   if (next) next.hidden = setup || state === 'en-salida'
   if (steps) steps.hidden = setup
-  if (foot) foot.hidden = setup
+  if (foot) foot.hidden = setup || state === 'en-salida'
   const title = el('hoy-empty-title')
   const copy = el('hoy-empty-copy')
   const primary = el('hoy-primary')
@@ -2862,21 +3105,176 @@ function syncEditorExercisesFromDom() {
   return editorExercises
 }
 
-function renderEditorExerciseCard(item, index, total) {
+function placeEditorExercise(items, from, to) {
+  const next = items.slice()
+  if (from < 0 || from >= next.length) return next
+  const dest = Math.max(0, Math.min(to, next.length - 1))
+  if (dest === from) return next
+  const [item] = next.splice(from, 1)
+  next.splice(dest, 0, item)
+  return next
+}
+
+function editorDropIndex(midpoints, clientY) {
+  for (let i = 0; i < midpoints.length; i += 1) {
+    if (clientY < midpoints[i]) return i
+  }
+  return midpoints.length
+}
+
+function editorDragAnchor(host, card, clientY) {
+  const others = [...host.querySelectorAll('.ex-edit[data-ex-id]')].filter((node) => node !== card)
+  const midpoints = others.map((node) => {
+    const rect = node.getBoundingClientRect()
+    return rect.top + rect.height / 2
+  })
+  return others[editorDropIndex(midpoints, clientY)] || null
+}
+
+function prefersReducedEditorMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+let editorFlipGen = 0
+
+function flipEditorCards(host, mutate) {
+  if (prefersReducedEditorMotion()) {
+    mutate()
+    return
+  }
+  editorFlipGen += 1
+  const gen = editorFlipGen
+  for (const node of host.querySelectorAll('.ex-edit')) {
+    node.style.transition = 'none'
+    node.style.transform = ''
+    node.classList.remove('is-shifting')
+  }
+  const before = new Map()
+  for (const node of host.querySelectorAll('.ex-edit')) {
+    before.set(node, node.getBoundingClientRect().top)
+  }
+  mutate()
+  for (const node of host.querySelectorAll('.ex-edit')) {
+    if (node.classList.contains('is-dragging')) continue
+    const prev = before.get(node)
+    if (prev == null) continue
+    const dy = prev - node.getBoundingClientRect().top
+    if (!dy) continue
+    node.style.transition = 'none'
+    node.style.transform = `translateY(${dy}px)`
+    requestAnimationFrame(() => {
+      if (gen !== editorFlipGen) return
+      node.classList.add('is-shifting')
+      node.style.transition = ''
+      node.style.transform = ''
+      const clear = () => {
+        node.classList.remove('is-shifting')
+        node.removeEventListener('transitionend', done)
+      }
+      const done = (event) => {
+        if (event.propertyName !== 'transform') return
+        clear()
+      }
+      node.addEventListener('transitionend', done)
+      setTimeout(clear, 240)
+    })
+  }
+}
+
+function applyEditorExerciseDomOrder() {
+  editorExercises = syncEditorExercisesFromDom()
+  updateEditorPreview()
+}
+
+function announceEditorExercise(name, index, total) {
+  const live = el('editor-ex-live')
+  if (!live) return
+  const label = String(name || '').trim() || 'Ejercicio'
+  live.textContent = `${label}, posición ${index + 1} de ${total}`
+}
+
+function moveEditorExerciseWithKeyboard(card, delta) {
+  syncEditorExercisesFromDom()
+  const from = editorExercises.findIndex((row) => row.id === card.dataset.exId)
+  const to = from + delta
+  if (from < 0 || to < 0 || to >= editorExercises.length) return
+  const moved = editorExercises[from]
+  editorExercises = placeEditorExercise(editorExercises, from, to)
+  renderEditorExerciseList()
+  const handle = el('editor-ex-list')?.querySelector(`.ex-edit[data-ex-id="${CSS.escape(moved.id)}"] .drag`)
+  handle?.focus()
+  announceEditorExercise(moved.name, to, editorExercises.length)
+}
+
+function bindEditorExerciseDrag(card) {
+  const handle = card.querySelector('.drag')
+  if (!handle) return
+  let dragging = false
+  const finish = () => {
+    if (!dragging) return
+    dragging = false
+    editorFlipGen += 1
+    card.classList.remove('is-dragging')
+    const host = el('editor-ex-list')
+    for (const node of host?.querySelectorAll('.ex-edit') || []) {
+      node.style.transform = ''
+      node.style.transition = ''
+      node.classList.remove('is-shifting')
+    }
+    applyEditorExerciseDomOrder()
+  }
+  handle.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || dragging) return
+    const host = el('editor-ex-list')
+    if (!host) return
+    try {
+      handle.setPointerCapture(event.pointerId)
+    } catch {
+      return
+    }
+    dragging = true
+    card.classList.add('is-dragging')
+    event.preventDefault()
+    const move = (ev) => {
+      if (!dragging || ev.pointerId !== event.pointerId) return
+      const before = editorDragAnchor(host, card, ev.clientY)
+      const parked = before ? card.nextElementSibling === before : host.lastElementChild === card
+      if (parked) return
+      flipEditorCards(host, () => {
+        if (before) host.insertBefore(card, before)
+        else host.append(card)
+      })
+    }
+    const up = (ev) => {
+      if (ev.pointerId !== event.pointerId) return
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+      handle.removeEventListener('pointercancel', up)
+      finish()
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+    handle.addEventListener('pointercancel', up)
+  })
+  handle.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    event.preventDefault()
+    moveEditorExerciseWithKeyboard(card, event.key === 'ArrowUp' ? -1 : 1)
+  })
+}
+
+function renderEditorExerciseCard(item) {
   const card = document.createElement('div')
   card.className = 'ex-edit glass'
   card.dataset.exId = item.id
   card.innerHTML = `<div class="ex-edit-head">
+      <button class="drag" type="button" aria-label="Mover ejercicio"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
       <div class="ua-1 field">
         <label>Nombre del ejercicio
           <input class="input" data-ex-name maxlength="40" autocomplete="off">
         </label>
       </div>
-      <div class="ex-edit-tools">
-        <button class="icon-btn" type="button" data-ex-up aria-label="Subir">↑</button>
-        <button class="icon-btn" type="button" data-ex-down aria-label="Bajar">↓</button>
-        <button class="icon-btn" type="button" data-ex-remove aria-label="Quitar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
-      </div>
+      <button class="icon-btn danger" type="button" data-ex-remove aria-label="Eliminar ejercicio"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
     </div>
     <div class="grid2">
       <label class="ua-2 field">Series
@@ -2915,10 +3313,6 @@ function renderEditorExerciseCard(item, index, total) {
   })
   card.querySelector('[data-ex-reps-min]').value = String(item.repsMin ?? '')
   card.querySelector('[data-ex-reps-max]').value = String(item.repsMax ?? '')
-  const up = card.querySelector('[data-ex-up]')
-  const down = card.querySelector('[data-ex-down]')
-  if (up) up.disabled = index === 0
-  if (down) down.disabled = index >= total - 1
   const persist = () => {
     syncEditorExercisesFromDom()
     updateEditorPreview()
@@ -2926,24 +3320,7 @@ function renderEditorExerciseCard(item, index, total) {
   for (const input of card.querySelectorAll('input, select')) {
     input.addEventListener('change', persist)
   }
-  up?.addEventListener('click', () => {
-    syncEditorExercisesFromDom()
-    if (index <= 0) return
-    const swap = editorExercises[index - 1]
-    editorExercises[index - 1] = editorExercises[index]
-    editorExercises[index] = swap
-    renderEditorExerciseList()
-    updateEditorPreview()
-  })
-  down?.addEventListener('click', () => {
-    syncEditorExercisesFromDom()
-    if (index < 0 || index >= editorExercises.length - 1) return
-    const swap = editorExercises[index + 1]
-    editorExercises[index + 1] = editorExercises[index]
-    editorExercises[index] = swap
-    renderEditorExerciseList()
-    updateEditorPreview()
-  })
+  bindEditorExerciseDrag(card)
   card.querySelector('[data-ex-remove]')?.addEventListener('click', () => {
     syncEditorExercisesFromDom()
     editorExercises = editorExercises.filter((row) => row.id !== item.id)
@@ -2957,55 +3334,87 @@ function renderEditorExerciseList() {
   const host = el('editor-ex-list')
   if (!host) return
   host.replaceChildren()
-  editorExercises.forEach((item, index) => {
-    host.append(renderEditorExerciseCard(item, index, editorExercises.length))
+  editorExercises.forEach((item) => {
+    host.append(renderEditorExerciseCard(item))
   })
 }
 
 function setEditorPickerOpen(open) {
-  const picker = el('editor-ex-picker')
-  if (!picker) return
-  picker.hidden = !open
-  if (open) {
-    const search = el('editor-ex-search')
-    if (search) {
-      search.value = ''
-      void refreshEditorCatalogResults('')
-      search.focus()
-    }
+  const modal = el('dlg-ex-search')
+  if (!modal) return
+  if (!open) {
+    closeModal(modal)
+    return
   }
+  if (modal.hidden) openDialog('dlg-ex-search')
+  const search = el('editor-ex-search')
+  if (search) {
+    search.value = ''
+    search.focus()
+  }
+  void refreshEditorCatalogResults('')
+}
+
+function appendEditorCustomRow(host, name) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'addn'
+  button.append(svgIcon('i-pencil'))
+  const copy = document.createElement('span')
+  const title = document.createElement('span')
+  title.textContent = `Agregar «${name}»`
+  const hint = document.createElement('small')
+  hint.textContent = 'Ejercicio propio con ese nombre'
+  copy.append(title, hint)
+  button.append(copy)
+  button.addEventListener('click', () => addCustomEditorExercise(name))
+  host.append(button)
 }
 
 async function refreshEditorCatalogResults(query) {
   const host = el('editor-ex-results')
   if (!host) return
+  const seq = ++editorCatalogSeq
+  const q = String(query ?? '').trim()
+  const customName = q.slice(0, 40)
   host.replaceChildren()
   const loading = document.createElement('p')
   loading.className = 'muted'
   loading.textContent = 'Buscando…'
   host.append(loading)
-  const client = await getClient()
-  const result = await searchExerciseCards(client, { query, limit: 20 })
+  let result
+  try {
+    const client = await getClient()
+    result = await searchExerciseCards(client, { query: q, limit: 20 })
+  } catch {
+    result = { ok: false, rows: [] }
+  }
+  if (seq !== editorCatalogSeq || el('dlg-ex-search')?.hidden) return
   host.replaceChildren()
-  if (!result.ok) {
+  const rows = result?.ok && Array.isArray(result.rows) ? result.rows : null
+  if (!rows) {
     const err = document.createElement('p')
     err.className = 'muted'
     err.textContent = 'No se pudo cargar el catálogo.'
     host.append(err)
+    if (customName) appendEditorCustomRow(host, customName)
     return
   }
-  if (!result.rows.length) {
+  if (!rows.length) {
+    if (customName) {
+      appendEditorCustomRow(host, customName)
+      return
+    }
     const empty = document.createElement('p')
     empty.className = 'muted'
-    empty.textContent = query ? 'Sin coincidencias.' : 'Catálogo vacío.'
+    empty.textContent = 'Catálogo vacío.'
     host.append(empty)
     return
   }
-  for (const row of result.rows) {
+  for (const row of rows) {
     const button = document.createElement('button')
     button.type = 'button'
-    button.className = 'btn block'
-    button.style.marginTop = '6px'
+    button.className = 'hit'
     button.textContent = row.title || row.slug || 'Ejercicio'
     button.addEventListener('click', () => {
       syncEditorExercisesFromDom()
@@ -3021,9 +3430,12 @@ async function refreshEditorCatalogResults(query) {
   }
 }
 
-function addCustomEditorExercise() {
+function addCustomEditorExercise(name) {
   syncEditorExercisesFromDom()
-  editorExercises.push(blankOwnedExercise(editorExercises))
+  const blank = blankOwnedExercise(editorExercises)
+  const label = String(name || '').trim().slice(0, 40)
+  if (label) blank.name = label
+  editorExercises.push(blank)
   renderEditorExerciseList()
   setEditorPickerOpen(false)
   updateEditorPreview()
@@ -3706,7 +4118,7 @@ function searchParamsFromFilters() {
 
 function peekSearchCache(params) {
   const key = cacheKeySearch(normalizeSearchParams(params))
-  const hit = getExerciseApi().cache.get(key)
+  const hit = getExerciseLibrary().cache.get(key)
   return hit?.fresh ? hit.value : null
 }
 
@@ -3718,9 +4130,7 @@ function lookupKeyFor(local) {
 function fetchExerciseCounted(local) {
   const key = lookupKeyFor(local)
   if (key && helpInflight.has(key)) return helpInflight.get(key)
-  const pending = getExerciseApi().getByLocal(local).then((result) => {
-    consumeExerciseQuota(result)
-    paintQuotaBar(el('exercise-search-quota'))
+  const pending = getExerciseLibrary().getByLocal(local).then((result) => {
     if (result?.ok && result.data) persistHelpSummaryFrom(local, result.data)
     return result
   }).finally(() => {
@@ -3733,8 +4143,7 @@ function fetchExerciseCounted(local) {
 function prefetchFocusHelp(exercise) {
   if (!exercise || !hasExerciseLink(exercise.exerciseRef)) return
   if (prefetchedHelp.has(exercise.id)) return
-  if (!isExerciseCacheCold(getExerciseApi().cache, exercise)) return
-  if (!exerciseQuotaStatus().canConsume) return
+  if (!isExerciseCacheCold(getExerciseLibrary().cache, exercise)) return
   prefetchedHelp.add(exercise.id)
   fetchExerciseCounted(exercise).catch(() => {
     prefetchedHelp.delete(exercise.id)
@@ -3834,7 +4243,7 @@ function openExerciseHelp(exercise, source = 'session') {
   if (!exercise) return
   const listKey = helpListKey(exercise)
   helpCtx = { source, local: exercise, listKey, view: 'brief' }
-  const cache = getExerciseApi().cache
+  const cache = getExerciseLibrary().cache
   const summary = helpSummaryFor(exercise, cache)
   if (summary && !cloneHelpSummary(exercise.helpSummary)) {
     persistHelpSummary(exercise.id, listKey, summary)
@@ -3862,7 +4271,7 @@ async function openExerciseHelpDetail(exercise, trigger) {
     listKey,
     view: 'detail',
   }
-  const peek = peekFreshExerciseDetail(getExerciseApi().cache, exercise)
+  const peek = peekFreshExerciseDetail(getExerciseLibrary().cache, exercise)
   if (peek?.detail) {
     paintHelpResult(exercise, { ok: true, data: peek.detail })
     return
@@ -3874,13 +4283,6 @@ async function openExerciseHelpDetail(exercise, trigger) {
   if (!exercise.exerciseRef && lookup.method !== 'provider') {
     if (gen !== helpGen) return
     fillSheetModal('dlg-exercise-help', sheetEmptyHtml(exercise, { back: true }))
-    return
-  }
-  const status = exerciseQuotaStatus()
-  const cold = isExerciseCacheCold(getExerciseApi().cache, exercise)
-  if (cold && !status.canConsume) {
-    if (gen !== helpGen) return
-    fillSheetModal('dlg-exercise-help', sheetQuotaHtml(status, { back: true }))
     return
   }
   const result = await fetchExerciseCounted(exercise)
@@ -3906,7 +4308,7 @@ function paintSearchResults(rows, message, { keepQueryFocus = false } = {}) {
     q: searchFilters.q,
     filters: searchFilters,
     rows,
-    status: exerciseQuotaStatus(),
+    status: undefined,
     message,
     filtersOpen: searchFiltersOpen,
   }))
@@ -3926,16 +4328,9 @@ async function runExerciseSearch() {
     searchKeepFocus = false
     return
   }
-  const status = exerciseQuotaStatus()
-  if (!status.canConsume) {
-    if (gen !== searchGen) return
-    fillSheetModal('dlg-exercise-search', searchQuotaHtml(status))
-    return
-  }
   paintSearchResults([], 'Buscando…', { keepQueryFocus: searchKeepFocus })
-  const result = await getExerciseApi().search(params)
+  const result = await getExerciseLibrary().search(params)
   if (gen !== searchGen) return
-  consumeExerciseQuota(result)
   const keep = searchKeepFocus
   searchKeepFocus = false
   if (!result.ok) {
@@ -3968,18 +4363,12 @@ function openExerciseSearch(ctx, { q } = {}) {
     equipment: 'all',
   }
   searchFiltersOpen = false
-  const status = exerciseQuotaStatus()
-  const params = searchParamsFromFilters()
-  if (!status.canConsume && !peekSearchCache(params)) {
-    openSheetModal('dlg-exercise-search', searchQuotaHtml(status))
-    return
-  }
   openSheetModal('dlg-exercise-search', searchPanelHtml({
     local,
     q: searchFilters.q,
     filters: searchFilters,
     rows: [],
-    status,
+    status: undefined,
     message: 'Buscando…',
     filtersOpen: searchFiltersOpen,
   }))
@@ -4033,17 +4422,8 @@ async function openPickPreview(pick) {
   searchCtx.detail = null
   paintMatchConfirm({ loading: true })
   const gen = ++searchGen
-  const status = exerciseQuotaStatus()
-  const cached = getExerciseApi().cache.get(cacheKeyDetail(pick.id))
-  if (!status.canConsume && !cached?.fresh) {
-    if (gen !== searchGen || searchCtx?.pick?.id !== pick.id) return
-    fillSheetModal('dlg-exercise-search', searchQuotaHtml(status))
-    return
-  }
-  const result = await getExerciseApi().getExercise(pick.id)
+  const result = await getExerciseLibrary().getExercise(pick.id)
   if (gen !== searchGen || searchCtx?.pick?.id !== pick.id) return
-  consumeExerciseQuota(result)
-  paintQuotaBar(el('exercise-search-quota'))
   if (result?.ok && result.data) {
     searchCtx.detail = result.data
     searchCtx.pick = {
@@ -4779,14 +5159,21 @@ function paintJornadaDialog() {
     setText(copy, canStart
       ? 'Sin cronómetro de cardio. Abrís la fuerza del plan con la rutina del día.'
       : 'Agregá al menos un ejercicio de fuerza en Rutina para iniciar.')
-    setText(el('dlg-j-level'), selected?.name || '—')
+    setText(el('dlg-j-level'), 'Fuerza')
     setText(el('dlg-j-jog'), '—')
     setText(el('dlg-j-blocks'), '—')
+    const blocksCaption = el('dlg-j-blocks')?.nextElementSibling
+    if (blocksCaption) blocksCaption.textContent = 'Bloques'
   } else {
     paintCommuteCopy(copy)
-    setText(el('dlg-j-level'), selected?.name || String(level.id))
+    setText(el('dlg-j-level'), `Nivel ${level.id}`)
     setText(el('dlg-j-jog'), formatClock(plannedJogSec(cardio || level)))
-    setText(el('dlg-j-blocks'), String((cardio || level).blocks))
+    const interval = cardio || level
+    setText(el('dlg-j-blocks'), `${interval.blocks} bloques`)
+    const blocksCaption = el('dlg-j-blocks')?.nextElementSibling
+    if (blocksCaption && interval?.jogSec != null) {
+      blocksCaption.textContent = `Trote ${formatClock(interval.jogSec)} y caminata ${formatClock(interval.walkSec)}`
+    }
   }
   const walk = el('dlg-walk')
   if (walk) walk.hidden = strengthOnly
@@ -4973,6 +5360,7 @@ function liveMessage(pos, routine) {
   if (seg.kind === 'jog') return `Trotar. Bloque ${seg.block} de ${routine.blocks}.`
   if (seg.kind === 'walk') return `Caminar. Bloque ${seg.block} de ${routine.blocks}.`
   if (seg.durationMs == null) {
+    if (seg.kind === 'cooldown' && !isFreeRun(pos, routine)) return 'Enfriamiento.'
     const label = arriveControlLabel()
     return `Caminá hasta llegar. Sin temporizador. Tocá ${label} para pasar a fuerza.`
   }
@@ -4989,7 +5377,10 @@ function headEyebrow(pos, routine) {
   }
   if (seg?.kind === 'warmup') return 'Calentamiento'
   if (seg?.kind === 'jog' || seg?.kind === 'walk') return `Bloque ${seg.block} / ${routine.blocks}`
-  if (seg?.durationMs == null) return `Rutina completada · ${formatClock(routineTotals(routine).fixedSec)}`
+  if (seg?.durationMs == null) {
+    if (seg?.kind === 'cooldown' && !isFreeRun(pos, routine)) return 'Enfriamiento'
+    return `Rutina completada · ${formatClock(routineTotals(routine).fixedSec)}`
+  }
   return 'Enfriamiento'
 }
 
@@ -4998,6 +5389,7 @@ function headTitle(pos) {
   const kind = pos.segment?.kind
   if (kind === 'jog') return 'Trota'
   if (kind === 'walk' || kind === 'warmup') return 'Camina'
+  if (kind === 'cooldown' && !isFreeRun(pos, currentRoutine())) return 'Enfriamiento'
   if (pos.openEnded) return 'Caminá hasta llegar'
   return 'Enfriamiento'
 }
@@ -5008,13 +5400,15 @@ function ringLabel(pos) {
   if (kind === 'warmup') return 'Calentamiento'
   if (kind === 'jog') return 'Trote'
   if (kind === 'walk') return 'Caminata'
+  if (kind === 'cooldown' && !isFreeRun(pos, currentRoutine())) return 'Enfriamiento'
   if (pos.openEnded) return 'Caminando'
   return 'Enfriamiento'
 }
 
 function renderNext(pos, timeline) {
   const node = el('run-next')
-  const sig = sessionState.pausedAt != null ? 'paused' : pos.openEnded ? 'free' : String(pos.index)
+  const freeRun = isFreeRun(pos, currentRoutine())
+  const sig = sessionState.pausedAt != null ? 'paused' : freeRun ? 'free' : String(pos.index)
   if (node.dataset.sig === sig) return
   node.dataset.sig = sig
   node.replaceChildren()
@@ -5023,7 +5417,7 @@ function renderNext(pos, timeline) {
     node.textContent = 'Sin pitidos en pausa'
     return
   }
-  if (pos.openEnded) {
+  if (freeRun) {
     node.textContent = 'Sin temporizador'
     return
   }
@@ -5080,8 +5474,60 @@ function arriveControlLabel() {
   return view.arriveLabel
 }
 
+function effortWord(n) {
+  if (n <= 1) return 'muy suave'
+  if (n <= 3) return 'suave'
+  if (n <= 5) return 'moderado'
+  if (n <= 7) return 'fuerte'
+  return 'muy fuerte'
+}
+
+/** Salida libre: caminata sin intervalos, o el tramo abierto que no es el enfriamiento de una rutina con bloques. */
+function isFreeRun(pos, routine) {
+  if (!pos?.openEnded) return false
+  if (sessionState?.mode === 'walk-only') return true
+  const blocks = Number(routine?.blocks ?? routine?.cardio?.blocks ?? 0)
+  if (!(blocks > 0)) return true
+  return pos.segment?.kind !== 'cooldown'
+}
+
+function paintRunPhase(pos, title) {
+  const freeRun = isFreeRun(pos, currentRoutine())
+  const effort = freeRun ? null : (HOME_EFFORT[pos.segment?.kind] ?? 2)
+  const head = title.closest('.run-head')
+  const phaseKey = `${sessionState.pausedAt != null ? 'paused' : 'run'}:${pos.index}:${effort ?? 'free'}`
+  if (head?.dataset.phase === phaseKey) return
+  const first = !head?.dataset.phase
+  if (head) head.dataset.phase = phaseKey
+  const chip = el('run-effort')
+  if (chip) {
+    if (effort == null) {
+      chip.hidden = true
+      chip.className = 'chip lg phase-chip'
+    } else {
+      chip.hidden = false
+      chip.className = `chip lg phase-chip e${effort}`
+      chip.textContent = String(effort)
+      chip.setAttribute('role', 'img')
+      chip.setAttribute('aria-label', `Esfuerzo ${effort} de 10, ${effortWord(effort)}`)
+    }
+  }
+  const note = el('run-phase-note')
+  if (note) {
+    let text = 'Sin fases · marcás vos el final'
+    if (sessionState.pausedAt != null) text = 'El reloj no corre'
+    else if (!freeRun) text = effortWord(effort ?? 2)
+    setText(note, text)
+  }
+  if (!head || first) return
+  head.classList.remove('phase-in')
+  void head.offsetWidth
+  head.classList.add('phase-in')
+}
+
 function syncControls(mode) {
   const arriveLabel = arriveControlLabel()
+  const arriveIconId = arriveLabel === 'Pasar a fuerza' ? 'i-dumb' : 'i-flag'
   const key = `${mode}|${arriveLabel}`
   if (key === controlsKey) return
   controlsKey = key
@@ -5100,8 +5546,8 @@ function syncControls(mode) {
     secondary.className = 'controls-row icons'
     secondary.append(
       tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
-      tileButton(arriveLabel, 'i-flag', false, arriveSession),
       tileButton('Saltar tramo', 'i-skip', false, skipCurrent),
+      tileButton(arriveLabel, arriveIconId, false, arriveSession),
       tileButton('Parar', 'i-stop', true, askStopSession),
     )
   } else if (mode === 'free') {
@@ -5119,12 +5565,12 @@ function syncControls(mode) {
   } else {
     primary.className = 'controls-row'
     primary.style.gridTemplateColumns = '1fr'
-    primary.append(goButton(arriveLabel, 'i-flag', false, arriveSession))
+    primary.append(goButton('Pausar', 'i-pause', true, pauseSession))
     secondary.className = 'controls-row icons'
     secondary.append(
       tileButton('Bloquear', 'i-lock', false, () => setLocked(true)),
-      tileButton('Pausar', 'i-pause', false, pauseSession),
       tileButton('Saltar tramo', 'i-skip', false, skipCurrent),
+      tileButton(arriveLabel, arriveIconId, false, arriveSession),
       tileButton('Parar', 'i-stop', true, askStopSession),
     )
   }
@@ -5185,14 +5631,15 @@ function renderRun(routine, timeline, pos, elapsedMs) {
   eyebrow.hidden = eyebrowText === titleText
   const title = el('run-title')
   setText(title, titleText)
-  title.classList.toggle('compact', Boolean(pos.openEnded) && sessionState.pausedAt == null)
+  title.classList.toggle('compact', isFreeRun(pos, routine) && sessionState.pausedAt == null)
   title.classList.toggle('white', sessionState.pausedAt != null)
+  paintRunPhase(pos, title)
   setText(el('run-time'), timeText(pos))
   renderNext(pos, timeline)
   const duration = pos.segment?.durationMs
   const progress = duration ? Math.max(0, Math.min(1, pos.inSegmentMs / duration)) : 1
   el('run-prog').style.strokeDasharray = `${(75 * progress).toFixed(2)} 100`
-  const mode = sessionState.pausedAt != null ? 'paused' : pos.openEnded ? 'free' : 'run'
+  const mode = sessionState.pausedAt != null ? 'paused' : isFreeRun(pos, routine) ? 'free' : 'run'
   syncControls(mode)
   renderLockStatus(pos)
   announce(pos, routine)
@@ -5249,6 +5696,11 @@ function resetRunChrome() {
   if (next) delete next.dataset.sig
   const status = el('lock-status')
   if (status) delete status.dataset.sig
+  const head = el('run-title')?.closest('.run-head')
+  if (head) {
+    delete head.dataset.phase
+    head.classList.remove('phase-in')
+  }
 }
 
 function armAudio(mode, { soft = false } = {}) {
@@ -5557,12 +6009,23 @@ function completeTraslado() {
 
 function paintGapTime() {
   const gap = live.pendingGap
-  const timed = gap && gap.mode === 'timed' && Number.isFinite(gap.seconds)
+  const timed = gap && gap.mode === 'timed' && Number.isFinite(gap.seconds) && Number.isFinite(gap.startedAt)
   const timer = el('gap-time')
   const cueEl = el('gap-cue')
   if (!timer) return 0
-  if (!timed) {
+  if (!gap) {
     timer.hidden = true
+    if (cueEl) {
+      cueEl.hidden = true
+      cueEl.textContent = ''
+    }
+    return 0
+  }
+  if (!timed) {
+    timer.hidden = false
+    const started = Number.isFinite(gap.startedAt) ? gap.startedAt : Date.now()
+    const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000))
+    setText(timer, formatClock(elapsed))
     if (cueEl) {
       cueEl.hidden = true
       cueEl.textContent = ''
@@ -5587,7 +6050,13 @@ function startGapClock() {
   clearGapClock()
   resetCueBucket(gapCued)
   const gap = live.pendingGap
-  if (!gap || gap.mode !== 'timed' || !Number.isFinite(gap.seconds)) return
+  if (!gap) return
+  const timed = gap.mode === 'timed' && Number.isFinite(gap.seconds) && Number.isFinite(gap.startedAt)
+  if (!timed) {
+    paintGapTime()
+    gapTimerId = window.setInterval(() => paintGapTime(), 250)
+    return
+  }
   if (paintGapTime() <= -REST_TAIL_MS) {
     completeTraslado()
     return
@@ -5610,10 +6079,12 @@ function renderTraslado() {
     goToStrength()
     return
   }
-  const timed = gap.mode === 'timed' && Number.isFinite(gap.seconds)
+  const timed = gap.mode === 'timed' && Number.isFinite(gap.seconds) && Number.isFinite(gap.startedAt)
   setText(el('gap-title'), gap.label || 'Traslado')
   setText(el('gap-cta'), gap.cta || 'Continuar')
-  setText(el('gap-eyebrow'), timed ? `Después del cardio · ${gap.seconds}s` : 'Después del cardio · sin reloj')
+  const skip = el('gap-skip')
+  if (skip) skip.hidden = timed
+  setText(el('gap-eyebrow'), timed ? `Después del cardio · ${gap.seconds}s` : 'Después del cardio')
   setText(
     el('gap-copy'),
     timed
@@ -6093,9 +6564,40 @@ function renderStrength() {
     awaiting: awaitingPlay,
     who,
   }))
+  const follow = exercises[index + 1]
+  if (follow && !spoterOn()) {
+    const next = document.createElement('p')
+    next.className = 'ex-next'
+    const tag = document.createElement('span')
+    tag.textContent = 'Sigue'
+    const name = document.createElement('b')
+    name.textContent = follow.name
+    next.append(tag, name)
+    host.append(next)
+  }
   prefetchFocusHelp(exercise)
   paintSpoterBoard()
   if (spoterOn()) ensureSpoterTick()
+}
+
+function setMarks(exercise, side) {
+  const total = Math.max(0, exercise?.prescribedSets || 0)
+  if (!total) return null
+  const done = setsDone(exercise, side)
+  const row = document.createElement('div')
+  row.className = 'marks'
+  row.setAttribute('role', 'list')
+  row.setAttribute('aria-label', 'Series')
+  for (let i = 1; i <= total; i += 1) {
+    const mark = document.createElement('div')
+    const state = i <= done ? 'hecha' : i === done + 1 ? 'actual' : 'por hacer'
+    mark.className = i <= done ? 'mark ok' : i === done + 1 ? 'mark now' : 'mark'
+    mark.setAttribute('role', 'listitem')
+    mark.setAttribute('aria-label', `Serie ${i} ${state}`)
+    mark.textContent = String(i)
+    row.append(mark)
+  }
+  return row
 }
 
 function strengthCard(exercise, options = {}) {
@@ -6118,8 +6620,19 @@ function strengthCard(exercise, options = {}) {
   }
   const title = document.createElement('div')
   title.className = 'ex-title'
+  const phase = document.createElement('div')
+  phase.className = 'phase-row'
+  const chip = document.createElement('span')
+  chip.className = 'chip lg e7'
+  chip.setAttribute('role', 'img')
+  chip.setAttribute('aria-label', 'Esfuerzo 7 de 10, fuerte')
+  chip.textContent = '7'
   const h2 = document.createElement('h2')
   h2.textContent = exercise.name
+  const copy = document.createElement('div')
+  copy.className = 'phase-copy'
+  copy.append(h2)
+  phase.append(chip, copy)
   const help = document.createElement('button')
   help.type = 'button'
   help.className = 'help-q'
@@ -6128,7 +6641,7 @@ function strengthCard(exercise, options = {}) {
   help.setAttribute('aria-label', HELP_TIP)
   help.title = HELP_TIP
   help.textContent = '?'
-  title.append(h2, help)
+  title.append(phase, help)
   article.append(title)
   if (exercise.variants.length > 1) {
     const seg = document.createElement('div')
@@ -6169,9 +6682,12 @@ function strengthCard(exercise, options = {}) {
     body.append(sideStepper(exercise, 'R', 'Derecha', locked, who))
   } else {
     const done = setsDone(exercise)
+    const marks = setMarks(exercise)
+    if (marks) body.append(marks)
     const meta = document.createElement('p')
     meta.className = 'ex-meta'
-    meta.textContent = `Serie actual ${Math.min(done + 1, exercise.prescribedSets)} / ${exercise.prescribedSets} · prescrito ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''} · descanso ${formatClock(exercise.restSec || 90)}`
+    const reps = `${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''}`
+    meta.textContent = `Serie ${Math.min(done + 1, exercise.prescribedSets)} de ${exercise.prescribedSets} · ${reps} reps · descanso ${formatClock(exercise.restSec || 90)}`
     body.append(meta)
     body.append(repStepper(exercise, null, locked, who))
     if (exercise.variant === 'negative') {
@@ -6212,10 +6728,10 @@ function strengthCard(exercise, options = {}) {
       }
       const confirm = document.createElement('button')
       confirm.type = 'button'
-      confirm.className = 'btn primary block'
+      confirm.className = 'btn primary xl block'
       confirm.textContent = spoterOn() && who
         ? `Confirmar · ${profileName(who)}`
-        : 'Confirmar serie'
+        : 'Terminé la serie'
       confirm.disabled = confirmLocked() || locked
       confirm.addEventListener('click', () => {
         if (spoterOn()) {
@@ -6246,7 +6762,6 @@ function strengthCard(exercise, options = {}) {
   const omit = document.createElement('button')
   omit.type = 'button'
   omit.className = 'btn ghost block'
-  omit.style.marginTop = '8px'
   omit.textContent = exercise.omitted ? 'Deshacer omitir' : 'Omitir'
   omit.disabled = omitLocked() || locked
   omit.addEventListener('click', () => {
@@ -6267,10 +6782,13 @@ function sideStepper(exercise, side, title, locked = false, who = null) {
   const wrap = document.createElement('div')
   const done = setsDone(exercise, side)
   const complete = done >= exercise.prescribedSets
+  const marks = setMarks(exercise, side)
   const meta = document.createElement('p')
   meta.className = 'ex-meta'
-  meta.textContent = `${title} · serie ${Math.min(done + 1, exercise.prescribedSets)} / ${exercise.prescribedSets} · prescrito ${exercise.repsMin}`
-  wrap.append(meta, repStepper(exercise, side, locked, who))
+  meta.textContent = `${title} · serie ${Math.min(done + 1, exercise.prescribedSets)} de ${exercise.prescribedSets} · ${exercise.repsMin} reps`
+  wrap.append(meta)
+  if (marks) wrap.append(marks)
+  wrap.append(repStepper(exercise, side, locked, who))
   if (!complete) {
     if (spoterOn() && locked) {
       const tip = document.createElement('p')
@@ -6287,10 +6805,10 @@ function sideStepper(exercise, side, title, locked = false, who = null) {
     }
     const confirm = document.createElement('button')
     confirm.type = 'button'
-    confirm.className = 'btn primary block'
+    confirm.className = 'btn primary xl block'
     confirm.textContent = spoterOn() && who
       ? `Confirmar · ${profileName(who)}`
-      : `Confirmar ${title.toLowerCase()}`
+      : `Terminé ${title.toLowerCase()}`
     confirm.disabled = confirmLocked() || locked
     confirm.addEventListener('click', () => {
       if (spoterOn()) {
@@ -6329,7 +6847,11 @@ function repStepper(exercise, side, resting = false, who = null) {
   minus.setAttribute('aria-label', 'Quitar una repetición')
   const value = document.createElement('span')
   value.className = 'rep num'
-  value.textContent = String(side === 'L' ? exercise.currentRepsL : side === 'R' ? exercise.currentRepsR : exercise.currentReps)
+  const figure = document.createElement('span')
+  figure.textContent = String(side === 'L' ? exercise.currentRepsL : side === 'R' ? exercise.currentRepsR : exercise.currentReps)
+  const cap = document.createElement('small')
+  cap.textContent = 'reps'
+  value.append(figure, cap)
   const plus = document.createElement('button')
   plus.type = 'button'
   plus.className = 'icon-btn'
@@ -6497,6 +7019,7 @@ function saveSpoterSession() {
 }
 
 function renderSummary() {
+  fillSummaryResult()
   const cardio = sessionState || {}
   const strength = countedStrength(live.strength)
   const feel = document.querySelector('input[name="feel"]:checked')?.value || 'comfortable'
@@ -6594,6 +7117,8 @@ function saveCurrentSession() {
   persistHistory(localStorage, {
     startedAt: sessionState.startedAt,
     endedAt: Date.now(),
+    pausedTotalMs: sessionState.pausedTotalMs,
+    skippedMs: sessionState.skippedMs,
     planSnapshot: sessionState.planSnapshot,
     levelId: sessionState.planSnapshot?.levelId,
     legsWeek: sessionState.planSnapshot?.legsWeek,
@@ -6689,20 +7214,6 @@ function outingDurationSec(row) {
   return Math.floor((row.cardio?.actualJogMs || 0) / 1000)
 }
 
-function clockInZone(ms) {
-  try {
-    return new Intl.DateTimeFormat('es-UY', {
-      timeZone: TIME_ZONE,
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    }).format(new Date(ms))
-  } catch {
-    return ''
-  }
-}
-
 function shiftHistoryAnchor(dir) {
   historyFocus = null
   const grain = store.getSettings().historyGrain
@@ -6720,7 +7231,7 @@ function cycleHistoryGrain() {
   renderHistory()
 }
 
-function paintHistCal(grain, range, counts, focusKey) {
+function paintHistCal(grain, range, counts, focusKey, intensity = {}) {
   const host = el('hist-cal')
   if (!host) return
   const todayKey = localYmd(new Date().toISOString())
@@ -6734,9 +7245,17 @@ function paintHistCal(grain, range, counts, focusKey) {
     const startKey = localYmd(new Date(range.start).toISOString())
     const year = ymdParts(startKey).y
     const byMonth = Array.from({ length: 12 }, () => 0)
+    const monthSec = Array.from({ length: 12 }, () => 0)
+    const monthEffort = Array.from({ length: 12 }, () => 0)
     for (const [key, n] of Object.entries(counts)) {
-      if (key.startsWith(`${year}-`)) byMonth[Number(key.slice(5, 7)) - 1] += n
+      if (!key.startsWith(`${year}-`)) continue
+      const index = Number(key.slice(5, 7)) - 1
+      byMonth[index] += n
+      const info = intensity[key]
+      if (info?.sec) monthSec[index] += info.sec
+      if (info?.effort) monthEffort[index] = Math.max(monthEffort[index], info.effort)
     }
+    const maxMonth = Math.max(1, ...monthSec)
     const wrap = document.createElement('div')
     wrap.className = 'cal-year'
     MONTHS_SHORT.forEach((name, i) => {
@@ -6744,7 +7263,11 @@ function paintHistCal(grain, range, counts, focusKey) {
       btn.type = 'button'
       btn.className = 'cal-month-card'
       btn.setAttribute('aria-pressed', ymdParts(focusKey).m === i + 1 ? 'true' : 'false')
-      btn.innerHTML = `<b>${name}</b><small>${byMonth[i] ? `${byMonth[i]} salida${byMonth[i] === 1 ? '' : 's'}` : '—'}</small>`
+      const ratio = monthSec[i] ? Math.max(0.28, monthSec[i] / maxMonth) : 0
+      const meter = ratio
+        ? `<span class="cal-meter" aria-hidden="true"><i class="e${clampEffort(monthEffort[i] || 2)}" style="width:${Math.round(ratio * 100)}%;height:100%"></i></span>`
+        : ''
+      btn.innerHTML = `<b>${name}</b>${meter}<small>${byMonth[i] ? `${byMonth[i]} salida${byMonth[i] === 1 ? '' : 's'}` : '—'}</small>`
       btn.addEventListener('click', () => {
         historyFocus = null
         histAnchorMs = Date.parse(zonedIso(year, i + 1, 15, 12, 0))
@@ -6762,6 +7285,7 @@ function paintHistCal(grain, range, counts, focusKey) {
     return addYmdKey(first, -mondayIndexYmd(first))
   })()
   const month = ymdParts(startKey).m
+  const maxSec = Math.max(1, ...Object.values(intensity).map((info) => info?.sec || 0))
   const weekdays = document.createElement('div')
   weekdays.className = 'cal-weekdays'
   weekdays.innerHTML = DOW_SHORT.map((d) => `<span>${d}</span>`).join('')
@@ -6772,11 +7296,19 @@ function paintHistCal(grain, range, counts, focusKey) {
     const { y, m, d } = ymdParts(key)
     const n = counts[key] || 0
     const inMonth = grain === 'week' || m === month
+    const info = inMonth ? intensity[key] : null
+    const ratio = info?.sec > 0 ? Math.max(0.28, info.sec / maxSec) : 0
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.className = `cal-cell${inMonth ? '' : ' muted'}${n ? ' has' : ''}${key === todayKey ? ' today' : ''}`
     btn.setAttribute('aria-pressed', key === focusKey ? 'true' : 'false')
-    btn.innerHTML = `<span class="n num">${d}</span><span class="dots">${n && inMonth ? '<i></i>'.repeat(Math.min(3, n)) : ''}</span>`
+    const dow = grain === 'week' ? `<span class="cal-dow">${DOW_SHORT[i % 7]}</span>` : ''
+    const meter = ratio
+      ? `<span class="cal-meter" aria-hidden="true"><i class="e${clampEffort(info.effort || 2)}" style="height:${Math.round(ratio * 100)}%"></i></span>`
+      : ''
+    const dot = n && inMonth ? '<span class="cal-dot" aria-hidden="true"></span>' : ''
+    btn.setAttribute('aria-label', n ? `${d}, ${n} salida${n === 1 ? '' : 's'}` : String(d))
+    btn.innerHTML = `${dow}<span class="n num">${d}</span>${meter}${dot}`
     btn.addEventListener('click', () => {
       historyFocus = null
       histAnchorMs = Date.parse(zonedIso(y, m, d, 12, 0))
@@ -6784,7 +7316,7 @@ function paintHistCal(grain, range, counts, focusKey) {
     })
     grid.append(btn)
   }
-  host.replaceChildren(weekdays, grid)
+  host.replaceChildren(...(grain === 'week' ? [grid] : [weekdays, grid]))
 }
 
 function syncHistoryFocus() {
@@ -6837,10 +7369,18 @@ function renderHistory() {
   const filtered = Boolean(focused?.filtered)
   const listRows = filtered ? inRange.filter((row) => row.id === selectedId) : inRange
   const counts = {}
+  const intensity = {}
   for (const row of inRange) {
     const ts = outingMs(row)
     const key = localYmd(new Date(ts).toISOString())
     counts[key] = (counts[key] || 0) + 1
+    const segments = effortSegments(row)
+    const sec = segmentTotalSec(segments) || outingDurationSec(row)
+    const effort = segments.reduce((max, seg) => Math.max(max, seg.effort || 0), 0)
+    const cur = intensity[key] || { sec: 0, effort: 0 }
+    cur.sec += sec
+    cur.effort = Math.max(cur.effort, effort)
+    intensity[key] = cur
   }
   const focusKey = localYmd(new Date(histAnchorMs).toISOString())
   const grainBtn = el('hist-grain')
@@ -6854,7 +7394,7 @@ function renderHistory() {
   if (av) av.textContent = avatarLetter(user?.name)
   setText(el('hist-range-label'), formatRangeLabel(grain, range.start, range.end))
   setText(el('hist-range-sub'), `${listRows.length} salida${listRows.length === 1 ? '' : 's'}`)
-  paintHistCal(grain, range, counts, focusKey)
+  paintHistCal(grain, range, counts, focusKey, intensity)
   const label = el('hist-act-label')
   if (label) setText(label, listRows.length ? `${listRows.length} actividad${listRows.length === 1 ? '' : 'es'}` : 'Actividades')
   const clearBtn = el('hist-clear-session')
@@ -6877,7 +7417,8 @@ function renderHistory() {
     const ts = outingMs(row)
     const when = ts != null ? formatOuting(new Date(ts).toISOString()) : 'Sesión'
     const dur = formatClock(outingDurationSec(row))
-    btn.innerHTML = `<div><b>${outingTitle(row)}</b><small class="num">${when}</small></div><span class="dur num">${dur}</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>`
+    const strip = effortStripHtml(effortSegments(row), 26)
+    btn.innerHTML = `<div><b>${outingTitle(row)}</b><small class="num">${when}</small></div><em class="dur num">${dur}</em>${strip}`
     const note = plannedForNote(row)
     if (note) {
       const small = document.createElement('small')
@@ -6908,10 +7449,8 @@ function applyOutingBanner(row) {
   const customBg = cover.style === 'custom' && cover.dataUrl
     ? `linear-gradient(180deg, rgba(7,9,8,.25), rgba(7,9,8,.55)), url("${cover.dataUrl}")`
     : ''
-  if (backdrop) {
-    backdrop.style.backgroundImage = customBg
-  }
-  banner.style.backgroundImage = ''
+  if (backdrop) backdrop.style.backgroundImage = ''
+  banner.style.backgroundImage = customBg
 }
 
 const FEEL_LABEL = {
@@ -7015,8 +7554,14 @@ function renderJornada(sessionId) {
   const error = el('outing-cover-error')
   if (error) error.textContent = ''
   applyOutingBanner(row)
+  const coverHost = el('outing-cover-strip')
+  if (coverHost) coverHost.innerHTML = effortStripHtml(effortSegments(row), 100)
+  const summary = buildOutingSummary(row)
   const ts = outingMs(row)
-  setText(el('outing-eyebrow'), ts != null ? formatOuting(new Date(ts).toISOString()) : 'Jornada')
+  const when = ts != null ? formatOuting(new Date(ts).toISOString()) : 'Jornada'
+  const levelId = row.levelId ?? row.level
+  const levelBit = levelId != null && levelId !== '' ? ` · nivel ${levelId}` : ''
+  setText(el('outing-eyebrow'), `${when} · ${formatClock(summary.totalSec)}${levelBit}`)
   setText(el('outing-title'), outingTitle(row))
   const planLine = el('outing-plan')
   if (planLine) {
@@ -7033,7 +7578,6 @@ function renderJornada(sessionId) {
   if (!host) return
   host.replaceChildren()
 
-  const summary = buildOutingSummary(row)
   const timeline = buildOutingTimeline(row)
   const partner = buildOutingPartner(row)
 
@@ -7057,16 +7601,14 @@ function renderJornada(sessionId) {
   host.append(coverRow)
 
   const sum = document.createElement('div')
-  sum.className = 'glass outing-summary'
+  sum.className = 'outing-stats'
   sum.innerHTML = [
-    ['Duración', formatClock(summary.totalSec)],
-    ['Cardio', formatClock(summary.cardioSec)],
-    ['Fuerza', formatClock(summary.strengthSec)],
-    ['Series · reps', `${summary.setCount} · ${summary.repCount}`],
-  ].map(([label, value]) => `<div class="outing-summary-cell">
-      <span class="label">${label}</span>
-      <span class="value num">${value}</span>
-    </div>`).join('')
+    [formatClock(summary.totalSec), 'Duración'],
+    [formatClock(summary.cardioSec), 'Cardio'],
+    [formatClock(summary.strengthSec), 'Fuerza'],
+    [String(summary.setCount), 'Series'],
+    [String(summary.repCount), 'Reps'],
+  ].map(([value, label]) => `<div><b class="num">${value}</b><span>${label}</span></div>`).join('')
   host.append(sum)
 
   const chips = document.createElement('div')
@@ -7094,33 +7636,40 @@ function renderJornada(sessionId) {
   tlTitle.textContent = 'Línea de tiempo'
   host.append(tlTitle)
   const tl = document.createElement('div')
-  tl.className = 'glass outing-timeline'
-  const stageColor = { cardio: 'var(--jog)', gap: 'var(--cool)', strength: 'var(--accent)' }
+  tl.className = 'outing-timeline'
+  const origin = timeline.reduce((min, st) => {
+    if (st.startMs == null) return min
+    return min == null ? st.startMs : Math.min(min, st.startMs)
+  }, null)
   tl.innerHTML = timeline.map((st) => {
-    const when = st.startMs != null && st.endMs != null
-      ? `${clockInZone(st.startMs)} → ${clockInZone(st.endMs)}`
+    const effort = stageEffort(st)
+    const offset = origin != null && st.startMs != null
+      ? formatClock(Math.max(0, Math.floor((st.startMs - origin) / 1000)))
       : '—'
     const dur = st.durSec != null ? formatClock(st.durSec) : '—'
     return `<div class="outing-tl-item">
-      <span class="dot" style="--c:${stageColor[st.kind] || 'var(--accent)'}"></span>
-      <div>
-        <span class="name">${st.label}</span>
-        <span class="when num">${when}</span>
-      </div>
-      <span class="dur num">${dur}</span>
+      <span class="when num">${offset}</span>
+      <span class="chip sm e${effort}" role="img" aria-label="Esfuerzo ${effort} de 10, ${effortWord(effort)}">${effort}</span>
+      <b>${st.label}<em class="num">${dur}</em></b>
     </div>`
-  }).join('') || '<p class="ua-6 muted">Sin etapas con hora</p>'
+  }).join('') || '<p class="muted">Sin etapas con hora</p>'
   host.append(tl)
 
+  if ((row.strength || []).length === 0) {
+    const none = document.createElement('p')
+    none.className = 'outing-note'
+    none.textContent = 'Sin fuerza en esta salida.'
+    host.append(none)
+  }
   const exTitle = document.createElement('p')
   exTitle.className = 'outing-section-title'
-  exTitle.textContent = `Fuerza · ${summary.exerciseCount} ejercicio${summary.exerciseCount === 1 ? '' : 's'}`
-  host.append(exTitle)
+  exTitle.textContent = 'Series'
+  if ((row.strength || []).length > 0) host.append(exTitle)
 
   for (const item of row.strength || []) {
     const card = document.createElement('div')
     const omitted = item.omitted && (!item.sets || item.sets.length === 0)
-    card.className = `glass outing-ex${omitted ? ' omitted' : ''}`
+    card.className = `outing-ex${omitted ? ' omitted' : ''}`
     const name = strengthLabel(row, item.exerciseId, {
       legsWeek: row.legsWeek ?? row.planSnapshot?.legsWeek,
       itemName: item.name,
@@ -7171,7 +7720,7 @@ function renderJornada(sessionId) {
     pTitle.textContent = 'Partner'
     host.append(pTitle)
     const box = document.createElement('div')
-    box.className = 'glass outing-partner'
+    box.className = 'outing-partner'
     box.innerHTML = partner.people.map((p) => {
       const label = listUsers(localStorage).find((u) => u.id === p.who)?.name || p.who
       return `<div class="row"><span>${label}</span><b class="num">${p.sets} series · ${formatClock(p.sec)}</b></div>`
@@ -7602,7 +8151,7 @@ function paintResumeCard() {
   setText(copy, `${detail} · ${clock}`)
   if (openBtn) {
     openBtn.replaceChildren()
-    openBtn.append(svgIcon('i-play'), document.createTextNode('Continuar'))
+    openBtn.append(svgIcon(sessionFabIcon()), document.createTextNode(sessionFabLabel()))
   }
 }
 
@@ -7939,6 +8488,7 @@ function boot() {
     if (live.rest?.endedAt != null) return
     finishRest({ skipped: true })
   })
+  el('rest-add')?.addEventListener('click', () => extendRest(15))
   el('spoter-live')?.addEventListener('click', (event) => {
     const skipRest = event.target.closest('[data-spoter-skip-rest]')
     if (skipRest && !skipRest.hidden) {
@@ -7973,6 +8523,10 @@ function boot() {
     input.addEventListener('change', () => persistThemeFromUi(input.value))
   })
   el('gap-cta')?.addEventListener('click', () => {
+    if (!live.pendingGap) return
+    completeTraslado()
+  })
+  el('gap-skip')?.addEventListener('click', () => {
     if (!live.pendingGap) return
     completeTraslado()
   })
@@ -8029,6 +8583,7 @@ function boot() {
   el('offer-reject')?.addEventListener('click', () => {
     const offer = el('offer-card')
     if (offer) offer.hidden = true
+    syncHomePrimary()
   })
   el('reminders-enabled')?.addEventListener('change', () => {
     toggleReminders(el('reminders-enabled').checked)
@@ -8090,8 +8645,11 @@ function boot() {
   el('editor-ex-add')?.addEventListener('click', () => {
     setEditorPickerOpen(true)
   })
-  el('editor-ex-picker-close')?.addEventListener('click', () => setEditorPickerOpen(false))
-  el('editor-ex-custom')?.addEventListener('click', () => addCustomEditorExercise())
+  el('editor-ex-add')?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    setEditorPickerOpen(true)
+  })
   el('editor-ex-search')?.addEventListener('input', () => {
     window.clearTimeout(editorPickerTimer)
     const value = el('editor-ex-search')?.value || ''
@@ -8413,7 +8971,7 @@ function boot() {
     })
   })
   document.addEventListener('click', (event) => {
-    if (event.target.id === 'dlg-exercise-help' || event.target.id === 'dlg-exercise-search') {
+    if (event.target.id === 'dlg-exercise-help' || event.target.id === 'dlg-exercise-search' || event.target.id === 'dlg-ex-search') {
       if (event.target.id === 'dlg-exercise-help' && helpCtx?.view === 'detail') {
         reopenHelpBrief()
         return

@@ -178,11 +178,21 @@ export function handleApiError(response, body, { now = Date.now(), fromNetwork =
   })
 }
 
+/** Solo filas con cuerpo de ficha (instrucciones/media/overview). La fila de
+ * `gf_catalog_search` es un resumen: no debe tapar `detail:` ni saltar el RPC. */
+function isRichExerciseDetail(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return false
+  return Array.isArray(row.instructions)
+    || Array.isArray(row.videos)
+    || Array.isArray(row.images)
+    || typeof row.overview === 'string'
+}
+
 function rememberSearchHits(cache, envelope) {
   const rows = Array.isArray(envelope?.data) ? envelope.data : []
   for (const row of rows) {
     const id = nonEmptyString(row?.id)
-    if (!id) continue
+    if (!id || !isRichExerciseDetail(row)) continue
     cache.set(cacheKeyDetail(id), row)
   }
 }
@@ -195,6 +205,7 @@ export function createExerciseApi({
   anon = SUPABASE_ANON_KEY,
   cache,
   ttlMs,
+  transport,
 } = {}) {
   const exerciseCache = cache || createExerciseCache({ storage, now, ttlMs })
   let blockedUntil = 0
@@ -230,6 +241,23 @@ export function createExerciseApi({
   }
 
   async function request(path, query) {
+    if (typeof transport === 'function') {
+      try {
+        const result = await transport(path, query)
+        if (!result || typeof result !== 'object') {
+          return {
+            ...fail('CATALOG_ERROR', 'Respuesta vacía del catálogo', 0, { fromNetwork: true }),
+            quotaCounts: false,
+          }
+        }
+        return { ...result, quotaCounts: false }
+      } catch {
+        return {
+          ...fail('NETWORK_ERROR', 'Sin red. No se pudo leer el catálogo.', 0, { fromNetwork: true }),
+          quotaCounts: false,
+        }
+      }
+    }
     if (!hasExerciseApiConfig(url, anon)) {
       return fail('MISSING_CONFIG', 'Faltan la URL y la anon key de Supabase.', 401, { fromNetwork: false })
     }
@@ -367,10 +395,10 @@ export function createExerciseApi({
     })))?.storedAt
   }
 
-  /** `ref:` solo con now() si hubo red (quotaCounts). En hit/SWR hereda storedAt del origen. */
+  /** `ref:` con now() si hubo red y no es cache hit. En hit/SWR hereda storedAt del origen. */
   function persistRef(refKey, result, lookup) {
     if (!refKey || !result?.ok || result.data == null) return
-    if (result.quotaCounts) {
+    if (result.fromNetwork && !result.cacheHit) {
       exerciseCache.set(refKey, result.data)
       return
     }
