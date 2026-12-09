@@ -60,7 +60,7 @@ El banner «Nueva versión» y el reload automático solo corren si el `CACHE` d
 
 ## Viewport Android
 
-El script temprano de `index.html` pone `data-android="1"` si el UA es Android. El tabbar usa ítems/iconos más grandes y `--sab-tab: max(safe-area, 8px)` porque `env(safe-area-inset-bottom)` suele ser 0 con gesture/nav del sistema. `--tabbar-clear` es la fuente del espacio bajo el menú; no sumar números a mano.
+El script temprano de `index.html` pone `data-android="1"` si el UA es Android. iOS y Android comparten `--sab-tab: max(sab×0.45, 8px) + 2` (mismo hueco bajo las etiquetas). `--tabbar-clear` es la fuente del espacio bajo el menú; no sumar números a mano.
 
 ## Audio en iOS
 
@@ -75,7 +75,7 @@ Reanudación suave (`unlockAudio({ soft: true })`): al desbloquear la UI o tocar
 
 Paleta de pitidos (`src/cues.js`): `count` (3, 2 y 1), `start` (el «0» hacia trote/caminata, misma duración que `finish`), `finish` (el «0» al cerrar un trote o al cerrar hacia enfriamiento/fin, grave). En cardio, el «0» de un segmento `jog` es siempre `finish`; en el resto mira el siguiente (`jog`/`walk` → `start`, si no → `finish`). La secuencia arranca a −3 s y el cierre cae en el límite del segmento. Ajustes › **Testeo** reproduce tipos unitarios, Demo 3-2-1-0 y los ciclos de inicio/fin (`test-cycle-start`, `test-cycle-finish`) sin crear sesión.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v87`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v88`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
 
 ## Ajustes permanentes (no borrar)
 

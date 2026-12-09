@@ -7,6 +7,7 @@ import {
   buildOutingSummary,
   buildOutingTimeline,
   buildOutingPartner,
+  cardioPhases,
   setRestSec,
   setWorkSec,
   outingSetColumns,
@@ -63,6 +64,8 @@ test('2 línea de tiempo ordenada cardio → gap → fuerza', () => {
   assert.ok(stages[0].startMs <= stages[1].startMs)
   assert.ok(stages[1].startMs <= stages[2].startMs)
   assert.equal(stages[1].label, 'Caminá hasta las barras')
+  assert.equal(stages[0].durSec, 150)
+  assert.equal(stages[0].label, 'Cardio')
 })
 
 test('3 strength-only sin etapa cardio', () => {
@@ -123,6 +126,138 @@ test('6 sesión vieja sin startedAt usa actualJogMs', () => {
   assert.equal(stages[0]?.kind, 'cardio')
   assert.equal(stages[0]?.startMs, null)
   assert.equal(stages[0]?.durSec, 90)
+})
+
+const level1 = { id: 1, warmupSec: 300, jogSec: 30, walkSec: 90, blocks: 4, cooldownSec: null }
+
+function withLevel(extra) {
+  return {
+    planSnapshot: { levelId: 1, levels: [level1] },
+    levelId: 1,
+    ...extra,
+  }
+}
+
+test('warmup de 60 s no pinta los 4 trotes del plan', () => {
+  const start = 1_000_000
+  const row = withLevel({
+    startedAt: start,
+    endedAt: start + 400_000,
+    strengthStartedAt: start + 90_000,
+    cardio: { mode: 'intervals', actualJogMs: 0, arrivedAt: start + 60_000 },
+    gapsRun: [{
+      label: 'Traslado',
+      startedAt: start + 60_000,
+      endedAt: start + 90_000,
+    }],
+    strength: [{ exerciseId: 'a', sets: [{ reps: 5 }] }],
+  })
+  const phases = cardioPhases(row)
+  assert.deepEqual(phases.map((p) => p.label), ['Calentamiento'])
+  assert.equal(phases[0].sec, 60)
+  assert.equal(phases[0].effort, 2)
+  const stages = buildOutingTimeline(row)
+  assert.deepEqual(stages.map((s) => s.kind), ['cardio', 'gap', 'strength'])
+  assert.equal(stages[0].label, 'Calentamiento')
+  assert.equal(stages[0].durSec, 60)
+  assert.equal(stages.some((s) => s.label === 'Trote suave'), false)
+  assert.equal(stages[1].label, 'Traslado')
+  assert.equal(stages[1].durSec, 30)
+})
+
+test('walk-only de 600 s es Caminata 10:00, no el plan ni actualJogMs', () => {
+  const start = 5_000
+  const row = withLevel({
+    startedAt: start,
+    endedAt: start + 600_000,
+    status: 'walk-only',
+    cardio: { mode: 'walk-only', actualJogMs: 0 },
+  })
+  const stages = buildOutingTimeline(row)
+  assert.equal(stages.length, 1)
+  assert.equal(stages[0].label, 'Caminata')
+  assert.equal(stages[0].durSec, 600)
+  assert.equal(stages[0].effort, 1)
+  assert.equal(cardioPhases(row).some((p) => p.kind === 'jog'), false)
+})
+
+test('walk-only sin reloj no pinta Caminata 0:00', () => {
+  const stages = buildOutingTimeline({
+    cardio: { mode: 'walk-only', actualJogMs: 0 },
+  })
+  assert.equal(stages.some((s) => s.kind === 'cardio'), false)
+})
+
+test('intervalos completos separan las fases', () => {
+  const start = 2_000_000
+  const row = withLevel({
+    startedAt: start,
+    endedAt: start + 780_000,
+    cardio: { mode: 'intervals', actualJogMs: 120_000, arrivedAt: start + 780_000 },
+  })
+  const stages = buildOutingTimeline(row)
+  assert.deepEqual(stages.map((s) => s.label), [
+    'Calentamiento',
+    'Trote suave', 'Caminata',
+    'Trote suave', 'Caminata',
+    'Trote suave', 'Caminata',
+    'Trote suave', 'Caminata',
+  ])
+  assert.equal(stages[0].durSec, 300)
+  assert.equal(stages[0].effort, 2)
+  assert.equal(stages[1].durSec, 30)
+  assert.equal(stages[1].effort, 4)
+  assert.equal(stages[2].durSec, 90)
+  assert.equal(stages[2].effort, 1)
+  assert.equal(stages[1].startMs - stages[0].startMs, 300_000)
+  assert.equal(stages[2].startMs - stages[0].startMs, 330_000)
+})
+
+test('pausa restada y strength-only con nivel no abre cardio', () => {
+  const start = 8_000
+  const paused = withLevel({
+    startedAt: start,
+    endedAt: start + 120_000,
+    pausedTotalMs: 60_000,
+    cardio: { mode: 'intervals', actualJogMs: 0, arrivedAt: start + 120_000 },
+  })
+  assert.equal(cardioPhases(paused)[0]?.sec, 60)
+  const persistedPause = withLevel({
+    startedAt: start,
+    endedAt: start + 13 * 60_000,
+    pausedTotalMs: 12 * 60_000,
+    cardio: { mode: 'intervals', actualJogMs: 0, arrivedAt: start + 13 * 60_000 },
+  })
+  const pausedPhases = cardioPhases(persistedPause)
+  assert.deepEqual(pausedPhases.map((phase) => phase.label), ['Calentamiento'])
+  assert.equal(pausedPhases[0].sec, 60)
+  const strong = withLevel({
+    startedAt: start,
+    endedAt: start + 600_000,
+    cardio: { mode: 'strength-only', actualJogMs: 0 },
+    strength: [{ exerciseId: 'a', sets: [{ reps: 3 }] }],
+  })
+  const stages = buildOutingTimeline(strong)
+  assert.equal(stages.some((s) => s.kind === 'cardio'), false)
+  assert.equal(stages[0]?.kind, 'strength')
+})
+
+test('skip del resto del warmup y 10 s de trote incluye el trote', () => {
+  const start = 4_000_000
+  const wallMs = 20_000
+  const skippedMs = 300_000 - 10_000
+  const row = withLevel({
+    startedAt: start,
+    endedAt: start + wallMs,
+    pausedTotalMs: 0,
+    skippedMs,
+    cardio: { mode: 'intervals', actualJogMs: 10_000, arrivedAt: start + wallMs },
+  })
+  const phases = cardioPhases(row)
+  assert.deepEqual(phases.map((phase) => phase.label), ['Calentamiento', 'Trote suave'])
+  assert.equal(phases[0].sec, 300)
+  assert.equal(phases[1].sec, 10)
+  assert.equal(phases[1].kind, 'jog')
 })
 
 test('7 ejercicio omitido sin series', () => {

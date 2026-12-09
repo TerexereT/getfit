@@ -151,6 +151,8 @@ export function saveSession(storage, payload = {}, keys = STORAGE_KEYS) {
   if (Number.isFinite(payload.startedAt)) session.startedAt = payload.startedAt
   if (typeof payload.plannedFor === 'string') session.plannedFor = payload.plannedFor
   if (Number.isFinite(payload.endedAt)) session.endedAt = payload.endedAt
+  if (Number.isFinite(payload.pausedTotalMs)) session.pausedTotalMs = payload.pausedTotalMs
+  if (Number.isFinite(payload.skippedMs)) session.skippedMs = payload.skippedMs
   if (Number.isFinite(payload.strengthStartedAt)) session.strengthStartedAt = payload.strengthStartedAt
   if (Array.isArray(payload.gapsRun)) session.gapsRun = structuredClone(payload.gapsRun)
   if (Array.isArray(payload.spoterMarks) && payload.spoterMarks.length) {

@@ -263,6 +263,36 @@ test('marca partner vacío: crear abre el pick; cancelar o cerrar la limpia', ()
   assert.match(appSrc, /spoter-empty-profile[\s\S]*?addEventListener\('click', openProfileFromSpoterEmpty\)/)
 })
 
+test('syncControls running y paused: Pausar/Reanudar y cuatro tiles', () => {
+  const body = fnBody('syncControls')
+  const pausedAt = body.indexOf("mode === 'paused'")
+  const freeAt = body.indexOf("mode === 'free'")
+  const runAt = body.indexOf("goButton('Pausar', 'i-pause', true, pauseSession)")
+  assert.ok(pausedAt >= 0 && freeAt > pausedAt && runAt > freeAt, 'ramas paused, free y running')
+  const paused = body.slice(pausedAt, freeAt)
+  assert.match(paused, /goButton\('Reanudar', 'i-play', false, resumeSession\)/)
+  assert.match(paused, /controls-row icons/)
+  const pausedLock = paused.indexOf('Bloquear')
+  const pausedSkip = paused.indexOf('Saltar')
+  const pausedArrive = paused.indexOf('arriveLabel')
+  const pausedStop = paused.indexOf('Parar')
+  assert.ok(
+    pausedLock >= 0 && pausedSkip > pausedLock && pausedArrive > pausedSkip && pausedStop > pausedArrive,
+    'pausa: Bloquear · Saltar · arriveLabel · Parar',
+  )
+  const running = body.slice(runAt)
+  assert.match(running, /controls-row icons/)
+  const lockAt = running.indexOf('Bloquear')
+  const skipAt = running.indexOf('Saltar')
+  const arriveAt = running.indexOf('arriveLabel')
+  const stopAt = running.indexOf('Parar')
+  assert.ok(lockAt >= 0 && skipAt > lockAt && arriveAt > skipAt && stopAt > arriveAt, 'running: Bloquear · Saltar · arriveLabel · Parar')
+  assert.match(running, /pauseSession/)
+  assert.match(running, /skipCurrent/)
+  assert.match(running, /arriveSession/)
+  assert.match(running, /askStopSession/)
+})
+
 test('syncControls free: Llegué arriba, Bloquear y Parar juntos abajo', () => {
   const body = fnBody('syncControls')
   const freeAt = body.indexOf("mode === 'free'")

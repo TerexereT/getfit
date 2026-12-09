@@ -61,7 +61,7 @@ test('THEMES son 4 acentos sobre negro; default Lima', () => {
   assert.equal(THEME_ACCENTS.rosa, '#ff82ce')
   assert.equal(THEME_ACCENTS.azul, '#69bafa')
   assert.equal(THEME_ACCENTS.rojo, '#ff6c56')
-  assert.equal(THEME_BG, '#080a09')
+  assert.equal(THEME_BG, '#0e1514')
   assert.equal(normalizeTheme('rosa'), 'rosa')
   assert.equal(normalizeTheme('oceano'), 'lima')
   assert.equal(normalizeTheme('claro'), 'lima')
@@ -107,8 +107,8 @@ test('applyDocumentTheme setea data-theme y meta theme-color al fondo', () => {
 })
 
 test('CSS declara tokens semánticos y solo cambia --accent por data-theme', () => {
-  assert.match(css, /--bg:\s*#080a09/)
-  assert.match(css, /--fg:\s*#f4f7f4/)
+  assert.match(css, /--bg:\s*#0e1514/)
+  assert.match(css, /--fg:\s*#eaf2ef/)
   assert.match(css, /--theme-lima:\s*#c4f542/)
   assert.match(css, /--theme-rosa:\s*#ff82ce/)
   assert.match(css, /--theme-azul:\s*#69bafa/)
@@ -144,20 +144,25 @@ test('script temprano aplica el acento antes del CSS; meta y manifiesto usan el 
   assert.match(early, /Android/)
   assert.match(early, /dataset\.android/)
   assert.match(early, /theme-color/)
-  assert.match(html, /<meta name="theme-color" content="#080a09">/)
+  assert.match(html, /<meta name="theme-color" content="#0e1514">/)
+  assert.match(early, /#0e1514/)
+  assert.match(sw, /['"]\.\/fonts\/sora-latin\.woff2['"]/)
+  assert.match(sw, /['"]\.\/fonts\/sora-latin-ext\.woff2['"]/)
   assert.equal(manifest.theme_color, THEME_BG)
   assert.equal(manifest.background_color, THEME_BG)
   assert.doesNotMatch(html, /value="claro"|value="oceano"|Océano|>Claro</)
 })
 
-test('tabbar Android agranda ítems, iconos y safe bottom mínimo', () => {
-  assert.match(css, /:root\[data-android="1"\]/)
-  assert.match(css, /--tab-item:\s*64px/)
-  assert.match(css, /--sab-tab:\s*max\(var\(--sab\),\s*8px\)/)
-  assert.match(css, /data-android="1"\] \.tabbar\s*\{[^}]*padding:\s*6px[^}]*calc\(var\(--sab-tab\)\s*\+\s*4px\s*\+\s*var\(--tabbar-shift,\s*0px\)\)/)
-  assert.match(css, /data-android="1"\] \.tabbar a[\s\S]*?min-height:\s*var\(--tab-item\)/)
-  assert.match(css, /data-android="1"\] \.tabbar a svg\s*\{\s*width:\s*28px/)
-  assert.match(css, /data-android="1"\] \.fab-play[\s\S]*?width:\s*72px/)
+test('tabbar comparte hueco, pastilla y Play en iOS y Android', () => {
+  assert.match(css, /--sab-tab:\s*calc\(max\(var\(--sab\)\s*\*\s*0\.45,\s*8px\)\s*\+\s*2px\)/)
+  assert.match(css, /\.tabbar\s*\{[^}]*calc\(var\(--sab-tab\)\s*\+\s*var\(--tabbar-shift,\s*0px\)\)/)
+  assert.match(css, /\.tabbar\s*\{[^}]*linear-gradient\(180deg,\s*var\(--tabbar-a\),\s*var\(--tabbar-b\)\)/)
+  assert.match(css, /\.tabbar a\s*\{[^}]*min-height:\s*var\(--tap-sm\)/)
+  assert.match(css, /\.tabbar a\[aria-current="page"\][^}]*color-mix\(in srgb,\s*var\(--accent\)\s*12%/)
+  assert.match(css, /\.fab-play\s*\{[^}]*width:\s*var\(--tap\)/)
+  assert.match(css, /\.fab-play\s*\{[^}]*box-shadow:\s*var\(--relief\)/)
+  assert.doesNotMatch(css, /--tab-item:\s*64px/)
+  assert.doesNotMatch(css, /data-android="1"\] \.tabbar/)
 })
 
 test('editor y semana no están en el menú; sticky sin tabs reserva safe area', () => {
@@ -178,7 +183,7 @@ test('editor y semana no están en el menú; sticky sin tabs reserva safe area',
 })
 
 test('CACHE_NAME coincide con el literal CACHE de sw.js', () => {
-  assert.equal(CACHE_NAME, 'getfit-v87')
+  assert.equal(CACHE_NAME, 'getfit-v88')
   const match = sw.match(/const CACHE = ['"]([^'"]+)['"]/)
   assert.ok(match, 'const CACHE')
   assert.equal(match[1], CACHE_NAME)

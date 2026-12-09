@@ -2,7 +2,7 @@
 export const APP_NAME = 'getFit'
 
 /** Mismo literal que `CACHE` en sw.js (el service worker no importa módulos). */
-export const CACHE_NAME = 'getfit-v87'
+export const CACHE_NAME = 'getfit-v88'
 
 export const META_KEY = 'getfit.meta.v1'
 
@@ -19,8 +19,8 @@ export const THEMES = Object.freeze(['lima', 'rosa', 'azul', 'rojo'])
 
 export const DEFAULT_THEME = 'lima'
 
-/** Fondo negro de la PWA; `meta[name=theme-color]` y el manifiesto lo repiten. */
-export const THEME_BG = '#080a09'
+/** Fondo de la PWA; `meta[name=theme-color]` y el manifiesto lo repiten. */
+export const THEME_BG = '#0e1514'
 
 export const THEME_ACCENTS = Object.freeze({
   lima: '#c4f542',

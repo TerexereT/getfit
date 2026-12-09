@@ -1,9 +1,11 @@
-const CACHE = 'getfit-v87'
+const CACHE = 'getfit-v88'
 
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
+  './fonts/sora-latin.woff2',
+  './fonts/sora-latin-ext.woff2',
   './manifest.webmanifest',
   './src/app.js',
   './src/appState.js',
