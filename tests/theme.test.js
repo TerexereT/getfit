@@ -191,7 +191,7 @@ test('editor y semana no están en el menú; sticky sin tabs usa el piso del tab
 })
 
 test('CACHE_NAME coincide con el literal CACHE de sw.js', () => {
-  assert.equal(CACHE_NAME, 'getfit-v89')
+  assert.equal(CACHE_NAME, 'getfit-v90')
   const match = sw.match(/const CACHE = ['"]([^'"]+)['"]/)
   assert.ok(match, 'const CACHE')
   assert.equal(match[1], CACHE_NAME)

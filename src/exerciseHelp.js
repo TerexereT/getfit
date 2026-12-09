@@ -21,12 +21,57 @@ export const SEARCH_FILTERS = Object.freeze({
   ]),
   level: Object.freeze(['all', 'beginner', 'intermediate', 'advanced']),
   muscle: Object.freeze([
-    'all', 'back', 'chest', 'shoulders', 'biceps', 'triceps',
-    'core', 'quads', 'hamstrings', 'glutes', 'calves',
+    'all', 'back', 'chest', 'shoulders', 'arms', 'core', 'legs', 'glutes', 'calves',
   ]),
   equipment: Object.freeze([
-    'all', 'body only', 'bands', 'barbell', 'dumbbell', 'cable', 'machine', 'other',
+    'all', 'body only', 'dumbbell', 'barbell', 'kettlebell', 'cable', 'machine', 'resistance band', 'other',
   ]),
+})
+
+export const FILTER_LABELS_ES = Object.freeze({
+  category: Object.freeze({
+    all: 'Todas',
+    calisthenics: 'Calistenia',
+    strength: 'Fuerza',
+    yoga: 'Yoga',
+    mobility: 'Movilidad',
+    stretching: 'Estiramiento',
+    pilates: 'Pilates',
+    plyometrics: 'Pliometría',
+    conditioning: 'Acondicionamiento',
+    physical_therapy: 'Fisioterapia',
+    olympic_weightlifting: 'Halterofilia',
+    powerlifting: 'Powerlifting',
+    strongman: 'Strongman',
+  }),
+  level: Object.freeze({
+    all: 'Todas',
+    beginner: 'Principiante',
+    intermediate: 'Intermedio',
+    advanced: 'Avanzado',
+  }),
+  muscle: Object.freeze({
+    all: 'Todas',
+    back: 'Espalda',
+    chest: 'Pecho',
+    shoulders: 'Hombros',
+    arms: 'Brazos',
+    core: 'Core',
+    legs: 'Piernas',
+    glutes: 'Glúteos',
+    calves: 'Pantorrillas',
+  }),
+  equipment: Object.freeze({
+    all: 'Todas',
+    'body only': 'Peso corporal',
+    dumbbell: 'Mancuerna',
+    barbell: 'Barra',
+    kettlebell: 'Pesa rusa',
+    cable: 'Polea',
+    machine: 'Máquina',
+    'resistance band': 'Banda',
+    other: 'Otro',
+  }),
 })
 
 function nonEmptyString(value) {
@@ -440,8 +485,9 @@ export function sheetRichHtml({ local, detail } = {}) {
 }
 
 function filterChipsHtml(key, values, current) {
+  const labels = FILTER_LABELS_ES[key] || {}
   return values.map((value) => {
-    const label = value === 'all' ? 'Todas' : value.replace(/_/g, ' ')
+    const label = labels[value] || (value === 'all' ? 'Todas' : value.replace(/_/g, ' '))
     const pressed = (current || 'all') === value
     return `<button type="button" class="filter-chip" data-filter="${escapeHelpHtml(key)}" data-value="${escapeHelpHtml(value)}" aria-pressed="${pressed}">${escapeHelpHtml(label)}</button>`
   }).join('')
@@ -516,8 +562,13 @@ export function searchPanelHtml({
           ? `<div class="empty" id="exercise-search-empty" style="padding:18px 8px"><h3>Nada con esos filtros</h3><p>Probá otra categoría o borrá el texto.</p></div>`
           : rows.map((row) => {
             const meta = [row.category, row.level, row.equipment].filter((value) => nonEmptyString(value)).join(' · ')
+            const name = nonEmptyString(row.name) || nonEmptyString(row.id)
+            const nameEn = nonEmptyString(row.nameEn)
+            const enLine = nameEn && nameEn !== name
+              ? `<span class="hit-en">${escapeHelpHtml(nameEn)}</span>`
+              : ''
             return `<button type="button" class="hit" data-pick-id="${escapeHelpHtml(row.id)}">
-              <span class="hit-copy"><b>${escapeHelpHtml(row.name || row.id)}</b><span class="result-meta">${escapeHelpHtml(meta)}</span></span>
+              <span class="hit-copy"><b>${escapeHelpHtml(name)}</b>${enLine}<span class="result-meta">${escapeHelpHtml(meta)}</span></span>
               <span class="ex-chip ok">Elegir</span>
             </button>`
           }).join('')}

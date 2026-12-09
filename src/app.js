@@ -146,9 +146,10 @@ import {
   getExerciseQuota,
   renderQuotaBar,
 } from './exerciseQuota.js'
-import { getExerciseApi, normalizeSearchParams } from './exerciseApi.js'
+import { normalizeSearchParams } from './exerciseApi.js'
+import { getExerciseLibrary } from './exerciseLibrary.js'
 import { buildExerciseRef, EXERCISEAPI_PROVIDER, resolveLookup } from './exerciseMatch.js'
-import { cacheKeyDetail, cacheKeySearch } from './exerciseCache.js'
+import { cacheKeySearch } from './exerciseCache.js'
 import {
   HELP_TIP,
   SEARCH_DEBOUNCE_MS,
@@ -165,13 +166,11 @@ import {
   peekFreshExerciseDetail,
   searchHits,
   searchPanelHtml,
-  searchQuotaHtml,
   searchRateHtml,
   sheetBriefHtml,
   sheetEmptyHtml,
   sheetLoadingHtml,
   sheetNotFoundHtml,
-  sheetQuotaHtml,
   sheetRateHtml,
   sheetRichHtml,
   wireVideoFallback,
@@ -783,11 +782,6 @@ function refreshQuotaSession() {
 function exerciseQuotaStatus() {
   refreshQuotaSession()
   return getExerciseQuota().getStatus()
-}
-
-function consumeExerciseQuota(result) {
-  refreshQuotaSession()
-  return getExerciseQuota().consume(result)
 }
 
 function paintQuotaBar(host = el('exercise-quota-bar')) {
@@ -4124,7 +4118,7 @@ function searchParamsFromFilters() {
 
 function peekSearchCache(params) {
   const key = cacheKeySearch(normalizeSearchParams(params))
-  const hit = getExerciseApi().cache.get(key)
+  const hit = getExerciseLibrary().cache.get(key)
   return hit?.fresh ? hit.value : null
 }
 
@@ -4136,9 +4130,7 @@ function lookupKeyFor(local) {
 function fetchExerciseCounted(local) {
   const key = lookupKeyFor(local)
   if (key && helpInflight.has(key)) return helpInflight.get(key)
-  const pending = getExerciseApi().getByLocal(local).then((result) => {
-    consumeExerciseQuota(result)
-    paintQuotaBar(el('exercise-search-quota'))
+  const pending = getExerciseLibrary().getByLocal(local).then((result) => {
     if (result?.ok && result.data) persistHelpSummaryFrom(local, result.data)
     return result
   }).finally(() => {
@@ -4151,8 +4143,7 @@ function fetchExerciseCounted(local) {
 function prefetchFocusHelp(exercise) {
   if (!exercise || !hasExerciseLink(exercise.exerciseRef)) return
   if (prefetchedHelp.has(exercise.id)) return
-  if (!isExerciseCacheCold(getExerciseApi().cache, exercise)) return
-  if (!exerciseQuotaStatus().canConsume) return
+  if (!isExerciseCacheCold(getExerciseLibrary().cache, exercise)) return
   prefetchedHelp.add(exercise.id)
   fetchExerciseCounted(exercise).catch(() => {
     prefetchedHelp.delete(exercise.id)
@@ -4252,7 +4243,7 @@ function openExerciseHelp(exercise, source = 'session') {
   if (!exercise) return
   const listKey = helpListKey(exercise)
   helpCtx = { source, local: exercise, listKey, view: 'brief' }
-  const cache = getExerciseApi().cache
+  const cache = getExerciseLibrary().cache
   const summary = helpSummaryFor(exercise, cache)
   if (summary && !cloneHelpSummary(exercise.helpSummary)) {
     persistHelpSummary(exercise.id, listKey, summary)
@@ -4280,7 +4271,7 @@ async function openExerciseHelpDetail(exercise, trigger) {
     listKey,
     view: 'detail',
   }
-  const peek = peekFreshExerciseDetail(getExerciseApi().cache, exercise)
+  const peek = peekFreshExerciseDetail(getExerciseLibrary().cache, exercise)
   if (peek?.detail) {
     paintHelpResult(exercise, { ok: true, data: peek.detail })
     return
@@ -4292,13 +4283,6 @@ async function openExerciseHelpDetail(exercise, trigger) {
   if (!exercise.exerciseRef && lookup.method !== 'provider') {
     if (gen !== helpGen) return
     fillSheetModal('dlg-exercise-help', sheetEmptyHtml(exercise, { back: true }))
-    return
-  }
-  const status = exerciseQuotaStatus()
-  const cold = isExerciseCacheCold(getExerciseApi().cache, exercise)
-  if (cold && !status.canConsume) {
-    if (gen !== helpGen) return
-    fillSheetModal('dlg-exercise-help', sheetQuotaHtml(status, { back: true }))
     return
   }
   const result = await fetchExerciseCounted(exercise)
@@ -4324,7 +4308,7 @@ function paintSearchResults(rows, message, { keepQueryFocus = false } = {}) {
     q: searchFilters.q,
     filters: searchFilters,
     rows,
-    status: exerciseQuotaStatus(),
+    status: undefined,
     message,
     filtersOpen: searchFiltersOpen,
   }))
@@ -4344,16 +4328,9 @@ async function runExerciseSearch() {
     searchKeepFocus = false
     return
   }
-  const status = exerciseQuotaStatus()
-  if (!status.canConsume) {
-    if (gen !== searchGen) return
-    fillSheetModal('dlg-exercise-search', searchQuotaHtml(status))
-    return
-  }
   paintSearchResults([], 'Buscando…', { keepQueryFocus: searchKeepFocus })
-  const result = await getExerciseApi().search(params)
+  const result = await getExerciseLibrary().search(params)
   if (gen !== searchGen) return
-  consumeExerciseQuota(result)
   const keep = searchKeepFocus
   searchKeepFocus = false
   if (!result.ok) {
@@ -4386,18 +4363,12 @@ function openExerciseSearch(ctx, { q } = {}) {
     equipment: 'all',
   }
   searchFiltersOpen = false
-  const status = exerciseQuotaStatus()
-  const params = searchParamsFromFilters()
-  if (!status.canConsume && !peekSearchCache(params)) {
-    openSheetModal('dlg-exercise-search', searchQuotaHtml(status))
-    return
-  }
   openSheetModal('dlg-exercise-search', searchPanelHtml({
     local,
     q: searchFilters.q,
     filters: searchFilters,
     rows: [],
-    status,
+    status: undefined,
     message: 'Buscando…',
     filtersOpen: searchFiltersOpen,
   }))
@@ -4451,17 +4422,8 @@ async function openPickPreview(pick) {
   searchCtx.detail = null
   paintMatchConfirm({ loading: true })
   const gen = ++searchGen
-  const status = exerciseQuotaStatus()
-  const cached = getExerciseApi().cache.get(cacheKeyDetail(pick.id))
-  if (!status.canConsume && !cached?.fresh) {
-    if (gen !== searchGen || searchCtx?.pick?.id !== pick.id) return
-    fillSheetModal('dlg-exercise-search', searchQuotaHtml(status))
-    return
-  }
-  const result = await getExerciseApi().getExercise(pick.id)
+  const result = await getExerciseLibrary().getExercise(pick.id)
   if (gen !== searchGen || searchCtx?.pick?.id !== pick.id) return
-  consumeExerciseQuota(result)
-  paintQuotaBar(el('exercise-search-quota'))
   if (result?.ok && result.data) {
     searchCtx.detail = result.data
     searchCtx.pick = {

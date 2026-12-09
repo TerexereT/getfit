@@ -26,6 +26,8 @@ import {
   listKeyForExercise,
   matchConfirmHtml,
   peekFreshExerciseDetail,
+  FILTER_LABELS_ES,
+  SEARCH_FILTERS,
   searchHits,
   searchPanelHtml,
   sheetBriefHtml,
@@ -252,11 +254,63 @@ test('prefetch cold: sin cache fresco; listKey según grupo', () => {
   assert.equal(defaultSearchQuery({ id: 'assisted-pullup', name: 'Dominada asistida' }), 'assisted pull-up')
 })
 
-test('app.js cablea ? circular, cupo solo con quotaCounts y prefetch', () => {
+test('filtros del catálogo en español y nameEn solo si difiere', () => {
+  assert.deepEqual(
+    [...SEARCH_FILTERS.muscle],
+    ['all', 'back', 'chest', 'shoulders', 'arms', 'core', 'legs', 'glutes', 'calves'],
+  )
+  assert.deepEqual(
+    [...SEARCH_FILTERS.equipment],
+    ['all', 'body only', 'dumbbell', 'barbell', 'kettlebell', 'cable', 'machine', 'resistance band', 'other'],
+  )
+  for (const key of ['category', 'level', 'muscle', 'equipment']) {
+    for (const value of SEARCH_FILTERS[key]) {
+      assert.equal(typeof FILTER_LABELS_ES[key][value], 'string', `${key}.${value}`)
+      assert.ok(FILTER_LABELS_ES[key][value], `${key}.${value}`)
+    }
+  }
+  const panel = searchPanelHtml({
+    local: { id: 'pushup', name: 'Flexiones' },
+    filters: { category: 'strength', muscle: 'back', equipment: 'body only' },
+    filtersOpen: true,
+    rows: [{
+      id: 'Pushups',
+      name: 'Flexiones',
+      nameEn: 'Pushups',
+      category: 'calisthenics',
+      level: 'beginner',
+      equipment: 'body only',
+    }],
+  })
+  assert.match(panel, /data-value="back"[^>]*>Espalda</)
+  assert.match(panel, /data-value="body only"[^>]*>Peso corporal</)
+  assert.match(panel, /data-value="strength"[^>]*>Fuerza</)
+  assert.match(panel, /data-value="arms"/)
+  assert.match(panel, /data-value="kettlebell"/)
+  assert.match(panel, /data-value="resistance band"/)
+  assert.doesNotMatch(panel, /data-value="biceps"/)
+  assert.doesNotMatch(panel, /data-value="triceps"/)
+  assert.doesNotMatch(panel, /data-value="quads"/)
+  assert.doesNotMatch(panel, /data-value="hamstrings"/)
+  assert.doesNotMatch(panel, /data-value="bands"/)
+  assert.match(panel, /<b>Flexiones<\/b><span class="hit-en">Pushups<\/span>/)
+  const same = searchPanelHtml({
+    local: { id: 'burpees', name: 'Burpees' },
+    rows: [{ id: 'Burpees', name: 'Burpees', nameEn: 'Burpees' }],
+  })
+  assert.match(same, /<b>Burpees<\/b><span class="result-meta">/)
+  assert.doesNotMatch(same, /hit-en/)
+})
+
+test('app.js cablea ? circular, biblioteca sin cupo y prefetch', () => {
   const appSrc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src/app.js'), 'utf8')
   assert.match(appSrc, /className = 'help-q'/)
   assert.match(appSrc, /dataset\.tip = HELP_TIP/)
-  assert.match(appSrc, /consumeExerciseQuota\(result\)/)
+  assert.match(appSrc, /getExerciseLibrary\(\)/)
+  assert.doesNotMatch(appSrc, /getExerciseApi\(/)
+  assert.doesNotMatch(appSrc, /consumeExerciseQuota/)
+  assert.doesNotMatch(appSrc, /searchQuotaHtml/)
+  assert.doesNotMatch(appSrc, /sheetQuotaHtml/)
   assert.match(appSrc, /prefetchFocusHelp\(exercise\)/)
   assert.match(appSrc, /SEARCH_DEBOUNCE_MS/)
   assert.match(appSrc, /persistExerciseRef\(/)
@@ -488,19 +542,19 @@ test('app.js: Hoy toca clicable, brief sin cupo, Ver más con caché no vuelve a
   assert.match(appSrc, /view:\s*'detail'/)
   assert.match(appSrc, /persistHelpSummaryFrom/)
   assert.match(appSrc, /function openExerciseHelpDetail/)
-  assert.match(appSrc, /peekFreshExerciseDetail\(getExerciseApi\(\)\.cache, exercise\)/)
+  assert.match(appSrc, /peekFreshExerciseDetail\(getExerciseLibrary\(\)\.cache, exercise\)/)
   const detailFn = appSrc.slice(appSrc.indexOf('async function openExerciseHelpDetail'))
   const peekAt = detailFn.indexOf('peekFreshExerciseDetail')
   const fetchAt = detailFn.indexOf('fetchExerciseCounted')
   assert.ok(peekAt >= 0 && fetchAt > peekAt, 'Ver más mira caché antes de fetch')
-  assert.match(appSrc, /consumeExerciseQuota\(result\)/)
-  assert.doesNotMatch(appSrc, /consumeExerciseQuota\(peek/)
+  assert.doesNotMatch(detailFn, /consumeExerciseQuota/)
+  assert.doesNotMatch(detailFn, /canConsume/)
+  assert.doesNotMatch(detailFn, /sheetQuotaHtml/)
+  assert.match(appSrc, /status:\s*undefined/)
   // Abrir buscador respeta helpCtx.source (hoy ≠ session → no inventa live.strength)
   assert.match(appSrc, /openExerciseSearch\(\{ source: helpCtx\.source \|\| 'session'/)
   assert.match(appSrc, /if \(ctx\.source === 'session'\) renderStrength\(\)/)
-  // Errores: cupo agotado + frío → sheetQuota; 404 → sheetNotFound; plan no se toca ahí
-  assert.match(detailFn, /sheetQuotaHtml\(status,\s*\{\s*back:\s*true\s*\}\)/)
-  assert.match(detailFn, /cold && !status\.canConsume/)
+  // 404 → sheetNotFound; plan no se toca ahí
   assert.match(appSrc, /function paintHelpResult[\s\S]*sheetNotFoundHtml\(local,\s*layer\)/)
   assert.match(appSrc, /function paintHelpResult[\s\S]*sheetEmptyHtml\(local,\s*layer\)/)
   assert.doesNotMatch(detailFn, /persistHelpSummaryFrom/)

@@ -248,6 +248,93 @@ test('getByLocal no rejuvenace TTL de ref en cache hit; stale revalida', async (
   assert.equal(refAfter.storedAt, EXERCISE_CACHE_TTL_MS + 1)
 })
 
+test('transport reemplaza al proxy y apaga el cupo', async () => {
+  const calls = []
+  const fetch = async () => {
+    throw new Error('el proxy no debería llamarse')
+  }
+  const transport = async (path, query) => {
+    calls.push({ path, query })
+    return {
+      ok: true,
+      data: { data: [pullup], total: 1 },
+      fromNetwork: true,
+      cacheHit: false,
+      quotaCounts: true,
+    }
+  }
+  const api = createExerciseApi({ storage: memory(), fetch, transport })
+  const result = await api.search({ q: 'pullup', limit: 10 })
+  assert.equal(result.ok, true)
+  assert.equal(result.quotaCounts, false)
+  assert.equal(result.fromNetwork, true)
+  assert.equal(result.cacheHit, false)
+  assert.equal(result.data.data[0].id, 'Assisted_Pull_Up')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].path, 'exercises')
+  assert.equal(calls[0].query.q, 'pullup')
+  assert.equal(calls[0].query.limit, '10')
+})
+
+test('persistRef escribe con now() si hubo red aunque quotaCounts sea false', async () => {
+  let clock = 50
+  const calls = []
+  const transport = async (path) => {
+    calls.push(String(path))
+    return {
+      ok: true,
+      data: { data: pullup },
+      fromNetwork: true,
+      cacheHit: false,
+      quotaCounts: false,
+    }
+  }
+  const api = createExerciseApi({
+    storage: memory(),
+    transport,
+    now: () => clock,
+    fetch: async () => { throw new Error('el proxy no debería llamarse') },
+  })
+  const local = {
+    id: 'assisted-pullup',
+    name: 'Dominada asistida',
+    exerciseRef: {
+      schema: EXERCISE_REF_SCHEMA,
+      localId: 'assisted-pullup',
+      localName: 'Dominada asistida',
+      canonicalName: 'assisted pull-up',
+      providers: {
+        [EXERCISEAPI_PROVIDER]: {
+          id: 'Assisted_Pull_Up',
+          name: 'Assisted Pull-up',
+          matchedAt: '2026-11-29T15:30:00.000Z',
+          matchMethod: 'search',
+        },
+      },
+    },
+  }
+  const refKey = cacheKeyRef({
+    method: 'provider',
+    providerId: 'Assisted_Pull_Up',
+    query: 'Assisted_Pull_Up',
+  })
+  const result = await api.getByLocal(local)
+  assert.equal(result.ok, true)
+  assert.equal(result.quotaCounts, false)
+  assert.equal(result.data.id, 'Assisted_Pull_Up')
+  const ref = api.cache.get(refKey)
+  assert.equal(ref.storedAt, 50)
+  assert.equal(ref.value.id, 'Assisted_Pull_Up')
+  assert.equal(calls.length, 1)
+
+  clock = 80
+  const hit = await api.getByLocal(local)
+  assert.equal(hit.cacheHit, true)
+  assert.equal(hit.quotaCounts, false)
+  assert.equal(api.cache.get(refKey).storedAt, 50)
+  assert.equal(calls.length, 1)
+})
+
 test('proxy URL y Retry-After numérico / HTTP-date', () => {
   const url = exerciseProxyUrl('exercises', { q: 'pullup', limit: '20' })
   assert.equal(url, `${SUPABASE_URL}/functions/v1/exercise-api/exercises?q=pullup&limit=20`)
