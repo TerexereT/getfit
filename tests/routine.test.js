@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SEED_ROUTINES, buildTimeline, buildWalkOnlyTimeline, totalFixedMs, positionAt, cuesFor, kindOf, cardioOf, sessionModeOf } from '../src/routine.js'
+import { SEED_ROUTINES, buildTimeline, buildWalkOnlyTimeline, totalFixedMs, positionAt, cuesFor, kindOf, cardioOf, sessionModeOf, orderOf, ROUTINE_ORDERS } from '../src/routine.js'
 
 const s1 = SEED_ROUTINES.find((routine) => routine.id === 's1')
 const s2 = SEED_ROUTINES.find((routine) => routine.id === 's2')
@@ -245,4 +245,20 @@ test('kindOf strength-only y buildTimeline vacío si cardio null', () => {
   assert.deepEqual(buildTimeline(strengthOnly), [])
   assert.equal(sessionModeOf(strengthOnly), 'strength-only')
   assert.equal(sessionModeOf(s1), 'intervals')
+})
+
+const mixed = {
+  name: 'M',
+  cardio: { warmupSec: 10, jogSec: 10, walkSec: 20, blocks: 2, cooldownSec: null },
+  strength: { venues: ['bars'], usePlan: true },
+}
+
+test('orderOf es strength-first solo en mixta con ese literal', () => {
+  assert.deepEqual(ROUTINE_ORDERS, ['cardio-first', 'strength-first'])
+  assert.equal(orderOf({ ...mixed, order: 'strength-first' }), 'strength-first')
+  assert.equal(orderOf(mixed), 'cardio-first')
+  assert.equal(orderOf({ ...mixed, order: 'cardio-first' }), 'cardio-first')
+  assert.equal(orderOf({ ...mixed, order: 'x' }), 'cardio-first')
+  assert.equal(orderOf({ ...s1, order: 'strength-first' }), 'cardio-first')
+  assert.equal(orderOf(null), 'cardio-first')
 })

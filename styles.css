@@ -950,6 +950,54 @@ input[type="search"].input { height: var(--tap-sm); min-height: var(--tap-sm); b
   #editor-ex-list .ex-edit.is-shifting { transition: none; }
 }
 .ex-edit .grid2 { align-items: end; }
+/* Editor por pasos + acordeón de ejercicios (prototipo editor.html). */
+.paso-screen .h1 { margin-bottom: var(--sp-2); }
+.paso-screen .field { margin-bottom: var(--sp-3); }
+.paso-head { margin: var(--sp-4) 0 var(--sp-3); }
+.paso-head .eyebrow { margin: 0 0 var(--sp-2); }
+.paso-bar { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1); }
+.paso-bar i { height: 4px; border-radius: 2px; background: var(--surface-3); }
+.paso-bar i.on { background: var(--accent); }
+.paso-screen .fila { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2); }
+.paso-screen .fila-txt { flex: 1; min-width: 0; }
+.paso-screen .fila-txt b { display: block; font-size: var(--fs-md); font-weight: 600; line-height: 1.25; }
+.paso-screen .fila-txt small { display: block; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.paso-screen .fila .stepper { flex: none; }
+.paso-screen .fila .stepper .input { width: 72px; padding: 0; text-align: center; }
+.paso-screen .fila > .seg { flex: none; width: 192px; }
+.paso-screen .fila > .seg label { padding: 0 var(--sp-1); white-space: nowrap; }
+.paso-screen .seg.sitios { grid-auto-flow: column; grid-auto-columns: auto; grid-template-columns: none; }
+.paso-screen .ejs { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.paso-screen .ej {
+  padding: 5px; border-radius: var(--r-btn);
+  background: var(--surface); border: 1px solid var(--line);
+}
+.paso-screen .ej.abierto { padding: 11px; border-radius: var(--r-card); display: grid; gap: var(--sp-2); }
+.paso-screen .ej-fila { display: flex; align-items: center; gap: var(--sp-2); }
+.paso-screen .ej-fila > .input { flex: 1; min-width: 0; }
+.paso-screen .ej .drag,
+.paso-screen .ej-plegar {
+  flex: none; width: var(--tap-sm); height: var(--tap-sm); display: grid; place-items: center; padding: 0;
+  border: 0; border-radius: var(--r-btn-sm); background: transparent; color: var(--muted);
+}
+.paso-screen .ej svg { width: 20px; height: 20px; }
+.paso-screen .ej-abrir {
+  flex: 1; min-width: 0; min-height: var(--tap-sm); display: flex; align-items: center; gap: var(--sp-2);
+  padding: 0 var(--sp-2) 0 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left;
+}
+.paso-screen .ej-abrir svg { color: var(--muted); flex: none; }
+.paso-screen .ej-plegar svg { transform: rotate(-90deg); }
+.paso-screen .ej-tres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.paso-screen .ej-tres label { font-size: var(--fs-sm); color: var(--muted); }
+.paso-screen .ej-tres .input { margin-top: var(--sp-1); text-align: center; }
+.paso-screen .ej .fila { margin: 0; gap: var(--sp-2); }
+.paso-screen .ej .ex-rest-controls { margin: 0; width: 148px; }
+.paso-screen .err {
+  font-size: var(--fs-sm); color: var(--danger); margin: 0 0 var(--sp-2); font-weight: 600;
+  display: flex; gap: 6px; align-items: center;
+}
+.paso-screen .err svg { width: 16px; height: 16px; flex: none; }
+.paso-screen [hidden] { display: none !important; }
 .ex-rest-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1); }
 .ex-rest-controls .input { min-width: 0; padding: 0 6px; }
 .ex-link-actions .btn { min-height: var(--tap); padding: 0 var(--sp-3); }
@@ -1051,6 +1099,9 @@ select.input {
 .app[data-tabs="0"] .screen.has-tabs:has(.sticky-actions) {
   padding-bottom: calc(14px + 1px + var(--tap) + var(--sab-tab) + 2px + 8px);
 }
+.paso-screen .sticky-actions { grid-template-columns: 104px minmax(0, 1fr); }
+.paso-screen .sticky-actions #editor-back { flex: 0 0 104px; }
+.paso-screen .sticky-actions #editor-save { flex: 1; white-space: nowrap; }
 
 .set-card {
   padding: var(--sp-4); margin-bottom: 10px; overflow: visible;

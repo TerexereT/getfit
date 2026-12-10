@@ -2,7 +2,7 @@ import { STORAGE_KEYS } from './config.js'
 import { addSoftDay } from './calendar.js'
 import { isExpiredHelpSummary } from './exerciseHelp.js'
 import { GENERIC_PLAN, ownedStrengthFromPlan, snapshotPlan, validateStrengthExercise } from './plan.js'
-import { SEED_ROUTINES, cardioOf, buildTimeline, totalFixedMs } from './routine.js'
+import { SEED_ROUTINES, cardioOf, buildTimeline, totalFixedMs, ROUTINE_ORDERS } from './routine.js'
 import { formatClock } from './format.js'
 import { bumpUpdatedAt, SYNC_FIELDS } from './sync.js'
 
@@ -12,6 +12,7 @@ const MSG_WARM = 'Entre 0 y 1800 s'
 const MSG_BLOCKS = 'Entre 1 y 20'
 const MSG_NAME = '1 a 40 caracteres'
 const MSG_PARTS = 'Al menos cardio o fuerza'
+const MSG_ORDER = 'Orden no válido'
 const MSG_VENUES = 'Debe ser un array'
 const MSG_USE_PLAN = 'Requerido'
 const STRENGTH_VENUES = ['bars', 'gym', 'bodyweight']
@@ -131,6 +132,7 @@ export function validateRoutine(routine) {
   const hasStrength = source.strength != null && typeof source.strength === 'object' && !Array.isArray(source.strength)
   if (!hasCardio && !hasStrength) errors.parts = MSG_PARTS
   if (hasCardio) validateCardioFields(cardio, errors)
+  if (source.order != null && !ROUTINE_ORDERS.includes(source.order)) errors.order = MSG_ORDER
   if (hasStrength) {
     if (!Array.isArray(source.strength.venues)) errors.venues = MSG_VENUES
     else if (source.strength.venues.length < 1) errors.venues = 'Elegí al menos un lugar'
@@ -151,7 +153,13 @@ export function validateRoutine(routine) {
   return { ok: Object.keys(errors).length === 0, errors }
 }
 
-function cloneRoutine(routine) {
+/** `'strength-first'` solo en mixta; el resto no se persiste (rutina vieja sin la clave). */
+function storedOrder(data, cardio, strength) {
+  if (!cardio || !strength || data?.order !== 'strength-first') return null
+  return 'strength-first'
+}
+
+export function cloneRoutine(routine) {
   const cardio = cardioOf(routine)
   const strength = sanitizeStrength(routine?.strength)
   const cloned = {
@@ -161,6 +169,8 @@ function cloneRoutine(routine) {
     strength,
   }
   if (cardio) Object.assign(cloned, cardio)
+  const order = storedOrder(routine, cardio, strength)
+  if (order) cloned.order = order
   return cloned
 }
 
@@ -175,15 +185,18 @@ function renameLegacySeedNames(routines) {
   })
 }
 
-function fieldsOf(data) {
+export function fieldsOf(data) {
   const cardio = cardioOf(data)
   const strength = sanitizeStrength(data.strength)
-  return {
+  const fields = {
     name: data.name.trim(),
     cardio,
     strength,
     ...(cardio || {}),
   }
+  const order = storedOrder(data, cardio, strength)
+  if (order) fields.order = order
+  return fields
 }
 
 function newId(routines) {
@@ -541,9 +554,9 @@ export function createStore(storage, keys = STORAGE_KEYS) {
     if (index < 0) return { ok: false, error: 'Rutina no encontrada' }
     // Drafts planos del editor (solo intervalos) no mandan `strength`: conservar la parte existente.
     const incoming = data && typeof data === 'object' ? data : {}
-    const merged = 'strength' in incoming
-      ? incoming
-      : { ...incoming, strength: routines[index].strength }
+    const merged = { ...incoming }
+    if (!('strength' in incoming)) merged.strength = routines[index].strength
+    if (!('order' in incoming) && routines[index].order) merged.order = routines[index].order
     const result = validateRoutine(merged)
     if (!result.ok) return { ok: false, errors: result.errors }
     const routine = { ...fieldsOf(merged), id }
@@ -605,12 +618,9 @@ export function createStore(storage, keys = STORAGE_KEYS) {
   function duplicate(id) {
     const routine = get(id)
     if (!routine) return { ok: false, error: 'Rutina no encontrada' }
-    const cardio = cardioOf(routine)
     return create({
+      ...fieldsOf(routine),
       name: `${routine.name} (copia)`.slice(0, 40),
-      cardio,
-      strength: routine.strength,
-      ...(cardio || {}),
     })
   }
 

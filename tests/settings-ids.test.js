@@ -270,6 +270,12 @@ test('Editor de semana es pantalla con ids de nombre, goal, hora, días y record
 test('Editor por partes y diálogo de kind de biblioteca', () => {
   const editor = section('editor')
   assert.ok(editor.includes('id="editor-cardio"'))
+  assert.ok(editor.includes('id="editor-order"'))
+  assert.match(editor, /name="editor-order"/)
+  assert.match(editor, /Cardio primero/)
+  assert.match(editor, /Fuerza primero/)
+  assert.ok(editor.includes('id="editor-paso"'))
+  assert.ok(editor.includes('id="l-editor-cardio"'))
   assert.ok(editor.includes('id="editor-strength"'))
   assert.ok(editor.includes('id="editor-venues"'))
   assert.ok(editor.includes('id="editor-strength-help"'))

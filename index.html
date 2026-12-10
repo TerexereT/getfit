@@ -578,7 +578,7 @@
     <p class="set-help" id="library-foot-help">Al crear elegís solo cardio / solo fuerza / ambas. El ✓ es default para días sin asignación; la semana activa manda.</p>
   </section>
 
-  <section class="screen scroll has-tabs" data-screen="editor" aria-label="Editor de rutina" hidden>
+  <section class="screen scroll has-tabs paso-screen" data-screen="editor" aria-label="Editor de rutina" hidden>
     <div class="page-top">
       <a class="back" href="#rutinas"><svg aria-hidden="true"><use href="#i-back"/></svg>Biblioteca</a>
       <span class="u-16"></span>
@@ -586,89 +586,96 @@
     </div>
     <h1 class="h1 editor-title" id="editor-title">Editar rutina</h1>
     <form id="editor-form">
-      <div class="field">
-        <label for="f-name">Nombre</label>
-        <input autocapitalize="words" inputmode="text" enterkeyhint="done" class="input" id="f-name" maxlength="40" autocomplete="off">
-        <p class="err" id="e-name" hidden></p>
+      <div id="editor-datos">
+        <div class="field">
+          <label for="f-name">Nombre</label>
+          <input autocapitalize="words" inputmode="text" enterkeyhint="done" class="input" id="f-name" maxlength="40" autocomplete="off">
+          <p class="err" id="e-name" hidden></p>
+        </div>
+        <div class="field" id="editor-order-field">
+          <span class="flabel" id="l-editor-order">¿Qué va primero?</span>
+          <div class="seg" id="editor-order" role="radiogroup" aria-labelledby="l-editor-order">
+            <label><input type="radio" name="editor-order" value="cardio-first" checked>Cardio primero</label>
+            <label><input type="radio" name="editor-order" value="strength-first">Fuerza primero</label>
+          </div>
+        </div>
+      </div>
+      <div class="paso-head" id="editor-paso" hidden>
+        <p class="eyebrow" id="editor-paso-label">Paso 1 de 2 · Cardio</p>
+        <div class="paso-bar" aria-hidden="true"><i id="editor-paso-1" class="on"></i><i id="editor-paso-2"></i></div>
       </div>
       <div id="editor-cardio">
-      <div class="field">
-        <label for="f-warm">Calentamiento caminando (s)</label>
-        <div class="stepper">
-          <button class="icon-btn" type="button" data-step="warmup" data-dir="-1" aria-label="Restar 15 s">−</button>
-          <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-warm" inputmode="numeric" aria-describedby="h-warm">
-          <button class="icon-btn" type="button" data-step="warmup" data-dir="1" aria-label="Sumar 15 s">+</button>
+        <p class="eyebrow section-label" id="l-editor-cardio" hidden>Cardio</p>
+        <div class="fila">
+          <span class="fila-txt"><b>Calentamiento</b><small class="num" id="h-warm"></small></span>
+          <div class="stepper">
+            <button class="icon-btn" type="button" data-step="warmup" data-dir="-1" aria-label="Restar 15 s">−</button>
+            <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-warm" inputmode="numeric" aria-label="Calentamiento en segundos" aria-describedby="h-warm">
+            <button class="icon-btn" type="button" data-step="warmup" data-dir="1" aria-label="Sumar 15 s">+</button>
+          </div>
         </div>
-        <p class="hint num" id="h-warm"></p>
         <p class="err" id="e-warm" hidden></p>
-      </div>
-      <div class="grid2">
-        <div class="field">
-          <label for="f-jog"><i class="u-17 dot"></i>Trote (s)</label>
+        <div class="fila">
+          <span class="fila-txt"><b><i class="u-17 dot"></i>Trote</b><small class="num" id="h-jog"></small></span>
           <div class="stepper">
             <button class="icon-btn" type="button" data-step="jog" data-dir="-1" aria-label="Restar 5 s">−</button>
-            <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-jog" inputmode="numeric" aria-describedby="h-jog">
+            <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-jog" inputmode="numeric" aria-label="Trote en segundos" aria-describedby="h-jog">
             <button class="icon-btn" type="button" data-step="jog" data-dir="1" aria-label="Sumar 5 s">+</button>
           </div>
-          <p class="hint num" id="h-jog"></p>
-          <p class="err" id="e-jog" hidden></p>
         </div>
-        <div class="field">
-          <label for="f-walk"><i class="u-18 dot"></i>Caminata (s)</label>
+        <p class="err" id="e-jog" hidden></p>
+        <div class="fila">
+          <span class="fila-txt"><b><i class="u-18 dot"></i>Caminata</b><small class="num" id="h-walk"></small></span>
           <div class="stepper">
             <button class="icon-btn" type="button" data-step="walk" data-dir="-1" aria-label="Restar 5 s">−</button>
-            <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-walk" inputmode="numeric" aria-describedby="h-walk">
+            <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-walk" inputmode="numeric" aria-label="Caminata en segundos" aria-describedby="h-walk">
             <button class="icon-btn" type="button" data-step="walk" data-dir="1" aria-label="Sumar 5 s">+</button>
           </div>
-          <p class="hint num" id="h-walk"></p>
-          <p class="err" id="e-walk" hidden></p>
         </div>
-      </div>
-      <div class="field">
-        <label for="f-blocks">Bloques (trote + caminata)</label>
-        <div class="stepper">
-          <button class="icon-btn" type="button" data-step="blocks" data-dir="-1" aria-label="Restar un bloque">−</button>
-          <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-blocks" inputmode="numeric">
-          <button class="icon-btn" type="button" data-step="blocks" data-dir="1" aria-label="Sumar un bloque">+</button>
+        <p class="err" id="e-walk" hidden></p>
+        <div class="fila">
+          <span class="fila-txt"><b>Bloques</b><small>trote + caminata</small></span>
+          <div class="stepper">
+            <button class="icon-btn" type="button" data-step="blocks" data-dir="-1" aria-label="Restar un bloque">−</button>
+            <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-blocks" inputmode="numeric" aria-label="Bloques">
+            <button class="icon-btn" type="button" data-step="blocks" data-dir="1" aria-label="Sumar un bloque">+</button>
+          </div>
         </div>
         <p class="err" id="e-blocks" hidden></p>
-      </div>
-      <div class="field">
-        <span class="flabel" id="l-cool">Enfriamiento caminando</span>
-        <div class="seg" role="radiogroup" aria-labelledby="l-cool">
-          <label><input type="radio" name="cool" id="cool-libre" value="libre" checked>Libre</label>
-          <label><input type="radio" name="cool" id="cool-fixed" value="fijo">Con duración</label>
+        <div class="fila">
+          <span class="fila-txt"><b id="l-cool">Enfriamiento</b><small id="cool-hint">Libre: avisa el final y sigue hasta Terminar.</small></span>
+          <div class="seg" role="radiogroup" aria-labelledby="l-cool">
+            <label><input type="radio" name="cool" id="cool-libre" value="libre" checked>Libre</label>
+            <label><input type="radio" name="cool" id="cool-fixed" value="fijo">Con tiempo</label>
+          </div>
         </div>
-        <p class="hint" id="cool-hint">Libre: la app avisa el final y sigue contando hasta que pulses Terminar.</p>
-        <div id="cool-sec-field" class="cool-sec" hidden>
-          <label for="f-cool">Duración del enfriamiento (s)</label>
+        <div class="fila" id="cool-sec-field" hidden>
+          <span class="fila-txt"><b>Duración</b><small class="num" id="h-cool"></small></span>
           <div class="stepper">
             <button class="icon-btn" type="button" data-step="cool" data-dir="-1" aria-label="Restar 15 s">−</button>
-            <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-cool" inputmode="numeric" aria-describedby="h-cool">
+            <input autocomplete="on" autocapitalize="sentences" enterkeyhint="done" class="input" id="f-cool" inputmode="numeric" aria-label="Enfriamiento en segundos" aria-describedby="h-cool">
             <button class="icon-btn" type="button" data-step="cool" data-dir="1" aria-label="Sumar 15 s">+</button>
           </div>
-          <p class="hint num" id="h-cool"></p>
-          <p class="err" id="e-cool" hidden></p>
         </div>
-      </div>
-      <div class="preview card">
-        <div class="r-head"><span class="muted">Vista previa</span><span class="num" id="preview-label"></span></div>
-        <div class="tl" id="preview-bar"></div>
-      </div>
+        <p class="err" id="e-cool" hidden></p>
+        <div class="preview card">
+          <div class="r-head"><span class="muted">Vista previa</span><span class="num" id="preview-label"></span></div>
+          <div class="tl" id="preview-bar"></div>
+        </div>
       </div>
       <div id="editor-strength" hidden>
         <p class="eyebrow section-label" id="l-editor-strength">Fuerza</p>
         <p class="set-help" id="editor-strength-help">Lista propia de esta rutina. El plan del perfil solo siembra al crear.</p>
         <div class="field">
-          <span class="flabel" id="l-editor-venues">Venues</span>
-          <div class="seg rows multi" id="editor-venues" role="group" aria-labelledby="l-editor-venues">
+          <span class="flabel" id="l-editor-venues">Dónde (podés elegir varios)</span>
+          <div class="seg multi sitios" id="editor-venues" role="group" aria-labelledby="l-editor-venues">
             <label><input type="checkbox" name="editor-strength-venue" value="bars">Barras</label>
             <label><input type="checkbox" name="editor-strength-venue" value="gym">Gym</label>
             <label><input type="checkbox" name="editor-strength-venue" value="bodyweight">Peso corporal</label>
           </div>
           <p class="err" id="e-venues" hidden></p>
         </div>
-        <div class="ex-edit-list" id="editor-ex-list" aria-label="Ejercicios de la rutina"></div>
+        <div class="ex-edit-list ejs" id="editor-ex-list" aria-label="Ejercicios de la rutina"></div>
         <p class="sr-only" id="editor-ex-live" aria-live="polite"></p>
         <p class="err" id="e-exercises" hidden></p>
         <div class="add" id="editor-ex-add" role="button" tabindex="0" aria-haspopup="dialog">
@@ -679,8 +686,8 @@
         </div>
       </div>
       <div class="sticky-actions">
-        <a class="btn" href="#rutinas">Cancelar</a>
-        <button class="btn primary" type="submit">Guardar</button>
+        <a class="btn" id="editor-back" href="#rutinas">Cancelar</a>
+        <button class="btn primary" type="submit" id="editor-save">Guardar</button>
       </div>
     </form>
   </section>

@@ -52,6 +52,9 @@ export function asIntervalRoutine(routine) {
   return cardioOf(routine)
 }
 
+/** Literales persistidos de orden. Ausente = cardio primero. */
+export const ROUTINE_ORDERS = Object.freeze(['cardio-first', 'strength-first'])
+
 /** True si la rutina declara parte de fuerza (venues del plan). */
 export function hasStrengthPart(routine) {
   const strength = routine?.strength
@@ -69,6 +72,16 @@ export function kindOf(routine) {
   if (hasStrength) return 'strength'
   if (hasCardio) return 'cardio'
   return null
+}
+
+/**
+ * Orden de una rutina mixta. Solo `'strength-first'` si es mixta y trae ese literal;
+ * cualquier otro caso (ausente, no mixta, valor raro) es `'cardio-first'`.
+ * @returns {'cardio-first'|'strength-first'}
+ */
+export function orderOf(routine) {
+  if (kindOf(routine) === 'mixed' && routine.order === 'strength-first') return 'strength-first'
+  return 'cardio-first'
 }
 
 /** Sesión: sin cardio → strength-only; con cardio → intervals (aunque no haya fuerza). */

@@ -31,7 +31,7 @@ import {
   setWorkSec,
   outingSetColumns,
 } from './outing.js'
-import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor, kindOf, cardioOf, sessionModeOf, hasStrengthPart } from './routine.js'
+import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor, kindOf, cardioOf, sessionModeOf, hasStrengthPart, orderOf } from './routine.js'
 import { countdownCue } from './cues.js'
 import * as session from './session.js'
 import { unlockAudio, playCue, setVolume, onStateChange, cancelAll, testSound, getAudioStatus, scheduler } from './audio.js'
@@ -243,6 +243,10 @@ let pendingSwitchUserId = null
 let spoterCreatePending = false
 let editorId = 'nueva'
 let editorKind = 'cardio'
+/** Paso visible del editor mixto: 0 = nombre + primer bloque, 1 = el otro. */
+let editorStep = 0
+/** Ejercicio abierto en el acordeón; null = todos cerrados. */
+let editorOpenExerciseId = null
 /** @type {object[]} lista dueña en el editor de rutina (fuerza/mixta) */
 let editorExercises = []
 let editorPickerTimer = 0
@@ -2406,9 +2410,9 @@ function stepRow(n, dim, title, sub, dur, options = {}) {
   return row
 }
 
-function renderSteps(host, timeline) {
-  host.replaceChildren()
-  let n = 1
+function renderSteps(host, timeline, options = {}) {
+  if (options.append !== true) host.replaceChildren()
+  let n = Number.isInteger(options.start) ? options.start : 1
   let i = 0
   while (i < timeline.length) {
     const seg = timeline[i]
@@ -2451,6 +2455,26 @@ function renderSteps(host, timeline) {
     n += 1
     i += 1
   }
+  return n
+}
+
+function appendHomeStrength(host, dayRoutine, plan, settings, n) {
+  const strength = createStrengthState({
+    planSnapshot: plan,
+    legsWeek: legsWeekForRoutine(dayRoutine, settings.legsWeek),
+    routineExercises: ownedExercisesOf(dayRoutine),
+  })
+  for (const exercise of strength.exercises) {
+    const group = exercise.group === 'upper' ? 'Sup.' : 'Inf.'
+    const reps = exercise.side === 'LR'
+      ? `${exercise.prescribedSets} × ${exercise.repsMin} por lado`
+      : `${exercise.prescribedSets} × ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''}`
+    host.append(stepRow(n, exercise.group !== 'upper', exercise.name, reps, group, {
+      exerciseId: exercise.id,
+    }))
+    n += 1
+  }
+  return n
 }
 
 function plannedCalendar(now = Date.now()) {
@@ -2808,25 +2832,11 @@ function renderHome() {
   paintHomeStrip(el('h-strip'), dayRoutine)
   const host = el('h-steps')
   host.replaceChildren()
-  if (cardio) renderSteps(host, buildTimeline(dayRoutine))
-  let n = host.children.length + 1
-  if (hasStrengthPart(dayRoutine)) {
-    const strength = createStrengthState({
-      planSnapshot: plan,
-      legsWeek: legsWeekForRoutine(dayRoutine, settings.legsWeek),
-      routineExercises: ownedExercisesOf(dayRoutine),
-    })
-    for (const exercise of strength.exercises) {
-      const group = exercise.group === 'upper' ? 'Sup.' : 'Inf.'
-      const reps = exercise.side === 'LR'
-        ? `${exercise.prescribedSets} × ${exercise.repsMin} por lado`
-        : `${exercise.prescribedSets} × ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''}`
-      host.append(stepRow(n, exercise.group !== 'upper', exercise.name, reps, group, {
-        exerciseId: exercise.id,
-      }))
-      n += 1
-    }
-  }
+  const strengthFirst = orderOf(dayRoutine) === 'strength-first'
+  let n = 1
+  if (strengthFirst && hasStrengthPart(dayRoutine)) n = appendHomeStrength(host, dayRoutine, plan, settings, n)
+  if (cardio) n = renderSteps(host, buildTimeline(dayRoutine), { start: n, append: true })
+  if (!strengthFirst && hasStrengthPart(dayRoutine)) appendHomeStrength(host, dayRoutine, plan, settings, n)
   const stepsMeta = el('h-steps-meta')
   if (stepsMeta) {
     const count = host.children.length
@@ -3268,25 +3278,43 @@ function bindEditorExerciseDrag(card) {
   })
 }
 
+function editorExerciseSummary(item) {
+  const sets = item.sets ?? ''
+  const min = item.repsMin ?? ''
+  const max = item.repsMax ?? ''
+  const reps = String(min) === String(max) ? `${min}` : `${min}–${max}`
+  const rest = Number.isFinite(Number(item.restSec)) ? `${item.restSec} s` : ''
+  return `${sets} × ${reps}${rest ? ` · descanso ${rest}` : ''}`
+}
+
 function renderEditorExerciseCard(item) {
+  const open = editorOpenExerciseId === item.id
   const card = document.createElement('div')
-  card.className = 'ex-edit glass'
+  card.className = open ? 'ex-edit glass ej abierto' : 'ex-edit glass ej'
   card.dataset.exId = item.id
-  card.innerHTML = `<div class="ex-edit-head">
+  card.innerHTML = `<div class="ej-fila">
       <button class="drag" type="button" aria-label="Mover ejercicio"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-      <div class="ua-1 field">
-        <label>Nombre del ejercicio
-          <input class="input" data-ex-name maxlength="40" autocomplete="off">
+      <button class="ej-abrir" type="button" aria-expanded="false">
+        <span class="fila-txt"><b></b><small></small></span>
+        <svg aria-hidden="true"><use href="#i-chev"/></svg>
+      </button>
+      <input class="input" data-ex-name maxlength="40" autocomplete="off" aria-label="Nombre del ejercicio">
+      <button class="ej-plegar" type="button" aria-expanded="true" aria-label="Cerrar"><svg aria-hidden="true"><use href="#i-chev"/></svg></button>
+    </div>
+    <div class="ej-body">
+      <div class="ej-tres">
+        <label>Series
+          <input class="input num" data-ex-sets inputmode="numeric">
+        </label>
+        <label>Reps mín.
+          <input class="input num" data-ex-reps-min inputmode="numeric">
+        </label>
+        <label>Reps máx.
+          <input class="input num" data-ex-reps-max inputmode="numeric">
         </label>
       </div>
-      <button class="icon-btn danger" type="button" data-ex-remove aria-label="Eliminar ejercicio"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
-    </div>
-    <div class="grid2">
-      <label class="ua-2 field">Series
-        <input class="input num" data-ex-sets inputmode="numeric">
-      </label>
-      <div class="ua-2 field">
-        <span>Descanso</span>
+      <div class="fila">
+        <span class="fila-txt"><b>Descanso</b></span>
         <div class="ex-rest-controls">
           <input class="input num" data-ex-rest inputmode="numeric" aria-label="Duración del descanso">
           <select class="input" data-ex-rest-unit aria-label="Unidad del descanso">
@@ -3294,14 +3322,16 @@ function renderEditorExerciseCard(item) {
             <option value="min">min</option>
           </select>
         </div>
+        <button class="icon-btn danger" type="button" data-ex-remove aria-label="Eliminar ejercicio"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
       </div>
-      <label class="ua-2 field">Repeticiones mínimas
-        <input class="input num" data-ex-reps-min inputmode="numeric">
-      </label>
-      <label class="ua-2 field">Repeticiones máximas
-        <input class="input num" data-ex-reps-max inputmode="numeric">
-      </label>
     </div>`
+  const summary = card.querySelector('.ej-abrir')
+  summary.querySelector('b').textContent = item.name || 'Ejercicio'
+  summary.querySelector('small').textContent = editorExerciseSummary(item)
+  summary.hidden = open
+  card.querySelector('[data-ex-name]').hidden = !open
+  card.querySelector('.ej-plegar').hidden = !open
+  card.querySelector('.ej-body').hidden = !open
   card.querySelector('[data-ex-name]').value = item.name || ''
   card.querySelector('[data-ex-sets]').value = String(item.sets ?? '')
   const rest = card.querySelector('[data-ex-rest]')
@@ -3326,6 +3356,16 @@ function renderEditorExerciseCard(item) {
     input.addEventListener('change', persist)
   }
   bindEditorExerciseDrag(card)
+  summary.addEventListener('click', () => {
+    syncEditorExercisesFromDom()
+    editorOpenExerciseId = item.id
+    renderEditorExerciseList()
+  })
+  card.querySelector('.ej-plegar')?.addEventListener('click', () => {
+    syncEditorExercisesFromDom()
+    editorOpenExerciseId = null
+    renderEditorExerciseList()
+  })
   card.querySelector('[data-ex-remove]')?.addEventListener('click', () => {
     syncEditorExercisesFromDom()
     editorExercises = editorExercises.filter((row) => row.id !== item.id)
@@ -3338,6 +3378,9 @@ function renderEditorExerciseCard(item) {
 function renderEditorExerciseList() {
   const host = el('editor-ex-list')
   if (!host) return
+  if (editorOpenExerciseId && !editorExercises.some((row) => row.id === editorOpenExerciseId)) {
+    editorOpenExerciseId = null
+  }
   host.replaceChildren()
   editorExercises.forEach((item) => {
     host.append(renderEditorExerciseCard(item))
@@ -3427,6 +3470,7 @@ async function refreshEditorCatalogResults(query) {
       blank.name = String(row.title || row.slug || 'Ejercicio').slice(0, 40)
       if (row.exercise_id) blank.catalogExerciseId = row.exercise_id
       editorExercises.push(blank)
+      editorOpenExerciseId = blank.id
       renderEditorExerciseList()
       setEditorPickerOpen(false)
       updateEditorPreview()
@@ -3441,6 +3485,7 @@ function addCustomEditorExercise(name) {
   const label = String(name || '').trim().slice(0, 40)
   if (label) blank.name = label
   editorExercises.push(blank)
+  editorOpenExerciseId = blank.id
   renderEditorExerciseList()
   setEditorPickerOpen(false)
   updateEditorPreview()
@@ -3471,12 +3516,16 @@ function readDraft() {
       exercises: syncEditorExercisesFromDom().map((item) => structuredClone(item)),
     }
     : null
-  return {
+  const draft = {
     name: el('f-name').value,
     cardio,
     strength,
     ...(cardio || {}),
   }
+  if (editorKind === 'mixed') {
+    draft.order = document.querySelector('input[name="editor-order"]:checked')?.value || 'cardio-first'
+  }
+  return draft
 }
 
 function syncCoolField() {
@@ -3520,7 +3569,37 @@ function showEditorErrors(errors) {
     paintFieldError(inputId, errId, hintId, errors[key] || '')
   }
   paintFieldError(null, 'e-venues', null, errors.venues || errors.usePlan || '')
-  paintFieldError(null, 'e-exercises', null, errors.exercises || '')
+  const rowKeys = Object.keys(errors).filter((key) => key.startsWith('exercises.'))
+  const exerciseMsg = errors.exercises
+    || (rowKeys.length ? 'Revisá el ejercicio abierto' : '')
+  paintFieldError(null, 'e-exercises', null, exerciseMsg)
+  if (!rowKeys.length || !editorHasStrength()) return
+  const indices = rowKeys
+    .map((key) => Number(key.slice('exercises.'.length)))
+    .filter((index) => Number.isInteger(index) && index >= 0)
+    .sort((a, b) => a - b)
+  const first = indices[0]
+  const item = editorExercises[first]
+  if (!item) return
+  if (editorOpenExerciseId !== item.id) {
+    editorOpenExerciseId = item.id
+    renderEditorExerciseList()
+  }
+  const fieldErrors = errors[`exercises.${first}`]
+  if (!fieldErrors || typeof fieldErrors !== 'object') return
+  const card = el('editor-ex-list')?.querySelector(`[data-ex-id="${item.id}"]`)
+  if (!card) return
+  const map = {
+    name: '[data-ex-name]',
+    sets: '[data-ex-sets]',
+    reps: '[data-ex-reps-min]',
+    restSec: '[data-ex-rest]',
+  }
+  for (const [key, sel] of Object.entries(map)) {
+    if (!fieldErrors[key]) continue
+    card.querySelector(sel)?.setAttribute('aria-invalid', 'true')
+  }
+  if (fieldErrors.reps) card.querySelector('[data-ex-reps-max]')?.setAttribute('aria-invalid', 'true')
 }
 
 function updateHints(draft) {
@@ -3564,11 +3643,97 @@ function fillEditorVenues(venues) {
   }
 }
 
-function syncEditorParts() {
+function editorBlockOrder() {
+  const selected = document.querySelector('input[name="editor-order"]:checked')?.value
+  const strengthFirst = editorKind === 'mixed' && selected === 'strength-first'
+  return strengthFirst ? ['strength', 'cardio'] : ['cardio', 'strength']
+}
+
+function setEditorActions({ back, next }) {
+  const backEl = el('editor-back')
+  const nextEl = el('editor-save')
+  if (backEl) backEl.textContent = back
+  if (nextEl) nextEl.textContent = next
+}
+
+function paintEditorStep() {
+  const mixed = editorKind === 'mixed'
+  const datos = el('editor-datos')
+  const paso = el('editor-paso')
+  const orderField = el('editor-order-field')
   const cardioHost = el('editor-cardio')
   const strengthHost = el('editor-strength')
-  if (cardioHost) cardioHost.hidden = !editorHasCardio()
-  if (strengthHost) strengthHost.hidden = !editorHasStrength()
+  const cardioLabel = el('l-editor-cardio')
+  if (orderField) orderField.hidden = !mixed
+  if (!mixed) {
+    if (datos) datos.hidden = false
+    if (paso) paso.hidden = true
+    if (cardioHost) cardioHost.hidden = !editorHasCardio()
+    if (strengthHost) strengthHost.hidden = !editorHasStrength()
+    if (cardioLabel) cardioLabel.hidden = true
+    setEditorActions({ back: 'Cancelar', next: 'Guardar' })
+    return
+  }
+  const blocks = editorBlockOrder()
+  const current = blocks[Math.min(editorStep, 1)]
+  if (datos) datos.hidden = editorStep > 0
+  if (paso) paso.hidden = false
+  if (cardioHost) cardioHost.hidden = current !== 'cardio'
+  if (strengthHost) strengthHost.hidden = current !== 'strength'
+  if (cardioLabel) cardioLabel.hidden = current !== 'cardio'
+  const names = { cardio: 'Cardio', strength: 'Fuerza' }
+  setText(el('editor-paso-label'), `Paso ${editorStep + 1} de 2 · ${names[current]}`)
+  el('editor-paso-2')?.classList.toggle('on', editorStep >= 1)
+  if (editorStep === 0) setEditorActions({ back: 'Cancelar', next: `Siguiente: ${names[blocks[1]]}` })
+  else setEditorActions({ back: 'Atrás', next: 'Guardar' })
+  const screen = document.querySelector('[data-screen="editor"]')
+  if (screen) {
+    screen.scrollTop = 0
+    screen.classList.remove('is-scrolled')
+  }
+}
+
+function syncEditorParts() {
+  paintEditorStep()
+}
+
+const EDITOR_CARDIO_ERROR_KEYS = ['warmupSec', 'jogSec', 'walkSec', 'blocks', 'cooldownSec']
+
+function editorBlockHasErrors(errors, block, includeName) {
+  if (includeName && (errors.name || errors.order)) return true
+  if (block === 'cardio') return EDITOR_CARDIO_ERROR_KEYS.some((key) => errors[key])
+  return Boolean(
+    errors.venues
+    || errors.usePlan
+    || errors.exercises
+    || Object.keys(errors).some((key) => key.startsWith('exercises.')),
+  )
+}
+
+function advanceEditorStep() {
+  if (editorKind !== 'mixed' || editorStep !== 0) return
+  const result = store.validateRoutine(readDraft())
+  const errors = result.ok ? {} : result.errors
+  const block = editorBlockOrder()[0]
+  if (editorBlockHasErrors(errors, block, true)) {
+    showEditorErrors(errors)
+    updateEditorPreview()
+    el('editor-form').querySelector('[aria-invalid="true"]')?.focus()
+    return
+  }
+  showEditorErrors({})
+  editorStep = 1
+  paintEditorStep()
+}
+
+function editorErrorStep(errors) {
+  if (editorKind !== 'mixed') return 0
+  const blocks = editorBlockOrder()
+  const here = Math.min(editorStep, 1)
+  if (editorBlockHasErrors(errors, blocks[here], here === 0)) return here
+  const other = here === 0 ? 1 : 0
+  if (editorBlockHasErrors(errors, blocks[other], other === 0)) return other
+  return here
 }
 
 function renderEditor(id) {
@@ -3591,6 +3756,18 @@ function renderEditor(id) {
   editorExercises = Array.isArray(strength?.exercises)
     ? strength.exercises.map((item) => structuredClone(item))
     : []
+  editorOpenExerciseId = editorExercises[0]?.id || null
+  editorStep = 0
+  const selectedOrder = orderOf(isNew
+    ? {
+      cardio: editorKind === 'strength' ? null : fill,
+      strength: editorKind === 'cardio' ? null : (strength || {}),
+      order: 'cardio-first',
+    }
+    : routine)
+  for (const input of document.querySelectorAll('input[name="editor-order"]')) {
+    input.checked = input.value === selectedOrder
+  }
   setText(el('editor-title'), isNew ? 'Nueva rutina' : 'Editar rutina')
   el('editor-delete').hidden = isNew
   el('f-name').value = isNew ? (NEW_ROUTINE_NAME[editorKind] || '') : routine.name
@@ -3612,7 +3789,19 @@ function renderEditor(id) {
 
 function onEditorSubmit(event) {
   event.preventDefault()
+  if (editorKind === 'mixed' && editorStep === 0) {
+    advanceEditorStep()
+    return
+  }
   const draft = readDraft()
+  const checked = store.validateRoutine(draft)
+  if (!checked.ok && editorKind === 'mixed') {
+    const step = editorErrorStep(checked.errors)
+    if (step !== editorStep) {
+      editorStep = step
+      paintEditorStep()
+    }
+  }
   const result = editorId === 'nueva' ? store.create(draft) : store.update(editorId, draft)
   if (!result.ok) {
     if (result.errors) {
@@ -8485,9 +8674,16 @@ function boot() {
       void refreshEditorCatalogResults(value)
     }, 200)
   })
-  el('editor-form').addEventListener('change', () => {
+  el('editor-form').addEventListener('change', (event) => {
     syncCoolField()
     updateEditorPreview()
+    if (event.target?.name === 'editor-order') paintEditorStep()
+  })
+  el('editor-back')?.addEventListener('click', (event) => {
+    if (editorKind !== 'mixed' || editorStep < 1) return
+    event.preventDefault()
+    editorStep = 0
+    paintEditorStep()
   })
   el('editor-form').addEventListener('click', (event) => {
     const button = event.target.closest('[data-step]')
