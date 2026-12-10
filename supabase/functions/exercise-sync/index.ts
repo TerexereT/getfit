@@ -10,10 +10,10 @@ function env(name: string): string {
   return Deno.env.get(name)?.trim() ?? ''
 }
 
-// POST, x-sync-token, ?force=1, /v1/stats, páginas con pausa, apply/retire/purge
-// y exercise_sync_runs viven en handleSyncRequest (catalog.js) para probarlos
+// POST, x-sync-token, ?action=load-base, refresco por id de los fijados y
+// exercise_sync_runs viven en handleSyncRequest (catalog.js) para probarlos
 // sin Deno. Acá solo se cablean los secretos del runtime y la service role.
-// RPCs: gf_catalog_apply, gf_catalog_retire, gf_catalog_purge_stale.
+// RPCs: gf_catalog_apply, gf_catalog_load_base, gf_catalog_pins_refresh, gf_catalog_due.
 Deno.serve((req: Request) => {
   const fetchImpl = globalThis.fetch.bind(globalThis)
   return handleSyncRequest(req, {

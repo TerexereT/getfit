@@ -24,6 +24,8 @@ import {
   variantLabel,
 } from '../src/strength.js'
 
+const FETCHED = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+
 function exercise(state, id) {
   return state.exercises.find((item) => item.id === id)
 }
@@ -66,7 +68,7 @@ test('createStrengthState copia helpSummary del catálogo a la sesión', () => {
     name: 'Push Up',
     overview: 'Builds pushing strength.',
     howTo: ['Hands under shoulders'],
-    fetchedAt: '2026-11-29T20:00:00.000Z',
+    fetchedAt: FETCHED,
     providerId: 'Push_Up',
   }
   catalog.upper = catalog.upper.map((item) => (

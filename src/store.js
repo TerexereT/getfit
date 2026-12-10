@@ -1,5 +1,6 @@
 import { STORAGE_KEYS } from './config.js'
 import { addSoftDay } from './calendar.js'
+import { isExpiredHelpSummary } from './exerciseHelp.js'
 import { GENERIC_PLAN, ownedStrengthFromPlan, snapshotPlan, validateStrengthExercise } from './plan.js'
 import { SEED_ROUTINES, cardioOf, buildTimeline, totalFixedMs } from './routine.js'
 import { formatClock } from './format.js'
@@ -91,7 +92,7 @@ function sanitizeOwnedExercise(raw) {
   if (raw.exerciseRef && typeof raw.exerciseRef === 'object') {
     exercise.exerciseRef = structuredClone(raw.exerciseRef)
   }
-  if (raw.helpSummary && typeof raw.helpSummary === 'object') {
+  if (raw.helpSummary && typeof raw.helpSummary === 'object' && !isExpiredHelpSummary(raw.helpSummary)) {
     exercise.helpSummary = structuredClone(raw.helpSummary)
   }
   if (typeof raw.catalogExerciseId === 'string' && raw.catalogExerciseId.trim()) {

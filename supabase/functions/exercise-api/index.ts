@@ -140,7 +140,8 @@ Deno.serve(async (req) => {
     )
   }
 
-  const apiKey = Deno.env.get('EXERCISEAPI_KEY')?.trim() ?? ''
+  // Proxy sin uso en la app: no comparte la key de exercise-sync, para que nadie gaste su cupo Free.
+  const apiKey = Deno.env.get('EXERCISEAPI_PROXY_KEY')?.trim() ?? ''
   if (!apiKey) {
     return withCors(
       req,

@@ -19,6 +19,7 @@ import {
   firstVideo,
   hasExerciseLink,
   helpSummaryFor,
+  isExpiredHelpSummary,
   isHelpSummary,
   isPickLinked,
   isExerciseCacheCold,
@@ -37,6 +38,8 @@ import {
   sheetRateHtml,
   sheetRichHtml,
 } from '../src/exerciseHelp.js'
+
+const FETCHED = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
 
 test('tooltip y debounce del buscador son los del plan', () => {
   assert.equal(HELP_TIP, 'Cómo se hace')
@@ -363,13 +366,13 @@ function linkedPushLocal(extra = {}) {
 }
 
 test('compactHelpSummary conserva videoUrl https y recorta howTo; sheet breve no pega a la red', () => {
-  const summary = compactHelpSummary(PUSH_DETAIL, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  const summary = compactHelpSummary(PUSH_DETAIL, { fetchedAt: FETCHED })
   assert.equal(summary.schema, HELP_SUMMARY_SCHEMA)
   assert.equal(summary.providerId, 'Push_Up')
   assert.equal(summary.name, 'Push Up')
   assert.equal(summary.overview, 'Builds pushing strength.')
   assert.deepEqual(summary.howTo, ['Hands under shoulders', 'Lower with control', 'Press up', 'Lock elbows'])
-  assert.equal(summary.fetchedAt, '2026-11-29T20:00:00.000Z')
+  assert.equal(summary.fetchedAt, FETCHED)
   assert.equal(summary.videoUrl, 'https://cdn.exerciseapi.dev/v1/x.mp4')
   assert.equal('videos' in summary, false)
   assert.equal('exerciseTips' in summary, false)
@@ -394,7 +397,7 @@ test('compactHelpSummary conserva videoUrl https y recorta howTo; sheet breve no
 })
 
 test('videoUrl https sobrevive compact → plan → snapshot → createStrengthState', () => {
-  const summary = compactHelpSummary(PUSH_DETAIL, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  const summary = compactHelpSummary(PUSH_DETAIL, { fetchedAt: FETCHED })
   assert.equal(cloneHelpSummary(summary).videoUrl, summary.videoUrl)
   const plan = snapshotPlan(GENERIC_PLAN)
   const upper = plan.strength.upper.map((item) => (
@@ -411,7 +414,7 @@ test('videoUrl https sobrevive compact → plan → snapshot → createStrengthS
 })
 
 test('sheetBriefHtml no muestra Ver video; el clip queda para Ver más detalle', () => {
-  const summary = compactHelpSummary(PUSH_DETAIL, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  const summary = compactHelpSummary(PUSH_DETAIL, { fetchedAt: FETCHED })
   const html = sheetBriefHtml({ local: linkedPushLocal(), summary })
   assert.doesNotMatch(html, /data-ex-video/)
   assert.doesNotMatch(html, />Ver video</)
@@ -424,7 +427,7 @@ test('sheetBriefHtml no muestra Ver video; el clip queda para Ver más detalle',
 
 test('helpSummaryFor completa videoUrl desde caché si el resumen guardado no lo trae', () => {
   const local = linkedPushLocal()
-  const stored = compactHelpSummary({ ...PUSH_DETAIL, videos: [] }, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  const stored = compactHelpSummary({ ...PUSH_DETAIL, videos: [] }, { fetchedAt: FETCHED })
   assert.equal('videoUrl' in stored, false)
   const cache = createExerciseCache({ storage: memoryStore() })
   cache.set('detail:Push_Up', PUSH_DETAIL)
@@ -435,7 +438,7 @@ test('helpSummaryFor completa videoUrl desde caché si el resumen guardado no lo
 })
 
 test('videoUrl inseguro se descarta; sheet rico solo pinta https', () => {
-  const base = compactHelpSummary({ ...PUSH_DETAIL, videos: [] }, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  const base = compactHelpSummary({ ...PUSH_DETAIL, videos: [] }, { fetchedAt: FETCHED })
   const http = cloneHelpSummary({ ...base, videoUrl: 'http://cdn.example/x.mp4' })
   const js = cloneHelpSummary({ ...base, videoUrl: 'javascript:alert(1)' })
   const tooLong = cloneHelpSummary({ ...base, videoUrl: `https://cdn.example/${'a'.repeat(500)}.mp4` })
@@ -453,7 +456,7 @@ test('videoUrl inseguro se descarta; sheet rico solo pinta https', () => {
 
   const brief = sheetBriefHtml({
     local: linkedPushLocal(),
-    summary: compactHelpSummary(PUSH_DETAIL, { fetchedAt: '2026-11-29T20:00:00.000Z' }),
+    summary: compactHelpSummary(PUSH_DETAIL, { fetchedAt: FETCHED }),
   })
   assert.doesNotMatch(brief, /data-ex-video/)
   assert.doesNotMatch(brief, /cdn\.exerciseapi/)
@@ -465,7 +468,7 @@ test('resumen viejo sin videoUrl sigue siendo isHelpSummary', () => {
     name: 'Push Up',
     overview: 'Builds pushing strength.',
     howTo: ['Hands under shoulders'],
-    fetchedAt: '2026-11-29T20:00:00.000Z',
+    fetchedAt: FETCHED,
     providerId: 'Push_Up',
   }
   assert.equal(isHelpSummary(old), true)
@@ -510,7 +513,7 @@ test('resumen sin red: helpSummary persistido o caché fresca convertible', () =
       },
     },
   }
-  const stored = compactHelpSummary(PUSH_DETAIL, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  const stored = compactHelpSummary(PUSH_DETAIL, { fetchedAt: FETCHED })
   const fromPlan = helpSummaryFor({ ...local, helpSummary: stored }, createExerciseCache({ storage: memoryStore() }))
   assert.deepEqual(fromPlan, stored)
 
@@ -558,4 +561,27 @@ test('app.js: Hoy toca clicable, brief sin cupo, Ver más con caché no vuelve a
   assert.match(appSrc, /function paintHelpResult[\s\S]*sheetNotFoundHtml\(local,\s*layer\)/)
   assert.match(appSrc, /function paintHelpResult[\s\S]*sheetEmptyHtml\(local,\s*layer\)/)
   assert.doesNotMatch(detailFn, /persistHelpSummaryFrom/)
+})
+
+const daysAgo = (days) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+
+test('un resumen del proveedor vence a los 29 días; uno propio no', () => {
+  const summary = (extra) => ({ schema: HELP_SUMMARY_SCHEMA, name: 'Push Up', howTo: [], overview: '', ...extra })
+  const fresh = summary({ providerId: 'Push_Up', fetchedAt: daysAgo(28) })
+  const stale = summary({ providerId: 'Push_Up', fetchedAt: daysAgo(30) })
+  assert.equal(isExpiredHelpSummary(fresh), false)
+  assert.equal(isExpiredHelpSummary(stale), true)
+  assert.equal(isExpiredHelpSummary(summary({ providerId: 'Push_Up', fetchedAt: 'ayer' })), true)
+  assert.equal(isExpiredHelpSummary(summary({ fetchedAt: daysAgo(300) })), false)
+  assert.equal(cloneHelpSummary(fresh).name, 'Push Up')
+  assert.equal(cloneHelpSummary(stale), undefined)
+  assert.equal(helpSummaryFor({ id: 'x', helpSummary: stale }, createExerciseCache({ storage: memoryStore() })), null)
+})
+
+test('compactHelpSummary fecha el resumen con la copia del servidor (syncedAt)', () => {
+  const syncedAt = daysAgo(20)
+  assert.equal(compactHelpSummary({ ...PUSH_DETAIL, syncedAt }, { fetchedAt: daysAgo(0) }).fetchedAt, syncedAt)
+  const now = daysAgo(0)
+  assert.equal(compactHelpSummary({ ...PUSH_DETAIL, syncedAt: null }, { fetchedAt: now }).fetchedAt, now)
+  assert.equal(compactHelpSummary({ ...PUSH_DETAIL, syncedAt: daysAgo(30) }), undefined)
 })
