@@ -158,7 +158,7 @@ test('tabbar comparte hueco, pastilla y Play en iOS y Android', () => {
   assert.match(css, /\.tabbar\s*\{[^}]*calc\(var\(--sab-tab\)\s*\+\s*var\(--tabbar-shift,\s*0px\)\)/)
   assert.match(css, /\.tabbar\s*\{[^}]*linear-gradient\(180deg,\s*var\(--tabbar-a\),\s*var\(--tabbar-b\)\)/)
   assert.match(css, /\.tabbar a\s*\{[^}]*min-height:\s*var\(--tap-sm\)/)
-  assert.match(css, /\.tabbar a\[aria-current="page"\][^}]*color-mix\(in srgb,\s*var\(--accent\)\s*12%/)
+  assert.match(css, /\.tabbar a\[aria-current="page"\][^}]*color-mix\(in srgb,\s*var\(--accent\)\s*36%/)
   assert.match(css, /\.fab-play\s*\{[^}]*width:\s*var\(--tap\)/)
   assert.match(css, /\.fab-play\s*\{[^}]*box-shadow:\s*var\(--relief\)/)
   assert.doesNotMatch(css, /--tab-item:\s*64px/)

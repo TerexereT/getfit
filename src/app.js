@@ -16,7 +16,6 @@ import {
   createStore,
   resolveRoutineIdForDay,
   activeWeekOf,
-  planActiveMeta,
   validateWeek,
   WEEKDAY_ORDER,
   WEEKDAY_NAMES,
@@ -46,9 +45,9 @@ import {
   plannedJogSec,
   collectStrengthItems,
   replaceStrengthList,
-  blankStrengthExercise,
   blankOwnedExercise,
   ownedStrengthFromPlan,
+  GENERIC_PLAN,
   exerciseDisplayName,
 } from './plan.js'
 import { searchExerciseCards } from './exerciseCatalog.js'
@@ -156,7 +155,6 @@ import {
   cloneHelpSummary,
   compactHelpSummary,
   defaultSearchQuery,
-  editorLinkHtml,
   hasExerciseLink,
   helpSummaryFor,
   isPickLinked,
@@ -2775,6 +2773,8 @@ function renderHome() {
   const startLabel = el('start-label')
   if (startLabel) startLabel.textContent = todayDone ? 'Empezar otra' : 'Empezar'
   const dayRoutine = resolveStartRoutine()
+  const stepsBox = el('h-steps-box')
+  if (stepsBox) stepsBox.open = false
   const stepsTitle = el('h-steps-title')
   if (stepsTitle) stepsTitle.textContent = startSuggestion().reason === 'hoy' ? 'Hoy toca' : 'Próxima rutina'
   const cardio = cardioOf(dayRoutine)
@@ -2826,6 +2826,11 @@ function renderHome() {
       }))
       n += 1
     }
+  }
+  const stepsMeta = el('h-steps-meta')
+  if (stepsMeta) {
+    const count = host.children.length
+    stepsMeta.textContent = count ? `${count} paso${count === 1 ? '' : 's'}` : ''
   }
   const sessions = listSessions(localStorage, activeKeys)
   const suggestion = suggestNext({
@@ -3581,7 +3586,7 @@ function renderEditor(id) {
   const strength = isNew
     ? (editorKind === 'cardio'
       ? null
-      : ownedStrengthFromPlan(store.getPlan(), { legsWeek: 1, venues: ['bars', 'bodyweight'] }))
+      : ownedStrengthFromPlan(store.getPlan() || GENERIC_PLAN, { legsWeek: 1, venues: ['bars', 'bodyweight'] }))
     : routine.strength
   editorExercises = Array.isArray(strength?.exercises)
     ? strength.exercises.map((item) => structuredClone(item))
@@ -3665,7 +3670,7 @@ function renderSettings() {
   const diag = el('diag')
   if (diag) diag.textContent = buildReport(collectSnapshot())
   paintThemeControls()
-  renderSpoterSettings()
+  paintTrainingExtras()
 }
 
 function paintThemeControls() {
@@ -4056,12 +4061,6 @@ function renderGapCard(gap) {
   return card
 }
 
-const STRENGTH_LISTS = [
-  { key: 'upper', title: 'Tren superior' },
-  { key: 'semana1', title: 'Piernas · semana 1' },
-  { key: 'semana2', title: 'Piernas · semana 2' },
-]
-
 function strengthListOf(plan, listKey) {
   const lists = collectStrengthItems(plan?.strength)
   if (listKey === 'upper') return lists.upper.slice()
@@ -4069,27 +4068,11 @@ function strengthListOf(plan, listKey) {
   return lists.semana2.slice()
 }
 
-function setStrengthEditorStatus(text, isError) {
-  const node = el('strength-editor-status')
-  if (!node) return
-  node.textContent = text || ''
-  node.hidden = !text
-  node.classList.toggle('err', Boolean(isError && text))
-}
-
-function persistStrengthList(listKey, nextList, { rerender = true } = {}) {
+function persistStrengthList(listKey, nextList) {
   const current = store.getPlan()
   const result = replaceStrengthList(current, listKey, nextList)
-  if (!result.ok) {
-    const first = Object.values(result.errors || {}).find((row) => row && typeof row === 'object')
-    const message = first?.name || first?.sets || first?.reps || first?.restSec || first?.id
-      || 'Revisá el ejercicio'
-    setStrengthEditorStatus(message, true)
-    return false
-  }
+  if (!result.ok) return false
   store.savePlan(result.plan)
-  setStrengthEditorStatus('')
-  if (rerender) renderStrengthEditor()
   return true
 }
 
@@ -4500,144 +4483,6 @@ function draftExerciseFromCard(card, fallback) {
   }
 }
 
-function renderStrengthExerciseCard(plan, listKey, item, index, total) {
-  const card = document.createElement('div')
-  card.className = 'ex-edit glass'
-  card.dataset.exId = item.id
-  card.innerHTML = `<div class="ex-edit-head">
-      <div class="ua-1 field">
-        <label>Nombre del ejercicio
-          <input class="input" data-ex-name maxlength="40" autocomplete="off">
-        </label>
-      </div>
-      <div class="ex-edit-tools">
-        <button class="icon-btn" type="button" data-ex-up aria-label="Subir">↑</button>
-        <button class="icon-btn" type="button" data-ex-down aria-label="Bajar">↓</button>
-        <button class="icon-btn" type="button" data-ex-remove aria-label="Quitar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
-      </div>
-    </div>
-    <div class="grid2">
-      <label class="ua-2 field">Series
-        <input class="input num" data-ex-sets inputmode="numeric">
-      </label>
-      <div class="ua-2 field">
-        <span>Descanso</span>
-        <div class="ex-rest-controls">
-          <input class="input num" data-ex-rest inputmode="numeric" aria-label="Duración del descanso">
-          <select class="input" data-ex-rest-unit aria-label="Unidad del descanso">
-            <option value="s">s</option>
-            <option value="min">min</option>
-          </select>
-        </div>
-      </div>
-      <label class="ua-2 field">Repeticiones mínimas
-        <input class="input num" data-ex-reps-min inputmode="numeric">
-      </label>
-      <label class="ua-2 field">Repeticiones máximas
-        <input class="input num" data-ex-reps-max inputmode="numeric">
-      </label>
-    </div>
-    ${editorLinkHtml(item.exerciseRef)}`
-  card.querySelector('[data-ex-name]').value = item.name || ''
-  card.querySelector('[data-ex-sets]').value = String(item.sets ?? '')
-  const rest = card.querySelector('[data-ex-rest]')
-  const restUnit = card.querySelector('[data-ex-rest-unit]')
-  rest.value = String(item.restSec ?? '')
-  let previousUnit = restUnit.value
-  restUnit.addEventListener('change', () => {
-    const seconds = restSeconds(rest.value, previousUnit)
-    if (rest.value.trim() && Number.isFinite(seconds)) {
-      rest.value = restUnit.value === 'min' ? String(Number((seconds / 60).toFixed(4))) : String(seconds)
-    }
-    previousUnit = restUnit.value
-    rest.inputMode = previousUnit === 'min' ? 'decimal' : 'numeric'
-  })
-  card.querySelector('[data-ex-reps-min]').value = String(item.repsMin ?? '')
-  card.querySelector('[data-ex-reps-max]').value = String(item.repsMax ?? '')
-  const up = card.querySelector('[data-ex-up]')
-  const down = card.querySelector('[data-ex-down]')
-  if (up) up.disabled = index === 0
-  if (down) down.disabled = index >= total - 1
-  const persist = () => {
-    const list = strengthListOf(store.getPlan(), listKey)
-    const at = list.findIndex((row) => row.id === item.id)
-    if (at < 0) return
-    list[at] = draftExerciseFromCard(card, list[at])
-    persistStrengthList(listKey, list, { rerender: false })
-  }
-  for (const input of card.querySelectorAll('input')) {
-    input.addEventListener('change', persist)
-  }
-  up?.addEventListener('click', () => {
-    if (index === 0) return
-    const list = strengthListOf(store.getPlan(), listKey)
-    const at = list.findIndex((row) => row.id === item.id)
-    if (at <= 0) return
-    const swap = list[at - 1]
-    list[at - 1] = list[at]
-    list[at] = swap
-    persistStrengthList(listKey, list)
-  })
-  down?.addEventListener('click', () => {
-    const list = strengthListOf(store.getPlan(), listKey)
-    const at = list.findIndex((row) => row.id === item.id)
-    if (at < 0 || at >= list.length - 1) return
-    const swap = list[at + 1]
-    list[at + 1] = list[at]
-    list[at] = swap
-    persistStrengthList(listKey, list)
-  })
-  card.querySelector('[data-ex-remove]')?.addEventListener('click', () => {
-    const list = strengthListOf(store.getPlan(), listKey).filter((row) => row.id !== item.id)
-    persistStrengthList(listKey, list)
-  })
-  const openLinkSearch = () => {
-    const local = strengthListOf(store.getPlan(), listKey).find((row) => row.id === item.id)
-    if (local) openExerciseSearch({ source: 'editor', local, listKey })
-  }
-  card.querySelector('[data-ex-search]')?.addEventListener('click', openLinkSearch)
-  card.querySelector('[data-ex-change]')?.addEventListener('click', openLinkSearch)
-  card.querySelector('[data-ex-unlink]')?.addEventListener('click', () => {
-    persistExerciseRef(item.id, listKey, null)
-  })
-  return card
-}
-
-function renderStrengthEditor() {
-  const host = el('strength-editor')
-  if (!host) return
-  const plan = store.getPlan()
-  host.replaceChildren()
-  for (const spec of STRENGTH_LISTS) {
-    const list = strengthListOf(plan, spec.key)
-    const block = document.createElement('div')
-    block.className = 'set-card card glass'
-    const title = document.createElement('div')
-    title.className = 'set-title'
-    title.textContent = spec.title
-    block.append(title)
-    const stack = document.createElement('div')
-    stack.className = 'ex-edit-list'
-    list.forEach((item, index) => {
-      stack.append(renderStrengthExerciseCard(plan, spec.key, item, index, list.length))
-    })
-    block.append(stack)
-    const add = document.createElement('button')
-    add.type = 'button'
-    add.className = 'btn block'
-    add.style.marginTop = '10px'
-    add.append(svgIcon('i-plus'), 'Agregar ejercicio')
-    add.addEventListener('click', () => {
-      const current = store.getPlan()
-      const next = strengthListOf(current, spec.key)
-      next.push(blankStrengthExercise(current.strength))
-      persistStrengthList(spec.key, next)
-    })
-    block.append(add)
-    host.append(block)
-  }
-}
-
 function routineStagesSummary(config, levels) {
   return resolveRoutine(config, levels).stages
     .filter((stage) => stage.kind !== 'transfer')
@@ -4740,7 +4585,6 @@ function paintRemindersUi() {
 }
 
 function paintTrainingExtras() {
-  const settings = store.getSettings()
   const config = readRoutineConfig()
   setRadio('pref-commute', config.commute)
   for (const input of document.querySelectorAll('input[name="pref-cmode"]')) {
@@ -4748,19 +4592,6 @@ function paintTrainingExtras() {
   }
   const commuteWrap = el('pref-commute-mode-wrap')
   if (commuteWrap) commuteWrap.hidden = config.commute === 'none'
-  const planBox = el('plan-active')
-  if (planBox) {
-    const dayRoutine = resolveStartRoutine()
-    const title = document.createElement('div')
-    title.className = 'set-title'
-    title.textContent = dayRoutine?.name || 'Rutina de hoy'
-    const p = document.createElement('p')
-    const summary = dayRoutine ? librarySummary(dayRoutine) : 'Sin rutina asignada'
-    const legs = legsWeekForRoutine(dayRoutine, settings.legsWeek)
-    const meta = planActiveMeta(dayRoutine, activeWeekOf(settings))
-    p.textContent = `${summary} · Piernas semana ${legs} · ${meta}`
-    planBox.replaceChildren(title, p)
-  }
   const host = el('gaps-list')
   if (host) {
     host.replaceChildren()
@@ -4771,7 +4602,6 @@ function paintTrainingExtras() {
     addMinutes.hidden = document.querySelector('input[name="gap-new-mode"]:checked')?.value !== 'timed'
   }
   renderSpoterSettings()
-  renderStrengthEditor()
 }
 
 function renderRutina() {
@@ -7279,18 +7109,24 @@ function paintHistCal(grain, range, counts, focusKey, intensity = {}) {
     return
   }
   const startKey = localYmd(new Date(range.start).toISOString())
-  const cellCount = grain === 'week' ? 7 : 42
-  const gridStart = grain === 'week' ? startKey : (() => {
-    const first = `${ymdParts(startKey).y}-${String(ymdParts(startKey).m).padStart(2, '0')}-01`
-    return addYmdKey(first, -mondayIndexYmd(first))
-  })()
-  const month = ymdParts(startKey).m
+  const parts = ymdParts(startKey)
+  const month = parts.m
+  let cellCount = 7
+  let gridStart = startKey
+  if (grain === 'month') {
+    const first = `${parts.y}-${String(month).padStart(2, '0')}-01`
+    const offset = mondayIndexYmd(first)
+    const days = new Date(Date.UTC(parts.y, month, 0)).getUTCDate()
+    cellCount = Math.ceil((offset + days) / 7) * 7
+    gridStart = addYmdKey(first, -offset)
+  }
   const maxSec = Math.max(1, ...Object.values(intensity).map((info) => info?.sec || 0))
   const weekdays = document.createElement('div')
   weekdays.className = 'cal-weekdays'
   weekdays.innerHTML = DOW_SHORT.map((d) => `<span>${d}</span>`).join('')
   const grid = document.createElement('div')
   grid.className = 'cal-grid'
+  if (grain === 'month') grid.dataset.grain = 'month'
   for (let i = 0; i < cellCount; i += 1) {
     const key = addYmdKey(gridStart, i)
     const { y, m, d } = ymdParts(key)
@@ -7298,15 +7134,16 @@ function paintHistCal(grain, range, counts, focusKey, intensity = {}) {
     const inMonth = grain === 'week' || m === month
     const info = inMonth ? intensity[key] : null
     const ratio = info?.sec > 0 ? Math.max(0.28, info.sec / maxSec) : 0
+    const strong = grain === 'month' && inMonth && info?.sec > 0 && info.sec / maxSec >= 0.5
     const btn = document.createElement('button')
     btn.type = 'button'
-    btn.className = `cal-cell${inMonth ? '' : ' muted'}${n ? ' has' : ''}${key === todayKey ? ' today' : ''}`
+    btn.className = `cal-cell${inMonth ? '' : ' muted'}${n ? ' has' : ''}${strong ? ' strong' : ''}${key === todayKey ? ' today' : ''}`
     btn.setAttribute('aria-pressed', key === focusKey ? 'true' : 'false')
     const dow = grain === 'week' ? `<span class="cal-dow">${DOW_SHORT[i % 7]}</span>` : ''
-    const meter = ratio
-      ? `<span class="cal-meter" aria-hidden="true"><i class="e${clampEffort(info.effort || 2)}" style="height:${Math.round(ratio * 100)}%"></i></span>`
-      : ''
-    const dot = n && inMonth ? '<span class="cal-dot" aria-hidden="true"></span>' : ''
+    const meter = grain === 'month' || !ratio
+      ? ''
+      : `<span class="cal-meter" aria-hidden="true"><i class="e${clampEffort(info.effort || 2)}" style="height:${Math.round(ratio * 100)}%"></i></span>`
+    const dot = grain === 'month' || !(n && inMonth) ? '' : '<span class="cal-dot" aria-hidden="true"></span>'
     btn.setAttribute('aria-label', n ? `${d}, ${n} salida${n === 1 ? '' : 's'}` : String(d))
     btn.innerHTML = `${dow}<span class="n num">${d}</span>${meter}${dot}`
     btn.addEventListener('click', () => {
@@ -7972,26 +7809,6 @@ function profileLinkItem({ title, subtitle, href, onClick, current }) {
 }
 
 function renderProfileTraining() {
-  const settings = store.getSettings()
-  const week = activeWeekOf(settings)
-  const dayRoutine = resolveStartRoutine()
-  const activeHost = el('profile-active-routine')
-  if (activeHost) {
-    fillActHost(activeHost, [profileLinkItem({
-      title: week?.name || dayRoutine?.name || 'Semana activa',
-      subtitle: 'Editar semanas',
-      href: '#rutina',
-    })])
-  }
-  const savedHost = el('profile-saved-routines')
-  if (savedHost) {
-    const saved = store.list()
-    fillActHost(savedHost, saved.map((routine) => profileLinkItem({
-      title: routine.name,
-      subtitle: 'Abrir editor',
-      href: `#editor/${encodeURIComponent(routine.id)}`,
-    })), 'Todavía no hay rutinas guardadas.')
-  }
   const recentHost = el('profile-recent')
   if (recentHost) {
     const recent = listSessions(localStorage, activeKeys)
@@ -8027,14 +7844,11 @@ function renderProfile() {
   const has = hasActiveProfile()
   const training = el('profile-training')
   const personal = el('profile-personal')
-  const extras = el('profile-training-extra')
   if (training) training.hidden = !has
   if (personal) personal.hidden = !has
-  if (extras) extras.hidden = !has
   if (has) {
     renderProfileTraining()
     renderPersonalData()
-    paintTrainingExtras()
   }
 }
 
@@ -8391,6 +8205,19 @@ function confirmDeleteProfile() {
   renderGate()
 }
 
+function bindBarScroll() {
+  if (typeof document.querySelectorAll !== 'function') return
+  for (const screen of document.querySelectorAll('.screen.scroll')) {
+    const hasBar = screen.querySelector(':scope > .page-top') || screen.querySelector('#outing-back-wrap')
+    if (!hasBar) continue
+    const paint = () => {
+      screen.classList.toggle('is-scrolled', screen.scrollTop > 0)
+    }
+    screen.addEventListener('scroll', paint, { passive: true })
+    paint()
+  }
+}
+
 function boot() {
   // Quita el cache-bust de forceAppUpdate y el retorno de recuperación sin disparar otra navegación.
   let openRecovery = false
@@ -8409,6 +8236,7 @@ function boot() {
     }
   } catch { /* ignore */ }
   applyViewport()
+  bindBarScroll()
   const meta = migrateLegacyIfNeeded(localStorage)
   bindUser(meta.activeUserId)
   window.__getfit = { report: () => buildReport(collectSnapshot()) }

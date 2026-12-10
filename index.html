@@ -315,15 +315,19 @@
       <p class="home-meta" id="h-meta"></p>
       <p id="h-desc"></p>
       <div id="h-strip"></div>
-      <div class="routine-list">
-        <h2 id="h-steps-title">Hoy toca</h2>
-        <div id="h-steps"></div>
-      </div>
       <div class="stats">
         <div class="stat"><b id="h-level"></b><span>Progresión</span></div>
         <div class="stat"><b class="num" id="h-jog"></b><span>Trote planeado</span></div>
         <div class="stat"><b class="num" id="h-blocks"></b><span>Bloques</span></div>
       </div>
+      <details class="routine-list" id="h-steps-box">
+        <summary>
+          <h2 id="h-steps-title">Hoy toca</h2>
+          <span class="steps-meta" id="h-steps-meta"></span>
+          <svg class="steps-chev" aria-hidden="true"><use href="#i-chev"/></svg>
+        </summary>
+        <div id="h-steps"></div>
+      </details>
       <div class="pend" id="pending-card" hidden>
         <div class="pend-copy">
           <span>Pendiente del <b id="pending-title"></b></span>
@@ -779,12 +783,7 @@
         <p class="set-help" id="profiles-status" aria-live="polite"></p>
       </div>
       <div id="profile-training" aria-labelledby="profile-training-title">
-        <h2 id="profile-training-title">Rutinas e historial</h2>
-        <h3>Rutina activa</h3>
-        <div class="glass act-list" id="profile-active-routine"></div>
-        <h3>Rutinas guardadas</h3>
-        <div class="glass act-list" id="profile-saved-routines"></div>
-        <h3>Últimas 5 sesiones</h3>
+        <h2 id="profile-training-title">Historial reciente</h2>
         <div class="glass act-list" id="profile-recent"></div>
       </div>
       <div id="profile-personal" aria-labelledby="profile-personal-title">
@@ -809,11 +808,18 @@
         </form>
       </div>
 
-      <div id="profile-training-extra" aria-labelledby="profile-training-extra-title">
-        <h2 id="profile-training-extra-title">Entrenamiento</h2>
-        <p class="set-help">Desplazamiento, partner, plan y tramos. Las rutinas viven en Biblioteca; el calendario en Semanas.</p>
 
-        <div class="eyebrow section-label">Desplazamiento</div>
+    </div>
+  </section>
+
+  <section class="screen scroll" data-screen="ajustes" aria-label="Configuración" hidden>
+    <div class="page-top">
+      <a class="back" href="#perfil"><svg aria-hidden="true"><use href="#i-back"/></svg><span>Perfil</span></a>
+    </div>
+    <h1 class="h1">Configuración</h1>
+    <p class="u-6 muted">Tema, sonido, permisos y este dispositivo. Biblioteca y Semanas están en Rutina.</p>
+
+<div class="eyebrow section-label">Desplazamiento</div>
         <div class="cust glass" id="prefs-card">
           <div class="u-23 pref-block">
             <span class="set-title" id="l-pref-commute">Desplazamiento</span>
@@ -859,13 +865,6 @@
           <p class="set-help" id="spoter-help"></p>
         </div>
 
-        <div class="eyebrow section-label">Plan activo</div>
-        <div class="ref card glow glass" id="plan-active"></div>
-
-        <div class="eyebrow section-label">Fuerza</div>
-        <p class="err" id="strength-editor-status" hidden></p>
-        <div id="strength-editor"></div>
-
         <div class="eyebrow section-label">Entre etapas</div>
         <div id="gaps-list"></div>
         <div class="u-26 glass" id="gap-add-card">
@@ -900,16 +899,7 @@
           </button>
         </div>
         <p class="u-31 set-help" id="gap-foot-help">Los textos se usan en la salida y en el resumen.</p>
-      </div>
-    </div>
-  </section>
 
-  <section class="screen scroll" data-screen="ajustes" aria-label="Configuración" hidden>
-    <div class="page-top">
-      <a class="back" href="#perfil"><svg aria-hidden="true"><use href="#i-back"/></svg><span>Perfil</span></a>
-    </div>
-    <h1 class="h1">Configuración</h1>
-    <p class="u-6 muted">Tema, sonido, permisos y este dispositivo. Biblioteca y Semanas están en Rutina; plan/partner en Perfil.</p>
 
     <div class="eyebrow section-label">Cuenta</div>
     <div class="set-card card glass" id="settings-account" hidden>

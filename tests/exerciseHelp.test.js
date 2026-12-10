@@ -317,7 +317,7 @@ test('app.js cablea ? circular, biblioteca sin cupo y prefetch', () => {
   assert.match(appSrc, /prefetchFocusHelp\(exercise\)/)
   assert.match(appSrc, /SEARCH_DEBOUNCE_MS/)
   assert.match(appSrc, /persistExerciseRef\(/)
-  assert.match(appSrc, /editorLinkHtml\(item\.exerciseRef\)/)
+  assert.doesNotMatch(appSrc, /editorLinkHtml\(/)
   assert.match(appSrc, /isPickLinked\(searchCtx\.local\.exerciseRef, searchCtx\.pick\)/)
 })
 

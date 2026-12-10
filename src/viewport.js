@@ -123,6 +123,7 @@ export function iosDeadBandPx({ screenHeight, layoutHeight, envTopPx } = {}) {
  */
 export function appFrameHeight({
   standalone,
+  isAndroid = false,
   innerHeight,
   visualHeight,
   vhHeight,
@@ -134,6 +135,12 @@ export function appFrameHeight({
 } = {}) {
   const live = [Number(innerHeight), Number(visualHeight)]
     .filter((value) => Number.isFinite(value) && value > 0)
+  // Android instalado: el marco es la vista visible. Sin vh/lvh/screen/pin,
+  // el teclado (visual más chico) no encoge el marco.
+  if (standalone && isAndroid) {
+    if (live.length === 0) return null
+    return Math.round(Math.max(...live))
+  }
   if (!standalone) {
     if (live.length === 0) return null
     return Math.round(Math.max(...live))
@@ -268,6 +275,7 @@ export function refreshTabbarClear() {
 export function applyViewport() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return
   const isIPhone = /iPhone/.test(navigator.userAgent || '')
+  const isAndroid = /Android/i.test(navigator.userAgent || '')
   const standalone = isStandalone()
   const envTopPx = measureEnvTopPx(document)
   const envBottomPx = measureEnvBottomPx(document)
@@ -279,8 +287,9 @@ export function applyViewport() {
     resetPinnedStandaloneHeight()
   }
 
-  const height = appFrameHeight({
+  let height = appFrameHeight({
     standalone,
+    isAndroid,
     innerHeight: window.innerHeight,
     visualHeight: vv?.height,
     vhHeight: units.vh,
@@ -288,11 +297,12 @@ export function applyViewport() {
     dvhHeight: units.dvh,
     screenHeight: window.screen?.height,
     envTopPx,
-    pinnedHeight: standalone ? pinnedStandaloneHeight : null,
+    pinnedHeight: standalone && !isAndroid ? pinnedStandaloneHeight : null,
   })
 
-  if (standalone && height != null) {
+  if (standalone && !isAndroid && height != null) {
     // El teclado encoge visualViewport; el pin solo sube o se resetea al rotar.
+    // En Android el marco no se ancla: es la vista visible.
     if (pinnedStandaloneHeight != null && width === pinnedStandaloneWidth) {
       height = Math.max(height, pinnedStandaloneHeight)
     }
