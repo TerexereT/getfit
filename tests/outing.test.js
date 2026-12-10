@@ -398,3 +398,62 @@ test('portada: Foto abre el selector; Portada no; custom sigue el ciclo; cuota a
   assert.match(persist, /outing-cover-error/)
   assert.match(persist, /No se pudo guardar la portada\. Se mantiene la anterior\./)
 })
+
+test('E5 jornada fuerza→cardio: fuerza primero (600 s) y cardio después (780 s)', () => {
+  const row = {
+    order: 'strength-first',
+    startedAt: 0,
+    strengthStartedAt: 0,
+    strengthEndedAt: 600_000,
+    cardioStartedAt: 600_000,
+    endedAt: 1_380_000,
+    cardio: { arrivedAt: null },
+  }
+  const stages = buildOutingTimeline(row)
+  const cardio = stages.filter((stage) => stage.kind === 'cardio')
+  assert.equal(stages[0].kind, 'strength')
+  assert.equal(stages[0].durSec, 600)
+  assert.ok(stages.findIndex((stage) => stage.kind === 'cardio') > 0)
+  assert.equal(cardio.reduce((sum, stage) => sum + stage.durSec, 0), 780)
+  assert.equal(buildOutingSummary(row).strengthSec, 600)
+  for (const stage of stages) {
+    assert.equal(stage.durSec == null || stage.durSec >= 0, true)
+  }
+})
+
+test('B3 fila vieja sin cardioStartedAt ni order sigue cardio → gap → fuerza', () => {
+  const stages = buildOutingTimeline(baseCardioStrength)
+  assert.deepEqual(stages.map((stage) => stage.kind), ['cardio', 'gap', 'strength'])
+  assert.equal(stages[0].durSec, 150)
+  assert.equal(stages[2].durSec, 420)
+  const summary = buildOutingSummary(baseCardioStrength)
+  assert.equal(summary.totalSec, 600)
+  assert.equal(summary.cardioSec, 120)
+  assert.equal(summary.strengthSec, 420)
+})
+
+test('B5 fuerza→cardio abortado al instante no da duraciones negativas', () => {
+  const row = {
+    order: 'strength-first',
+    startedAt: 0,
+    strengthStartedAt: 0,
+    strengthEndedAt: 600_000,
+    cardioStartedAt: 600_000,
+    endedAt: 600_000,
+    cardio: { mode: 'intervals', actualJogMs: 0, arrivedAt: 600_000 },
+    strength: [{ exerciseId: 'a', sets: [{ reps: 8 }] }],
+  }
+  const stages = buildOutingTimeline(row)
+  const summary = buildOutingSummary(row)
+  assert.equal(summary.strengthSec, 600)
+  assert.equal(stages[0]?.kind, 'strength')
+  assert.equal(stages[0].durSec, 600)
+  const cardio = stages.filter((stage) => stage.kind === 'cardio')
+  assert.ok(cardio.length === 0 || cardio.every((stage) => stage.durSec === 0))
+  for (const stage of stages) {
+    assert.equal(stage.durSec == null || stage.durSec >= 0, true)
+  }
+  assert.ok(summary.cardioSec >= 0)
+  assert.ok(summary.strengthSec >= 0)
+  assert.ok(summary.totalSec >= 0)
+})

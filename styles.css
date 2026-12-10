@@ -1386,7 +1386,13 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 .ex.is-await .spoter-confirm-tip { opacity: .85; margin-bottom: 6px; font-size: var(--fs-sm); }
 .ex.is-await .sets { margin-top: var(--sp-2); gap: 6px; }
 .ex.is-await .sets li { min-height: var(--tap-sm); }
-.ex h2 { margin: 0; font-size: var(--fs-phase); font-weight: 800; letter-spacing: -.02em; line-height: 1.05; }
+.ex h2 { margin: 0; font-size: var(--fs-3xl); font-weight: 800; letter-spacing: -.02em; line-height: 1.05; }
+.ex .phase-row { gap: var(--sp-1); align-items: flex-start; min-width: 0; }
+.ex .phase-copy { order: -1; min-width: 0; }
+.ex .chip.lg {
+  flex: none; width: 24px; height: 24px; min-height: 24px;
+  border-radius: var(--r-effort-sm); font-size: var(--fs-xs);
+}
 .tech { margin: 10px 0 0; font-size: var(--fs-md); line-height: 1.45; color: var(--fg); }
 .ex-meta { margin: var(--sp-3) 0 var(--sp-2); font-size: var(--fs-md); color: var(--muted); font-weight: 600; }
 .rep-stepper { display: grid; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap); gap: 10px; align-items: center; margin: var(--sp-2) 0 var(--sp-3); }

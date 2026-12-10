@@ -620,3 +620,42 @@ test('B7 editSession de la portada conserva plannedFor', () => {
   assert.equal(edited.plannedFor, plannedFor)
   assert.equal(getSession(storage, saved.id).plannedFor, plannedFor)
 })
+
+test('X4 saveSession descarta cardioStartedAt y order basura', () => {
+  const storage = memory()
+  const junk = saveSession(storage, {
+    planSnapshot: snapshotPlan(SEED_PLAN),
+    levelId: 1,
+    startedAt: 1,
+    endedAt: 2,
+    cardio: { actualJogMs: 0 },
+    strength: [],
+    feel: 'comfortable',
+    discomfort: false,
+    status: 'complete',
+    cardioStartedAt: 'x',
+    order: 'cardio-first',
+    strengthEndedAt: 'abc',
+  })
+  assert.equal('cardioStartedAt' in junk, false)
+  assert.equal('order' in junk, false)
+  assert.equal('strengthEndedAt' in junk, false)
+  const kept = saveSession(storage, {
+    planSnapshot: snapshotPlan(SEED_PLAN),
+    levelId: 1,
+    startedAt: 0,
+    endedAt: 1_380_000,
+    cardio: { actualJogMs: 0, arrivedAt: null },
+    strength: [],
+    feel: 'comfortable',
+    discomfort: false,
+    status: 'complete',
+    cardioStartedAt: 600_000,
+    strengthEndedAt: 600_000,
+    order: 'strength-first',
+  })
+  assert.equal(kept.cardioStartedAt, 600_000)
+  assert.equal(kept.strengthEndedAt, 600_000)
+  assert.equal(kept.order, 'strength-first')
+  assert.equal(kept.startedAt, 0)
+})

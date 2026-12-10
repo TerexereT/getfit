@@ -1852,6 +1852,17 @@ function closeSpoterOwnerRest(now = Date.now()) {
   writeLive()
 }
 
+function finishStrengthOrOpenSummary() {
+  if (cardioFollowsStrength()) {
+    renderStrength()
+    return
+  }
+  // Handoff fuerza→cardio: el tick del partner no debe abrir el resumen.
+  if (live.order === 'strength-first' && Number.isFinite(live.strengthEndedAt)) return
+  if (live.view !== 'fuerza') return
+  openSessionView('resumen', { replace: true })
+}
+
 function maybeFinishSpoterOwner(now = Date.now()) {
   if (!spoterOn() || !live.strength || live.view === 'resumen') return
   ensureLiveSpoter()
@@ -1859,9 +1870,7 @@ function maybeFinishSpoterOwner(now = Date.now()) {
   if (!clock || !Number.isFinite(clock.restEndsAt)) return
   if (now < clock.restEndsAt + REST_TAIL_MS) return
   closeSpoterOwnerRest(now)
-  if (spoterPeopleDone()) {
-    openSessionView('resumen', { replace: true })
-  }
+  if (spoterPeopleDone()) finishStrengthOrOpenSummary()
 }
 
 function confirmLocked() {
@@ -1939,6 +1948,8 @@ function readLive() {
     }
     if (data.rest && typeof data.rest === 'object') next.rest = data.rest
     if (Number.isFinite(data.strengthStartedAt)) next.strengthStartedAt = data.strengthStartedAt
+    if (data.order === 'strength-first') next.order = 'strength-first'
+    if (Number.isFinite(data.strengthEndedAt)) next.strengthEndedAt = data.strengthEndedAt
     if (Array.isArray(data.gapsRun)) next.gapsRun = data.gapsRun
     if (data.spoter != null) next.spoter = data.spoter
     if (Number.isFinite(data.setStartedAt)) next.setStartedAt = data.setStartedAt
@@ -2159,7 +2170,7 @@ function afterRestAdvance() {
   if (spoterOn()) ensureLiveSpoter()
   ensureStrengthFocus()
   if (spoterPeopleDone()) {
-    openSessionView('resumen', { replace: true })
+    finishStrengthOrOpenSummary()
     return
   }
   renderStrength()
@@ -2608,35 +2619,42 @@ function gapSeconds(gap) {
 }
 
 function strengthSeconds(row) {
-  if (Number.isFinite(row?.strengthStartedAt) && Number.isFinite(row?.endedAt)) {
-    return Math.max(0, (row.endedAt - row.strengthStartedAt) / 1000)
+  const start = row?.strengthStartedAt
+  const end = Number.isFinite(row?.strengthEndedAt) ? row.strengthEndedAt : row?.endedAt
+  if (Number.isFinite(start) && Number.isFinite(end)) {
+    return Math.max(0, (end - start) / 1000)
   }
   return 0
 }
 
 function effortSegments(row) {
-  const parts = []
+  const cardio = []
+  const gaps = []
+  const strength = []
   const strengthOnly = sessionIsStrengthOnly(row)
   if (!strengthOnly) {
     for (const phase of cardioPhases(row)) {
-      if (phase.sec > 0) parts.push({ effort: phase.effort, sec: phase.sec })
+      if (phase.sec > 0) cardio.push({ effort: phase.effort, sec: phase.sec })
     }
   }
   for (const gap of Array.isArray(row?.gapsRun) ? row.gapsRun : []) {
     const sec = gapSeconds(gap)
-    if (sec > 0) parts.push({ effort: 1, sec })
+    if (sec > 0) gaps.push({ effort: 1, sec })
   }
   const hasStrength = strengthOnly
     || (Array.isArray(row?.strength) && row.strength.length > 0)
     || Number.isFinite(row?.strengthStartedAt)
   if (hasStrength) {
     const sec = strengthSeconds(row)
-    if (sec > 0) parts.push({ effort: 7, sec })
-    else if (strengthOnly && parts.length === 0) {
+    if (sec > 0) strength.push({ effort: 7, sec })
+    else if (strengthOnly && cardio.length === 0 && gaps.length === 0) {
       const fallback = outingDurationSec(row)
-      if (fallback > 0) parts.push({ effort: 7, sec: fallback })
+      if (fallback > 0) strength.push({ effort: 7, sec: fallback })
     }
   }
+  const parts = row?.order === 'strength-first'
+    ? [...strength, ...cardio, ...gaps]
+    : [...cardio, ...gaps, ...strength]
   if (parts.length === 0) {
     const sec = outingDurationSec(row)
     if (sec > 0) parts.push({ effort: strengthOnly ? 7 : 2, sec })
@@ -2680,8 +2698,12 @@ function fillSummaryResult() {
   const cardio = cardioOf(routine)
   const strengthOnly = sessionIsStrengthOnly(sessionState)
   const started = sessionState.startedAt
-  const totalSec = Number.isFinite(started)
-    ? Math.max(0, Math.floor((Date.now() - started) / 1000))
+  const strengthFirstDone = live.order === 'strength-first' && Number.isFinite(live.strengthEndedAt)
+  const journeyStart = strengthFirstDone && Number.isFinite(live.strengthStartedAt)
+    ? live.strengthStartedAt
+    : started
+  const totalSec = Number.isFinite(journeyStart)
+    ? Math.max(0, Math.floor((Date.now() - journeyStart) / 1000))
     : Math.floor((sessionState.actualJogMs || 0) / 1000)
   const jogSec = Math.floor((sessionState.actualJogMs || 0) / 1000)
   const levelId = sessionState.planSnapshot?.levelId
@@ -2695,11 +2717,14 @@ function fillSummaryResult() {
       actualJogMs: sessionState.actualJogMs,
       arrivedAt: sessionState.arrivedAt,
     },
-    startedAt: sessionState.startedAt,
+    startedAt: journeyStart,
     endedAt: Date.now(),
     pausedTotalMs: sessionState.pausedTotalMs,
     skippedMs: sessionState.skippedMs,
     strengthStartedAt: live.strengthStartedAt,
+    ...(strengthFirstDone ? { strengthEndedAt: live.strengthEndedAt } : {}),
+    ...(strengthFirstDone && Number.isFinite(started) ? { cardioStartedAt: started } : {}),
+    ...(strengthFirstDone ? { order: 'strength-first' } : {}),
     strength: countedStrength(live.strength),
     gapsRun: live.gapsRun || [],
   }
@@ -5489,6 +5514,7 @@ function tileButton(label, icon, stop, onClick) {
 
 function arriveControlLabel() {
   const view = outingView()
+  if (live.order === 'strength-first' && Number.isFinite(live.strengthEndedAt)) return view.arriveLabel
   if (hasStrengthPart(store.get(sessionState?.routineId)) && view.hidden) return 'Pasar a fuerza'
   return view.arriveLabel
 }
@@ -5669,6 +5695,7 @@ function tickUI() {
   const onHoy = Boolean(document.querySelector('[data-screen="hoy"]:not([hidden])'))
   if (onHoy) paintResumeCard()
   if (sessionState.mode === 'strength-only') return
+  if (cardioFollowsStrength()) return
   const routine = currentRoutine()
   if (!routine) {
     finishSession()
@@ -5841,7 +5868,12 @@ function showWakeBanner() {
   el('banners').append(wakeBanner)
 }
 
+function cardioFollowsStrength() {
+  return live.order === 'strength-first' && !Number.isFinite(live.strengthEndedAt)
+}
+
 function inCardioPhase() {
+  if (cardioFollowsStrength()) return false
   return Boolean(
     sessionState &&
     sessionState.pausedAt == null &&
@@ -5895,8 +5927,24 @@ function beginRun(mode, routine) {
   live.spoter = null
   live.bro = null
   live.broSavedId = null
+  delete live.order
+  delete live.strengthEndedAt
   if (mode === 'strength-only') {
     const now = Date.now()
+    live.view = 'fuerza'
+    live.strengthStartedAt = now
+    live.setStartedAt = now
+    if (spoterOn()) ensureLiveSpoter()
+    writeLive()
+    writeSession(sessionState)
+    resetRunChrome()
+    setLocked(false)
+    clearBanners()
+    goToStrength()
+    return
+  }
+  if (mode === 'intervals' && orderOf(dayRoutine) === 'strength-first') {
+    live.order = 'strength-first'
     live.view = 'fuerza'
     live.strengthStartedAt = now
     live.setStartedAt = now
@@ -5975,6 +6023,17 @@ function arriveSession() {
   clearTestTimers(true)
   const arrivedAt = sessionState.arrivedAt
   const lib = store.get(sessionState.routineId)
+  if (live.order === 'strength-first' && Number.isFinite(live.strengthEndedAt)) {
+    live.pendingGap = null
+    writeLive()
+    stopLoops()
+    setLocked(false)
+    clearBanners()
+    clearAudioWatch()
+    Promise.resolve(releaseWakeLock()).catch(() => {})
+    openSessionView('resumen', { replace: true })
+    return
+  }
   if (!hasStrengthPart(lib)) {
     live.strengthStartedAt = arrivedAt
     live.setStartedAt = arrivedAt
@@ -6130,6 +6189,27 @@ function goToStrength() {
   openSessionView('fuerza', { replace: true })
 }
 
+function startCardioAfterStrength() {
+  if (!sessionState) return
+  const now = Date.now()
+  clearRest()
+  clearSpoterTick()
+  live.strengthEndedAt = now
+  live.view = 'curso'
+  sessionState = session.rebase(sessionState, now)
+  writeLive()
+  writeSession(sessionState)
+  resetRunChrome()
+  setLocked(false)
+  clearBanners()
+  armAudio(store.getSettings().audioMode)
+  askWake()
+  watchAudioAfterStart()
+  startLoops()
+  openSessionView('curso', { replace: true })
+  el('run-controls').querySelector('.go')?.focus()
+}
+
 function pauseSession() {
   if (!sessionState || sessionState.pausedAt != null) return
   sessionState = session.pause(sessionState, Date.now())
@@ -6201,7 +6281,8 @@ function paintStopToStrength() {
   if (!button) return
   const view = live.view
   const inCardio = sessionState?.mode !== 'strength-only' && (view === 'curso' || view === 'traslado')
-  button.hidden = !(inCardio && hasStrengthPart(store.get(sessionState?.routineId)))
+  const strengthAhead = !(live.order === 'strength-first' && Number.isFinite(live.strengthEndedAt))
+  button.hidden = !(inCardio && strengthAhead && hasStrengthPart(store.get(sessionState?.routineId)))
 }
 
 function askStopSession() {
@@ -6300,6 +6381,7 @@ function onVisible() {
     if (live.view !== 'resumen') askWake()
     if (sessionState.mode === 'strength-only') return
   }
+  if (cardioFollowsStrength()) return
   askWake()
   const routine = currentRoutine()
   if (routine && audioReady && sessionState.pausedAt == null) {
@@ -6343,6 +6425,10 @@ function restoreOrRoute() {
   if (restored.mode === 'strength-only') {
     const view = live.view === 'resumen' ? 'resumen' : 'fuerza'
     openSessionView(view, { replace: true })
+    return
+  }
+  if (live.order === 'strength-first' && !Number.isFinite(live.strengthEndedAt) && live.view !== 'resumen') {
+    openSessionView('fuerza', { replace: true })
     return
   }
   if (live.view === 'fuerza' || live.view === 'resumen' || live.view === 'traslado') {
@@ -6542,6 +6628,17 @@ function registerServiceWorker() {
   window.addEventListener('pageshow', () => { void checkForUpdate() })
 }
 
+function paintFuerzaDone(button) {
+  if (!button) return
+  const follow = cardioFollowsStrength()
+  const label = follow ? 'Seguir con cardio' : 'Ir al resumen'
+  const icon = follow ? 'i-runner' : 'i-check'
+  const sig = `${icon}|${label}`
+  if (button.dataset.sig === sig) return
+  button.dataset.sig = sig
+  button.replaceChildren(svgIcon(icon), document.createTextNode(label))
+}
+
 function renderStrength() {
   const host = el('fuerza-list')
   if (!host) return
@@ -6561,12 +6658,18 @@ function renderStrength() {
     : Math.min(Math.max(0, live.focusIndex), Math.max(0, total - 1))
   const exercise = exercises[index]
   const ownerPending = personExerciseIndex(live.strength, 0)
+  const followCardio = cardioFollowsStrength()
   setText(
     el('fuerza-progress'),
-    spoterPeopleDone() ? 'Listo · ir al resumen' : `Ejercicio ${index + 1} de ${total}`,
+    spoterPeopleDone()
+      ? (followCardio ? 'Listo · seguir con cardio' : 'Listo · ir al resumen')
+      : `Ejercicio ${index + 1} de ${total}`,
   )
   const doneBtn = el('fuerza-done')
-  if (doneBtn) doneBtn.hidden = ownerPending >= 0
+  if (doneBtn) {
+    doneBtn.hidden = ownerPending >= 0
+    paintFuerzaDone(doneBtn)
+  }
   host.replaceChildren()
   paintSpoterAdd()
   if (!exercise) return
@@ -6788,7 +6891,7 @@ function strengthCard(exercise, options = {}) {
     if (who === activeUserId) ensureStrengthFocus()
     writeLive()
     if (spoterPeopleDone()) {
-      openSessionView('resumen', { replace: true })
+      finishStrengthOrOpenSummary()
       return
     }
     renderStrength()
@@ -7022,10 +7125,13 @@ function saveSpoterSession() {
     users: listUsers(localStorage),
   })
   if (!broId) return false
+  const broStartedAt = live.order === 'strength-first' && Number.isFinite(live.strengthStartedAt)
+    ? live.strengthStartedAt
+    : (sessionState?.startedAt ?? live.strengthStartedAt)
   const payload = broSessionPayload({
     bro: live.bro,
     planSnapshot: sessionState?.planSnapshot,
-    startedAt: sessionState?.startedAt ?? live.strengthStartedAt,
+    startedAt: broStartedAt,
     endedAt: Date.now(),
     marks: collectSpoterMarks(),
   })
@@ -7133,8 +7239,12 @@ function saveCurrentSession() {
   if (cfg.broCanSave && !live.broSavedId) saveSpoterSession()
   const feel = document.querySelector('input[name="feel"]:checked')?.value || 'comfortable'
   const hurt = document.querySelector('input[name="hurt"]:checked')?.value === 'yes'
+  const strengthFirstDone = live.order === 'strength-first' && Number.isFinite(live.strengthEndedAt)
+  const journeyStart = strengthFirstDone && Number.isFinite(live.strengthStartedAt)
+    ? live.strengthStartedAt
+    : sessionState.startedAt
   persistHistory(localStorage, {
-    startedAt: sessionState.startedAt,
+    startedAt: journeyStart,
     endedAt: Date.now(),
     pausedTotalMs: sessionState.pausedTotalMs,
     skippedMs: sessionState.skippedMs,
@@ -7149,6 +7259,11 @@ function saveCurrentSession() {
     },
     strength: countedStrength(live.strength),
     strengthStartedAt: live.strengthStartedAt,
+    ...(strengthFirstDone ? { strengthEndedAt: live.strengthEndedAt } : {}),
+    ...(strengthFirstDone && Number.isFinite(sessionState.startedAt)
+      ? { cardioStartedAt: sessionState.startedAt }
+      : {}),
+    ...(strengthFirstDone ? { order: 'strength-first' } : {}),
     gapsRun: live.gapsRun || [],
     spoterMarks: collectSpoterMarks(),
     feel,
@@ -8551,6 +8666,10 @@ function boot() {
   el('traslado-stop')?.addEventListener('click', askStopSession)
   el('fuerza-done')?.addEventListener('click', () => {
     clearRest()
+    if (live.order === 'strength-first' && !Number.isFinite(live.strengthEndedAt)) {
+      startCardioAfterStrength()
+      return
+    }
     openSessionView('resumen', { replace: true })
   })
   el('save-session')?.addEventListener('click', saveCurrentSession)

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { start, pause, resume, elapsed, serialize, restore, skipSegment, arrive } from '../src/session.js'
+import { start, pause, resume, elapsed, serialize, restore, skipSegment, arrive, rebase } from '../src/session.js'
 import { SEED_ROUTINES, buildTimeline, positionAt } from '../src/routine.js'
 
 const s1 = SEED_ROUTINES.find((routine) => routine.id === 's1')
@@ -107,4 +107,30 @@ test('E3 plannedFor que no es string queda en null', () => {
   const started = start('level-1', 1000, { plannedFor: 5 })
   assert.equal(started.plannedFor, null)
   assert.equal(restore(serialize(started)).plannedFor, null)
+})
+
+test('E4 rebase reinicia el reloj y conserva rutina, modo y snapshot', () => {
+  const snap = { version: 1, levelId: 2 }
+  const state = {
+    ...start('s1', 1000, { mode: 'intervals', planSnapshot: snap }),
+    pausedAt: 4000,
+    pausedTotalMs: 900,
+    skippedMs: 40,
+    phaseLog: [{ kind: 'jog', actualMs: 1000, endedBy: 'complete' }],
+    arrivedAt: 8000,
+    actualJogMs: 12000,
+  }
+  const next = rebase(state, 5000)
+  assert.equal(next.startedAt, 5000)
+  assert.equal(next.pausedAt, null)
+  assert.equal(next.pausedTotalMs, 0)
+  assert.equal(next.skippedMs, 0)
+  assert.deepEqual(next.phaseLog, [])
+  assert.equal(next.arrivedAt, null)
+  assert.equal(next.actualJogMs, 0)
+  assert.equal(next.routineId, 's1')
+  assert.equal(next.mode, 'intervals')
+  assert.equal(next.planSnapshot, snap)
+  assert.equal(state.pausedTotalMs, 900)
+  assert.notEqual(next, state)
 })
