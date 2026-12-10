@@ -8,14 +8,19 @@ import { createHash } from 'node:crypto'
 export const IMAGE_BASE = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/'
 export const UPSTREAM_BASE = 'https://api.exerciseapi.dev/v1'
 export const USER_AGENT = 'getfit-sync/1.0'
-export const PAGE_LIMIT = 100
-export const PAGE_PAUSE_MS = 1100
-export const APPLY_BATCH = 50
+export const REQUEST_PAUSE_MS = 1100
+export const APPLY_BATCH = 10
+export const BASE_BATCH = 100
+/** Peticiones por corrida. La cuenta Free permite 100 al día y 200 ejercicios distintos cada 30. */
+export const DUE_LIMIT = 60
+/** Fallos seguidos (5xx, red, JSON) antes de dar la corrida por perdida. */
+export const MAX_CONSECUTIVE_FAILURES = 3
 export const UPSTREAM_TIMEOUT_MS = 20_000
 /** Presupuesto de pared que pide el plan. El corte es antes, para dejar sitio al timeout. */
 export const SYNC_BUDGET_MS = 120_000
 export const SYNC_CUTOFF_MS = 95_000
-export const SKIP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+/** free-exercise-db (Unlicense, dominio público), fijado a un commit. */
+export const BASE_DATA_URL = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/1932bd844ae839ec2d9bcdc95be43f49636ee0d4/dist/exercises.json'
 export const EXERCISE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$/
 export const VIDEO_FIELDS = Object.freeze(['url', 'aspectRatio', 'durationSeconds', 'generatedAt'])
 export const MUSCLE_GROUPS = Object.freeze([
@@ -32,10 +37,27 @@ export const MUSCLE_GROUPS = Object.freeze([
 ])
 
 /**
- * Unión live de la Fase 1: 50 primaryMuscles + 6 que solo aparecen como secundarios.
+ * Unión live de la Fase 1: 50 primaryMuscles + 6 que solo aparecen como secundarios,
+ * más los nombres genéricos que usa free-exercise-db.
  * Un nombre que no está acá cae en `other` (no se inventa un grupo nuevo).
  */
 export const MUSCLE_GROUP_OF = Object.freeze({
+  chest: 'chest',
+  lats: 'back',
+  'lower back': 'back',
+  'middle back': 'back',
+  traps: 'back',
+  shoulders: 'shoulders',
+  biceps: 'arms',
+  forearms: 'arms',
+  triceps: 'arms',
+  abdominals: 'core',
+  abductors: 'legs',
+  adductors: 'legs',
+  glutes: 'glutes',
+  calves: 'calves',
+  neck: 'neck',
+
   'pectoralis major clavicular head': 'chest',
   'pectoralis major sternal head': 'chest',
   'pectoralis minor': 'chest',
@@ -309,25 +331,40 @@ export function mapApiExercise(raw, es = null) {
   return item
 }
 
-export function mapApiPage(rows, esById = {}) {
-  const items = []
-  const seen = new Set()
-  let omitted = 0
-  for (const raw of Array.isArray(rows) ? rows : []) {
-    const id = raw && typeof raw === 'object' ? raw.id : null
-    const es = id != null && esById && Object.prototype.hasOwnProperty.call(esById, id)
-      ? esById[id]
-      : null
-    const item = mapApiExercise(raw, es)
-    if (!item) {
-      omitted += 1
-      continue
-    }
-    if (seen.has(item.providerExerciseId)) continue
-    seen.add(item.providerExerciseId)
-    items.push(item)
-  }
-  return { items, omitted }
+/** Valores de free-exercise-db que el proveedor nombra distinto: se usan los de los filtros. */
+const BASE_CATEGORY = { cardio: 'conditioning' }
+const BASE_LEVEL = { expert: 'advanced' }
+const BASE_EQUIPMENT = {
+  kettlebells: 'kettlebell',
+  bands: 'resistance band',
+  'e-z curl bar': 'ez curl bar',
+  'foam roll': 'foam roller',
+}
+
+/**
+ * Fila de free-exercise-db con la forma de mapApiExercise. Solo toma sus campos:
+ * nada de lo que es propio del proveedor (overview, tips, videos…).
+ */
+export function mapBaseExercise(raw, es = null) {
+  if (!raw || typeof raw !== 'object') return null
+  const item = mapApiExercise({
+    id: raw.id,
+    name: raw.name,
+    category: BASE_CATEGORY[raw.category] ?? raw.category,
+    level: BASE_LEVEL[raw.level] ?? raw.level,
+    force: raw.force,
+    mechanic: raw.mechanic,
+    equipment: BASE_EQUIPMENT[raw.equipment] ?? raw.equipment,
+    primaryMuscles: raw.primaryMuscles,
+    secondaryMuscles: raw.secondaryMuscles,
+    instructions: raw.instructions,
+    images: raw.images,
+  }, es)
+  return item ? { ...item, contentSource: 'base' } : null
+}
+
+function esFor(esById, id) {
+  return esById && Object.prototype.hasOwnProperty.call(esById, id) ? esById[id] : null
 }
 
 function json(status, body, extra) {
@@ -345,22 +382,6 @@ function sanitize(err) {
   return msg.replace(/bearer\s+\S+/gi, 'bearer [redacted]').slice(0, 300)
 }
 
-function readDataVersion(body) {
-  if (!body || typeof body !== 'object') return null
-  const top = body.dataVersion
-  const nested = body.data && typeof body.data === 'object' ? body.data.dataVersion : null
-  const value = typeof top === 'string' && top.trim() ? top.trim() : nested
-  return typeof value === 'string' && value.trim() ? value.trim() : null
-}
-
-function readTotal(body) {
-  if (!body || typeof body !== 'object') return null
-  const total = body.total
-  if (typeof total === 'number' && Number.isFinite(total)) return total
-  if (typeof total === 'string' && /^\d+$/.test(total)) return Number(total)
-  return null
-}
-
 async function readJson(res) {
   const text = await res.text()
   if (!text) return null
@@ -371,18 +392,9 @@ async function readJson(res) {
   }
 }
 
-async function upstreamError(res) {
-  const body = await readJson(res)
+function readError(body, status) {
   const code = body?.error?.code || body?.code || ''
-  return code ? `${res.status} ${code}` : String(res.status)
-}
-
-function exercisesUrl(offset) {
-  const query = new URLSearchParams({
-    limit: String(PAGE_LIMIT),
-    offset: String(offset),
-  })
-  return `${UPSTREAM_BASE}/exercises?${query}`
+  return code ? `${status} ${code}` : String(status)
 }
 
 async function apiGet(url, deps) {
@@ -397,16 +409,126 @@ async function apiGet(url, deps) {
   })
 }
 
-function runStamp(run, now) {
-  const stamp = run?.finished_at || run?.started_at || null
-  if (!stamp) return null
-  const ms = Date.parse(stamp)
-  return Number.isFinite(ms) ? now - ms : null
+function summary(status, acc) {
+  return {
+    status,
+    pages: 0,
+    inserted: acc.inserted,
+    updated: acc.updated,
+    unchanged: acc.unchanged,
+    retired: 0,
+    skipped: acc.omitted,
+    apiRequests: acc.apiRequests,
+  }
+}
+
+/** Carga free-exercise-db en exercise_base. No usa la key ni gasta cupo. */
+async function loadBase(deps, acc) {
+  const res = await deps.fetch(BASE_DATA_URL, {
+    method: 'GET',
+    headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
+    signal: AbortSignal.timeout(deps.timeoutMs ?? UPSTREAM_TIMEOUT_MS),
+  })
+  if (!res.ok) return { error: `BASE_${res.status}` }
+  const rows = await readJson(res)
+  if (!Array.isArray(rows)) return { error: 'BASE_BAD_JSON' }
+
+  const items = []
+  for (const raw of rows) {
+    const es = esFor(deps.es, raw?.id)
+    const item = es ? mapBaseExercise(raw, es) : null
+    if (item) items.push(item)
+    else acc.omitted += 1
+  }
+  if (items.length === 0) return { error: 'NO_EXERCISES' }
+
+  for (const batch of chunk(items, BASE_BATCH)) {
+    const loaded = await deps.db.loadBase(batch)
+    acc.inserted += Number(loaded?.loaded) || 0
+  }
+  return { status: 'ok' }
 }
 
 /**
- * POST de la función. 401 no escribe fila. 403/429 y el corte por tiempo no retiran.
- * La fila `ok` se cierra antes de `gf_catalog_purge_stale`.
+ * Refresca por id los fijados que están por vencer o ya vencieron.
+ * Lo traído se aplica aunque la corrida termine mal.
+ */
+async function refreshDue(deps, acc, startedAt, now) {
+  if (!deps.apiKey) return { error: 'MISSING_API_KEY', httpStatus: 500 }
+
+  await deps.db.pinsRefresh()
+  const ids = await deps.db.due(DUE_LIMIT)
+  if (ids.length === 0) return { status: 'skipped' }
+
+  let buffer = []
+  const flush = async () => {
+    if (buffer.length === 0) return
+    const applied = await deps.db.apply(buffer)
+    buffer = []
+    acc.inserted += Number(applied?.inserted) || 0
+    acc.updated += Number(applied?.updated) || 0
+    acc.unchanged += Number(applied?.unchanged) || 0
+  }
+  const stop = async (result) => {
+    await flush()
+    return result
+  }
+
+  let failures = 0
+  let quotaError = null
+  for (const id of ids) {
+    const pause = acc.apiRequests > 0 ? REQUEST_PAUSE_MS : 0
+    if (now() + pause - startedAt >= SYNC_CUTOFF_MS) return stop(quotaError ? { error: quotaError } : { status: 'partial' })
+    if (pause) await deps.sleep(pause)
+
+    acc.apiRequests += 1
+    let res = null
+    let body = null
+    try {
+      res = await apiGet(`${UPSTREAM_BASE}/exercises/${encodeURIComponent(id)}`, deps)
+      body = await readJson(res)
+    } catch {
+      /* red o timeout: cuenta como fallo */
+    }
+
+    // El tope de ejercicios distintos es por id: los ya vistos siguen cargando.
+    if (res?.status === 403 && body?.error?.code === 'FREE_CATALOG_LIMIT_REACHED') {
+      quotaError = readError(body, res.status)
+      acc.omitted += 1
+      failures = 0
+      continue
+    }
+    // Límite de peticiones o key: insistir solo gasta peticiones.
+    if (res && (res.status === 401 || res.status === 403 || res.status === 429)) {
+      return stop({ error: readError(body, res.status) })
+    }
+    // No existe o responde otro ejercicio: es de ese id, no del servicio.
+    if (res?.status === 404 || (res?.ok && body?.data?.id && body.data.id !== id)) {
+      acc.omitted += 1
+      failures = 0
+      continue
+    }
+
+    const item = res?.ok && body?.data ? mapApiExercise(body.data, esFor(deps.es, id)) : null
+    if (!item) {
+      acc.omitted += 1
+      failures += 1
+      if (failures >= MAX_CONSECUTIVE_FAILURES) {
+        return stop({ error: res && !res.ok ? readError(body, res.status) : 'UPSTREAM_UNAVAILABLE' })
+      }
+      continue
+    }
+    failures = 0
+    buffer.push(item)
+    if (buffer.length >= APPLY_BATCH) await flush()
+  }
+  return stop(quotaError ? { error: quotaError } : { status: 'ok' })
+}
+
+/**
+ * POST de la función. 401 no escribe fila.
+ * Sin `action` refresca los fijados; con `action=load-base` carga la base libre.
+ * El vencimiento no pasa por acá: es `gf_catalog_expire` en pg_cron.
  */
 export async function handleSyncRequest(req, deps) {
   if (!req || req.method !== 'POST') {
@@ -418,17 +540,19 @@ export async function handleSyncRequest(req, deps) {
     return json(401, { error: { code: 'UNAUTHORIZED', message: 'Token inválido' } })
   }
 
-  const url = new URL(req.url)
-  const force = url.searchParams.get('force') === '1'
+  const action = new URL(req.url).searchParams.get('action')
+  if (action && action !== 'load-base') {
+    return json(400, { error: { code: 'UNKNOWN_ACTION', message: 'Acción desconocida' } })
+  }
+
   const now = () => (typeof deps.now === 'function' ? deps.now() : Date.now())
   const startedAt = now()
-  const startedIso = new Date(startedAt).toISOString()
 
   let runId
   try {
     const row = await deps.db.insertRun({
       status: 'running',
-      started_at: startedIso,
+      started_at: new Date(startedAt).toISOString(),
       pages: 0,
       inserted: 0,
       updated: 0,
@@ -443,180 +567,35 @@ export async function handleSyncRequest(req, deps) {
     return json(500, { status: 'error', error: sanitize(err) })
   }
 
-  const acc = {
-    pages: 0,
-    inserted: 0,
-    updated: 0,
-    unchanged: 0,
-    omitted: 0,
-    apiRequests: 0,
-    seen: [],
-    dataVersion: null,
-  }
-  const seen = new Set()
-
-  const close = async (patch) => {
-    const finished = new Date(now()).toISOString()
-    await deps.db.updateRun(runId, {
-      finished_at: finished,
-      data_version: acc.dataVersion,
-      pages: acc.pages,
-      inserted: acc.inserted,
-      updated: acc.updated,
-      unchanged: acc.unchanged,
-      retired: 0,
-      skipped: acc.omitted,
-      api_requests: acc.apiRequests,
-      error: null,
-      ...patch,
-    })
-  }
-
-  const fail = async (error, httpStatus = 502) => {
-    try {
-      await close({ status: 'error', error, retired: 0 })
-    } catch {
-      /* la fila puede quedar en running si la DB cayó */
-    }
-    return json(httpStatus, {
-      status: 'error',
-      error,
-      pages: acc.pages,
-      inserted: acc.inserted,
-      updated: acc.updated,
-      unchanged: acc.unchanged,
-      retired: 0,
-      skipped: acc.omitted,
-      apiRequests: acc.apiRequests,
-    })
-  }
-
-  try {
-    if (!deps.apiKey) return await fail('MISSING_API_KEY', 500)
-
-    acc.apiRequests += 1
-    let statsRes
-    try {
-      statsRes = await apiGet(`${UPSTREAM_BASE}/stats`, deps)
-    } catch {
-      return await fail('UPSTREAM_UNAVAILABLE')
-    }
-    if (statsRes.status === 403 || statsRes.status === 429 || !statsRes.ok) {
-      return await fail(await upstreamError(statsRes))
-    }
-    const statsBody = await readJson(statsRes)
-    if (!statsBody) return await fail('BAD_JSON')
-    acc.dataVersion = readDataVersion(statsBody)
-
-    if (!force && acc.dataVersion) {
-      const last = await deps.db.lastOkRun()
-      const age = runStamp(last, now())
-      if (last && last.data_version === acc.dataVersion && age != null && age >= 0 && age < SKIP_WINDOW_MS) {
-        await close({ status: 'skipped', error: null })
-        return json(200, {
-          status: 'skipped',
-          dataVersion: acc.dataVersion,
-          apiRequests: acc.apiRequests,
-          pages: 0,
-        })
-      }
-    }
-
-    let offset = 0
-    let total = null
-    while (true) {
-      if (now() - startedAt >= SYNC_CUTOFF_MS) {
-        await close({ status: 'partial', error: null, retired: 0 })
-        return json(200, summary('partial', acc))
-      }
-      if (acc.pages > 0) {
-        if (now() + PAGE_PAUSE_MS - startedAt >= SYNC_CUTOFF_MS) {
-          await close({ status: 'partial', error: null, retired: 0 })
-          return json(200, summary('partial', acc))
-        }
-        await deps.sleep(PAGE_PAUSE_MS)
-      }
-
-      acc.apiRequests += 1
-      let pageRes
-      try {
-        pageRes = await apiGet(exercisesUrl(offset), deps)
-      } catch {
-        return await fail('UPSTREAM_UNAVAILABLE')
-      }
-      if (pageRes.status === 403 || pageRes.status === 429 || !pageRes.ok) {
-        return await fail(await upstreamError(pageRes))
-      }
-      const pageBody = await readJson(pageRes)
-      if (!pageBody || !Array.isArray(pageBody.data)) return await fail('BAD_PAGE')
-      const pageTotal = readTotal(pageBody)
-      if (pageTotal == null) return await fail('BAD_PAGE')
-      total = pageTotal
-      if (total === 0) return await fail('EMPTY_CATALOG')
-      if (pageBody.data.length === 0) {
-        if (offset < total) return await fail('SHORT_PAGE')
-        break
-      }
-
-      const mapped = mapApiPage(pageBody.data, deps.es ?? {})
-      acc.omitted += mapped.omitted
-      const fresh = []
-      for (const item of mapped.items) {
-        if (seen.has(item.providerExerciseId)) continue
-        seen.add(item.providerExerciseId)
-        fresh.push(item)
-        acc.seen.push(item.providerExerciseId)
-      }
-      for (const batch of chunk(fresh, APPLY_BATCH)) {
-        const applied = await deps.db.apply(batch)
-        acc.inserted += Number(applied?.inserted) || 0
-        acc.updated += Number(applied?.updated) || 0
-        acc.unchanged += Number(applied?.unchanged) || 0
-      }
-      acc.pages += 1
-      // Cubierto = offset de esta página + filas recibidas (no PAGE_LIMIT).
-      // Si la página es corta y aún no llegamos a total → SHORT_PAGE, sin retire.
-      const coveredEnd = offset + pageBody.data.length
-      offset += PAGE_LIMIT
-      if (coveredEnd >= total) break
-      if (pageBody.data.length < PAGE_LIMIT) return await fail('SHORT_PAGE')
-    }
-
-    if (acc.seen.length === 0) return await fail('NO_EXERCISES')
-
-    const retiredRow = await deps.db.retire(acc.seen)
-    const retired = Number(retiredRow?.retired) || 0
-    await close({ status: 'ok', retired, error: null })
-    let purgeError = null
-    try {
-      await deps.db.purgeStale()
-    } catch (err) {
-      purgeError = sanitize(err)
-      try {
-        await deps.db.updateRun(runId, { error: purgeError })
-      } catch {
-        /* la fila ok ya existe; el purge falló al anotarse */
-      }
-    }
-    const body = { ...summary('ok', acc), retired }
-    if (purgeError) body.purgeError = purgeError
-    return json(200, body)
-  } catch (err) {
-    return await fail(sanitize(err))
-  }
-}
-
-function summary(status, acc) {
-  return {
+  const acc = { inserted: 0, updated: 0, unchanged: 0, omitted: 0, apiRequests: 0 }
+  const close = (status, error = null) => deps.db.updateRun(runId, {
     status,
-    dataVersion: acc.dataVersion,
-    pages: acc.pages,
+    error,
+    finished_at: new Date(now()).toISOString(),
     inserted: acc.inserted,
     updated: acc.updated,
     unchanged: acc.unchanged,
-    retired: 0,
     skipped: acc.omitted,
-    apiRequests: acc.apiRequests,
+    api_requests: acc.apiRequests,
+  })
+  const fail = async (error, httpStatus = 502) => {
+    try {
+      await close('error', error)
+    } catch {
+      /* la fila puede quedar en running si la DB cayó */
+    }
+    return json(httpStatus, { ...summary('error', acc), error })
+  }
+
+  try {
+    const result = action === 'load-base'
+      ? await loadBase(deps, acc)
+      : await refreshDue(deps, acc, startedAt, now)
+    if (result.error) return await fail(result.error, result.httpStatus)
+    await close(result.status)
+    return json(200, summary(result.status, acc))
+  } catch (err) {
+    return await fail(sanitize(err))
   }
 }
 
@@ -662,10 +641,10 @@ export function createServiceDb(supabaseUrl, serviceKey, fetchImpl = globalThis.
     return {
       insertRun: fail,
       updateRun: fail,
-      lastOkRun: fail,
       apply: fail,
-      retire: fail,
-      purgeStale: fail,
+      loadBase: fail,
+      pinsRefresh: fail,
+      due: fail,
     }
   }
 
@@ -689,17 +668,6 @@ export function createServiceDb(supabaseUrl, serviceKey, fetchImpl = globalThis.
         { Prefer: 'return=minimal' },
       )
     },
-    async lastOkRun() {
-      const data = await rest(
-        fetchImpl,
-        base,
-        key,
-        'GET',
-        '/rest/v1/exercise_sync_runs?status=eq.ok&select=data_version,finished_at,started_at&order=finished_at.desc.nullslast&limit=1',
-      )
-      if (!Array.isArray(data) || !data[0]) return null
-      return data[0]
-    },
     async apply(items) {
       const data = await rest(fetchImpl, base, key, 'POST', '/rest/v1/rpc/gf_catalog_apply', { p_items: items })
       return {
@@ -708,14 +676,17 @@ export function createServiceDb(supabaseUrl, serviceKey, fetchImpl = globalThis.
         unchanged: Number(data?.unchanged) || 0,
       }
     },
-    async retire(keepIds) {
-      const data = await rest(fetchImpl, base, key, 'POST', '/rest/v1/rpc/gf_catalog_retire', {
-        p_keep_ids: keepIds,
-      })
-      return { retired: Number(data?.retired) || 0 }
+    async loadBase(items) {
+      const data = await rest(fetchImpl, base, key, 'POST', '/rest/v1/rpc/gf_catalog_load_base', { p_items: items })
+      return { loaded: Number(data?.loaded) || 0 }
     },
-    async purgeStale() {
-      return rest(fetchImpl, base, key, 'POST', '/rest/v1/rpc/gf_catalog_purge_stale', {})
+    async pinsRefresh() {
+      const data = await rest(fetchImpl, base, key, 'POST', '/rest/v1/rpc/gf_catalog_pins_refresh', {})
+      return { added: Number(data?.added) || 0 }
+    },
+    async due(limit) {
+      const data = await rest(fetchImpl, base, key, 'POST', '/rest/v1/rpc/gf_catalog_due', { p_limit: limit })
+      return Array.isArray(data) ? data.filter((id) => EXERCISE_ID_RE.test(String(id))) : []
     },
   }
 }

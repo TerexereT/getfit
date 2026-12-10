@@ -6,6 +6,8 @@ import { EXERCISE_REF_SCHEMA, EXERCISEAPI_PROVIDER, buildExerciseRef } from '../
 import { HELP_SUMMARY_SCHEMA, compactHelpSummary } from '../src/exerciseHelp.js'
 import { createStrengthState } from '../src/strength.js'
 
+const FETCHED = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+
 test('nivel 1 suma 120 s de trote planeado', () => {
   const level1 = SEED_PLAN.levels.find((level) => level.id === 1)
   assert.equal(level1.jogSec, 30)
@@ -171,7 +173,7 @@ test('helpSummary sobrevive replaceStrengthList y viaja en el plan', () => {
     overview: 'Builds pushing strength.',
     instructions: ['Hands under shoulders', 'Lower'],
     videos: [{ url: 'https://cdn.example/x.mp4' }],
-  }, { fetchedAt: '2026-11-29T20:00:00.000Z' })
+  }, { fetchedAt: FETCHED })
   const upper = plan.strength.upper.map((item) => (
     item.id === 'demo-flexion-suelo' ? { ...item, helpSummary: summary } : item
   ))
@@ -196,7 +198,7 @@ test('helpSummary sobrevive replaceStrengthList y viaja en el plan', () => {
 
   const invalid = replaceStrengthList(plan, 'upper', plan.strength.upper.map((item) => (
     item.id === 'demo-flexion-suelo'
-      ? { ...item, helpSummary: { schema: 'otro', name: 'X', howTo: [], fetchedAt: '2026-11-29T20:00:00.000Z' } }
+      ? { ...item, helpSummary: { schema: 'otro', name: 'X', howTo: [], fetchedAt: FETCHED } }
       : item
   )))
   const dropped = invalid.plan.strength.upper.find((item) => item.id === 'demo-flexion-suelo')

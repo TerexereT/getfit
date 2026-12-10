@@ -194,8 +194,17 @@ export function isHelpSummary(value) {
   return true
 }
 
+/** Los términos del proveedor no dejan conservar su contenido más de 30 días sin refrescarlo. */
+const HELP_MAX_AGE_MS = 29 * 24 * 60 * 60 * 1000
+
+export function isExpiredHelpSummary(value, now = Date.now()) {
+  if (!nonEmptyString(value?.providerId)) return false
+  const fetched = Date.parse(value.fetchedAt)
+  return !Number.isFinite(fetched) || now - fetched > HELP_MAX_AGE_MS
+}
+
 export function cloneHelpSummary(value) {
-  if (!isHelpSummary(value)) return undefined
+  if (!isHelpSummary(value) || isExpiredHelpSummary(value)) return undefined
   const howTo = value.howTo
     .filter((item) => typeof item === 'string' && item.trim())
     .map((item) => item.trim().slice(0, HELP_OVERVIEW_MAX))
@@ -237,7 +246,8 @@ export function compactHelpSummary(detail, extras = {}) {
     name: name.slice(0, NAME_MAX_HELP),
     overview: nonEmptyString(detail.overview).slice(0, HELP_OVERVIEW_MAX),
     howTo,
-    fetchedAt: isoFrom(extras.fetchedAt),
+    // La edad cuenta desde la copia del servidor, no desde esta lectura.
+    fetchedAt: isoFrom(nonEmptyString(detail.syncedAt) || extras.fetchedAt),
   }
   const providerId = nonEmptyString(extras.providerId) || nonEmptyString(detail.id)
   if (providerId) summary.providerId = providerId

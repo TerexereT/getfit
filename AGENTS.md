@@ -75,7 +75,7 @@ Reanudación suave (`unlockAudio({ soft: true })`): al desbloquear la UI o tocar
 
 Paleta de pitidos (`src/cues.js`): `count` (3, 2 y 1), `start` (el «0» hacia trote/caminata, misma duración que `finish`), `finish` (el «0» al cerrar un trote o al cerrar hacia enfriamiento/fin, grave). En cardio, el «0» de un segmento `jog` es siempre `finish`; en el resto mira el siguiente (`jog`/`walk` → `start`, si no → `finish`). La secuencia arranca a −3 s y el cierre cae en el límite del segmento. Ajustes › **Testeo** reproduce tipos unitarios, Demo 3-2-1-0 y los ciclos de inicio/fin (`test-cycle-start`, `test-cycle-finish`) sin crear sesión.
 
-«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v90`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
+«Activar sonido y pantalla» y «Probar sonido» deben ejecutarse tras un gesto del usuario (`await` del `resume()`). Ajustes › **Reportar bug** abre un diálogo; al enviar se arma un issue en `TerexereT/getfit` (label `bug`) con la descripción del usuario y el informe técnico (`ctxState`, `engine`, `sessionType`, `lastError`, `cache` = `CACHE_NAME`, hoy `getfit-v91`). Sin secretos en el cliente: se abre `issues/new` prellenado y hay que confirmar en GitHub si pide login. **Buscar y aplicar actualización** sigue en esa sección. El SW hace `skipWaiting` al instalar y avisa a las ventanas.
 
 ## Ajustes permanentes (no borrar)
 
@@ -97,10 +97,13 @@ En iOS/Android sin instalar, la pantalla `instalar` ofrece la guía. «Entrar de
 
 ## Exercise API (asistencia fuerza)
 
-- El catálogo vive en Supabase y lo llena la Edge Function `exercise-sync` (cron `getfit-exercise-sync`): 23 peticiones de lista por pasada a exerciseapi.dev (con `/v1/stats`, una pasada completa queda en ≤24), y de la media solo URLs (el video se reproduce desde su URL; no se guarda el binario). `EXERCISEAPI_KEY` queda solo en esa función, nunca en el cliente.
+- El catálogo vive en Supabase. Los términos de exerciseapi.dev obligan a refrescar cada copia cada 30 días o borrarla (y los videos solo desde su URL, nunca el binario). Tres capas por fila (`exercise_provider_matches.content_source`): `api` (copia del proveedor, `synced_at_ms`), `base` (free-exercise-db, dominio público, tabla `exercise_base`, no vence) y `none` (vencida sin base: vacía y oculta).
+- `gf_catalog_expire()` (job `getfit-catalog-expire`) degrada a `base`, o vacía, toda copia `api` con más de 29 días. Es SQL puro: no depende de la API ni de la función. No alargar ese plazo sin permiso escrito del proveedor.
+- Edge Function `exercise-sync` (job `getfit-exercise-sync`, diario), con la cuenta Free: refresca por id los fijados de `exercise_catalog_pins` (≤ 200: usados, muestras con video y relleno), máximo 60 peticiones por corrida; `?action=load-base` carga free-exercise-db fijado a un commit. `EXERCISEAPI_KEY` queda solo en esa función, nunca en el cliente ni en el proxy.
+- La pasada completa por listas (plan Pro) se retiró; está en git (`4f49f0e`).
 - El buscador y la ayuda leen por RPC (`gf_catalog_search`, `gf_catalog_detail`) con `src/exerciseLibrary.js` (`getExerciseLibrary`). Sin cupo (`quotaCounts: false`). Caché 24 h: `src/exerciseCache.js`. Match: `getfit.exerciseRef.v1` (`src/exerciseMatch.js`).
-- El proxy `exercise-api` y `src/exerciseQuota.js` quedan sin uso en búsqueda y ayuda.
-- El resumen de ayuda (`helpSummary`) guarda `videoUrl` opcional (`https:`, ≤ 500 caracteres). `compactHelpSummary` / `cloneHelpSummary` lo conservan; `helpSummaryFor` lo completa desde la caché 24 h si el resumen guardado no lo trae. La hoja breve muestra «Ver video» solo con ejercicio vinculado y URL válida.
+- El proxy `exercise-api` y `src/exerciseQuota.js` quedan sin uso en búsqueda y ayuda. El proxy lee `EXERCISEAPI_PROXY_KEY` (sin definir): responde `MISSING_SECRET`.
+- El resumen de ayuda (`helpSummary`) guarda `videoUrl` opcional (`https:`, ≤ 500 caracteres). Un resumen con `providerId` y más de 29 días se descarta (`isExpiredHelpSummary`); su fecha es `syncedAt` de `gf_catalog_detail`. `compactHelpSummary` / `cloneHelpSummary` lo conservan; `helpSummaryFor` lo completa desde la caché 24 h si el resumen guardado no lo trae. La hoja breve muestra «Ver video» solo con ejercicio vinculado y URL válida.
 - Auth redirect: código usa `GETFIT_PROD_URL` (`https://terexeret.github.io/getfit/`). En Dashboard: Site URL y Redirect URLs = esa URL (+ localhost solo en dev).
 
 ## Cupos biblioteca (desarrollo)
