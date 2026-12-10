@@ -251,6 +251,16 @@ let editorOpenExerciseId = null
 let editorExercises = []
 let editorPickerTimer = 0
 let editorCatalogSeq = 0
+let editorSearch = {
+  q: '',
+  category: 'all',
+  level: 'all',
+  muscle: 'all',
+  equipment: 'all',
+  rows: [],
+  message: '',
+  filtersOpen: false,
+}
 let weekEditorId = 'nueva'
 let pendingDeleteId = null
 let routineFilter = 'all'
@@ -3412,6 +3422,41 @@ function renderEditorExerciseList() {
   })
 }
 
+function editorHitRows(rows) {
+  return (Array.isArray(rows) ? rows : []).map((row) => ({
+    id: row.slug || row.exercise_id || '',
+    name: row.title || row.slug || 'Ejercicio',
+    nameEn: row.nameEn || '',
+    category: row.category,
+    level: row.level,
+    equipment: row.equipment,
+  }))
+}
+
+function paintEditorSearch({ focus = false } = {}) {
+  if (!el('dlg-ex-search')) return
+  const hits = editorHitRows(editorSearch.rows)
+  const loading = editorSearch.message === 'Buscando…'
+  const trimmed = editorSearch.q.trim().slice(0, 40)
+  fillSheetModal('dlg-ex-search', searchPanelHtml({
+    idPrefix: 'editor',
+    headingId: 'dlg-ex-search-t',
+    showLocal: false,
+    q: editorSearch.q,
+    filters: editorSearch,
+    rows: hits,
+    message: editorSearch.message,
+    filtersOpen: editorSearch.filtersOpen,
+    customName: loading || hits.length ? '' : trimmed,
+  }))
+  if (!focus) return
+  const input = el('editor-search-q')
+  if (!input) return
+  input.focus()
+  const len = input.value.length
+  try { input.setSelectionRange(len, len) } catch { /* ok */ }
+}
+
 function setEditorPickerOpen(open) {
   const modal = el('dlg-ex-search')
   if (!modal) return
@@ -3419,89 +3464,68 @@ function setEditorPickerOpen(open) {
     closeModal(modal)
     return
   }
-  if (modal.hidden) openDialog('dlg-ex-search')
-  const search = el('editor-ex-search')
-  if (search) {
-    search.value = ''
-    search.focus()
+  editorSearch = {
+    q: '',
+    category: 'all',
+    level: 'all',
+    muscle: 'all',
+    equipment: 'all',
+    rows: [],
+    message: 'Buscando…',
+    filtersOpen: false,
   }
-  void refreshEditorCatalogResults('')
+  paintEditorSearch()
+  if (modal.hidden) openDialog('dlg-ex-search')
+  el('editor-search-q')?.focus()
+  void refreshEditorCatalogResults()
 }
 
-function appendEditorCustomRow(host, name) {
-  const button = document.createElement('button')
-  button.type = 'button'
-  button.className = 'addn'
-  button.append(svgIcon('i-pencil'))
-  const copy = document.createElement('span')
-  const title = document.createElement('span')
-  title.textContent = `Agregar «${name}»`
-  const hint = document.createElement('small')
-  hint.textContent = 'Ejercicio propio con ese nombre'
-  copy.append(title, hint)
-  button.append(copy)
-  button.addEventListener('click', () => addCustomEditorExercise(name))
-  host.append(button)
+function addEditorCatalogHit(row) {
+  syncEditorExercisesFromDom()
+  const blank = blankOwnedExercise(editorExercises)
+  blank.name = String(row?.title || row?.slug || 'Ejercicio').slice(0, 40)
+  if (row?.exercise_id) blank.catalogExerciseId = row.exercise_id
+  editorExercises.push(blank)
+  editorOpenExerciseId = blank.id
+  renderEditorExerciseList()
+  setEditorPickerOpen(false)
+  updateEditorPreview()
 }
 
-async function refreshEditorCatalogResults(query) {
-  const host = el('editor-ex-results')
-  if (!host) return
+async function refreshEditorCatalogResults() {
+  if (!el('dlg-ex-search')) return
   const seq = ++editorCatalogSeq
-  const q = String(query ?? '').trim()
-  const customName = q.slice(0, 40)
-  host.replaceChildren()
-  const loading = document.createElement('p')
-  loading.className = 'muted'
-  loading.textContent = 'Buscando…'
-  host.append(loading)
+  const q = editorSearch.q
+  const keepFocus = document.activeElement?.id === 'editor-search-q'
+  editorSearch.message = 'Buscando…'
+  paintEditorSearch({ focus: keepFocus })
   let result
   try {
     const client = await getClient()
-    result = await searchExerciseCards(client, { query: q, limit: 20 })
+    result = await searchExerciseCards(client, {
+      query: q,
+      limit: 20,
+      category: editorSearch.category,
+      level: editorSearch.level,
+      muscle: editorSearch.muscle,
+      equipment: editorSearch.equipment,
+    })
   } catch {
     result = { ok: false, rows: [] }
   }
   if (seq !== editorCatalogSeq || el('dlg-ex-search')?.hidden) return
-  host.replaceChildren()
-  const rows = result?.ok && Array.isArray(result.rows) ? result.rows : null
-  if (!rows) {
-    const err = document.createElement('p')
-    err.className = 'muted'
-    err.textContent = 'No se pudo cargar el catálogo.'
-    host.append(err)
-    if (customName) appendEditorCustomRow(host, customName)
+  if (editorSearch.q !== q) return
+  if (!result?.ok || !Array.isArray(result.rows)) {
+    editorSearch.rows = []
+    editorSearch.message = 'No se pudo cargar el catálogo.'
+    paintEditorSearch({ focus: document.activeElement?.id === 'editor-search-q' })
     return
   }
-  if (!rows.length) {
-    if (customName) {
-      appendEditorCustomRow(host, customName)
-      return
-    }
-    const empty = document.createElement('p')
-    empty.className = 'muted'
-    empty.textContent = 'Catálogo vacío.'
-    host.append(empty)
-    return
-  }
-  for (const row of rows) {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'hit'
-    button.textContent = row.title || row.slug || 'Ejercicio'
-    button.addEventListener('click', () => {
-      syncEditorExercisesFromDom()
-      const blank = blankOwnedExercise(editorExercises)
-      blank.name = String(row.title || row.slug || 'Ejercicio').slice(0, 40)
-      if (row.exercise_id) blank.catalogExerciseId = row.exercise_id
-      editorExercises.push(blank)
-      editorOpenExerciseId = blank.id
-      renderEditorExerciseList()
-      setEditorPickerOpen(false)
-      updateEditorPreview()
-    })
-    host.append(button)
-  }
+  editorSearch.rows = result.rows
+  const filtersActive = ['category', 'level', 'muscle', 'equipment']
+    .some((key) => editorSearch[key] && editorSearch[key] !== 'all')
+  editorSearch.message = (result.rows.length || q.trim() || filtersActive) ? '' : 'Catálogo vacío.'
+  paintEditorSearch({ focus: document.activeElement?.id === 'editor-search-q' })
 }
 
 function addCustomEditorExercise(name) {
@@ -4525,7 +4549,7 @@ async function runExerciseSearch() {
     searchKeepFocus = false
     return
   }
-  paintSearchResults([], 'Buscando…', { keepQueryFocus: searchKeepFocus })
+  paintSearchResults(searchCtx.rows || [], 'Buscando…', { keepQueryFocus: searchKeepFocus })
   const result = await getExerciseLibrary().search(params)
   if (gen !== searchGen) return
   const keep = searchKeepFocus
@@ -8786,12 +8810,39 @@ function boot() {
     event.preventDefault()
     setEditorPickerOpen(true)
   })
-  el('editor-ex-search')?.addEventListener('input', () => {
+  el('dlg-ex-search')?.addEventListener('input', (event) => {
+    if (event.target?.id !== 'editor-search-q') return
+    editorSearch.q = event.target.value
     window.clearTimeout(editorPickerTimer)
-    const value = el('editor-ex-search')?.value || ''
     editorPickerTimer = window.setTimeout(() => {
-      void refreshEditorCatalogResults(value)
-    }, 200)
+      void refreshEditorCatalogResults()
+    }, SEARCH_DEBOUNCE_MS)
+  })
+  el('dlg-ex-search')?.addEventListener('click', (event) => {
+    if (event.target.closest('[data-close]')) return
+    const toggle = event.target.closest('[data-toggle-filters]')
+    if (toggle) {
+      editorSearch.filtersOpen = !editorSearch.filtersOpen
+      paintEditorSearch()
+      return
+    }
+    const filter = event.target.closest('[data-filter]')
+    if (filter?.dataset?.filter) {
+      editorSearch[filter.dataset.filter] = filter.dataset.value || 'all'
+      void refreshEditorCatalogResults()
+      return
+    }
+    const custom = event.target.closest('[data-editor-custom]')
+    if (custom) {
+      addCustomEditorExercise(custom.dataset.editorCustom || editorSearch.q)
+      return
+    }
+    const pick = event.target.closest('[data-pick-id]')
+    if (!pick) return
+    const id = pick.dataset.pickId
+    const row = editorSearch.rows.find((item) => item.slug === id)
+      || editorSearch.rows.find((item) => item.exercise_id === id)
+    if (row) addEditorCatalogHit(row)
   })
   el('editor-form').addEventListener('change', (event) => {
     syncCoolField()

@@ -2,9 +2,16 @@
 
 import { normalizeSearchText } from './exerciseLibrary.js'
 
+function catalogFilter(value) {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!trimmed || trimmed === 'all') return null
+  return trimmed
+}
+
 /**
  * @param {object} client supabase-js
- * @param {{ query?: string, locale?: string, limit?: number }} [opts]
+ * @param {{ query?: string, locale?: string, limit?: number, category?: string, level?: string, muscle?: string, equipment?: string }} [opts]
  * @returns {Promise<{ ok: boolean, rows: object[], error?: object }>}
  */
 export async function searchExerciseCards(client, opts = {}) {
@@ -18,10 +25,10 @@ export async function searchExerciseCards(client, opts = {}) {
     // PostgREST exige todos los args sin default (p_category…); null = sin filtro.
     const { data, error } = await client.rpc('gf_catalog_search', {
       p_q: normalizeSearchText(query),
-      p_category: null,
-      p_level: null,
-      p_muscle_group: null,
-      p_equipment: null,
+      p_category: catalogFilter(opts.category),
+      p_level: catalogFilter(opts.level),
+      p_muscle_group: catalogFilter(opts.muscle),
+      p_equipment: catalogFilter(opts.equipment),
       p_limit: limit,
       p_offset: 0,
       p_locale: locale,
@@ -38,6 +45,10 @@ export async function searchExerciseCards(client, opts = {}) {
         description: row?.description ?? null,
         source: row?.source ?? null,
         has_video: Boolean(row?.hasVideo),
+        nameEn: row?.nameEn ?? null,
+        category: row?.category ?? null,
+        level: row?.level ?? null,
+        equipment: row?.equipment ?? null,
       })),
     }
   } catch (error) {

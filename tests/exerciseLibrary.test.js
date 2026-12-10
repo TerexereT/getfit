@@ -186,10 +186,33 @@ test('searchExerciseCards conserva exercise_id, slug y title', async () => {
     description: 'Empuje de pecho.',
     source: 'provider',
     has_video: true,
+    nameEn: 'Pushups',
+    category: 'calisthenics',
+    level: 'beginner',
+    equipment: 'body only',
   }])
   const empty = await searchExerciseCards(null, { query: 'press' })
   assert.equal(empty.ok, false)
   assert.deepEqual(empty.rows, [])
+
+  const filtered = mockClient(async () => ({ data: { data: [], total: 0 }, error: null }))
+  await searchExerciseCards(filtered, {
+    query: 'press',
+    category: 'strength',
+    level: 'all',
+    muscle: 'chest',
+    equipment: 'dumbbell',
+  })
+  assert.deepEqual(filtered.calls[0].args, {
+    p_q: 'press',
+    p_category: 'strength',
+    p_level: null,
+    p_muscle_group: 'chest',
+    p_equipment: 'dumbbell',
+    p_limit: 20,
+    p_offset: 0,
+    p_locale: 'es',
+  })
 })
 
 test('getExerciseLibrary es un singleton', () => {

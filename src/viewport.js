@@ -272,6 +272,13 @@ export function refreshTabbarClear() {
   watchTabbarSize()
 }
 
+function keyboardOverlapPx(vv) {
+  if (!vv || typeof window === 'undefined') return 0
+  const gap = window.innerHeight - Number(vv.offsetTop) - Number(vv.height)
+  if (!Number.isFinite(gap) || gap <= 0) return 0
+  return Math.round(gap)
+}
+
 export function applyViewport() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return
   const isIPhone = /iPhone/.test(navigator.userAgent || '')
@@ -337,6 +344,7 @@ export function applyViewport() {
   document.documentElement.style.setProperty('--sat-fix', `${fix}px`)
   document.documentElement.style.setProperty('--sab-fix', `${bottomFix}px`)
   document.documentElement.style.setProperty('--tabbar-shift', dead > 0 ? `${dead}px` : '0px')
+  document.documentElement.style.setProperty('--kb', `${keyboardOverlapPx(vv)}px`)
   refreshTabbarClear()
   document.documentElement.dataset.vvh = String(Math.round(units.vh) || '')
   document.documentElement.dataset.vdvh = String(Math.round(units.dvh) || '')

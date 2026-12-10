@@ -265,11 +265,19 @@ test('mismo id usa nombre de semana2 si legsWeek es 2', () => {
 })
 
 test('buscador: catálogo no disponible muestra mensaje y Agregar con texto', () => {
+  const help = readFileSync(join(root, 'src/exerciseHelp.js'), 'utf8')
   const body = fnBody('refreshEditorCatalogResults')
   assert.match(body, /No se pudo cargar el catálogo\./)
-  assert.match(body, /if \(customName\) appendEditorCustomRow\(host, customName\)/)
-  assert.match(fnBody('appendEditorCustomRow'), /Agregar «\$\{name\}»/)
-  assert.match(fnBody('appendEditorCustomRow'), /Ejercicio propio con ese nombre/)
+  assert.match(body, /category: editorSearch\.category/)
+  assert.match(body, /muscle: editorSearch\.muscle/)
+  assert.match(body, /equipment: editorSearch\.equipment/)
+  assert.match(body, /searchCtx|editorSearch\.rows = result\.rows/)
+  assert.match(body, /message = 'Buscando…'/)
+  assert.match(appSrc, /if \(row\?\.exercise_id\) blank\.catalogExerciseId = row\.exercise_id/)
+  assert.match(help, /Agregar «\$\{escapeHelpHtml\(label\)\}»/)
+  assert.match(help, /Ejercicio propio con ese nombre/)
+  assert.match(appSrc, /idPrefix: 'editor'/)
+  assert.match(appSrc, /searchCtx\.rows \|\| \[\]/)
 })
 
 function loadFn(name) {
