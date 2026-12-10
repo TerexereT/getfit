@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { STORAGE_KEYS } from '../src/config.js'
 import { GENERIC_PLAN } from '../src/plan.js'
-import { SEED_ROUTINES, kindOf } from '../src/routine.js'
-import { createStore, validateRoutine, resolveRoutineIdForDay, activeWeekOf, validateWeek } from '../src/store.js'
+import { SEED_ROUTINES, kindOf, orderOf } from '../src/routine.js'
+import { createStore, validateRoutine, cloneRoutine, fieldsOf, resolveRoutineIdForDay, activeWeekOf, validateWeek } from '../src/store.js'
 import { nextActiveWeekId, trainingState } from '../src/appState.js'
 
 function memory(initial = {}) {
@@ -852,5 +852,114 @@ test('perfil nuevo: plantilla 30/90, semana y queda listo para empezar', () => {
     week: activeWeekOf(saved),
     sessionOpen: true,
   }), 'en-salida')
+})
+
+const mixedCardio = { warmupSec: 10, jogSec: 10, walkSec: 20, blocks: 2, cooldownSec: null }
+const mixedStrength = {
+  venues: ['bars'],
+  usePlan: false,
+  exercises: [{
+    id: 'ex-bars',
+    name: 'Flexiones',
+    sets: 2,
+    repsMin: 6,
+    repsMax: 8,
+    restSec: 90,
+    group: 'upper',
+    side: null,
+  }],
+}
+
+test('E3 guarda order strength-first y orderOf lo lee', () => {
+  const store = createStore(memory())
+  const created = store.create({
+    name: 'M',
+    cardio: mixedCardio,
+    strength: mixedStrength,
+    order: 'strength-first',
+  })
+  assert.equal(created.ok, true)
+  assert.equal(created.routine.order, 'strength-first')
+  const loaded = store.get(created.routine.id)
+  assert.equal(loaded.order, 'strength-first')
+  assert.equal(orderOf(loaded), 'strength-first')
+  const first = store.create({
+    name: 'C',
+    cardio: mixedCardio,
+    strength: mixedStrength,
+    order: 'cardio-first',
+  })
+  assert.equal(first.ok, true)
+  assert.equal('order' in first.routine, false)
+  assert.equal(orderOf(first.routine), 'cardio-first')
+  const kept = store.update(created.routine.id, {
+    name: 'M',
+    warmupSec: 10,
+    jogSec: 10,
+    walkSec: 20,
+    blocks: 2,
+    cooldownSec: null,
+  })
+  assert.equal(kept.ok, true)
+  assert.equal(kept.routine.order, 'strength-first')
+})
+
+test('duplicate de mixta strength-first conserva order', () => {
+  const store = createStore(memory())
+  const created = store.create({
+    name: 'M',
+    cardio: mixedCardio,
+    strength: mixedStrength,
+    order: 'strength-first',
+  })
+  assert.equal(created.ok, true)
+  const copy = store.duplicate(created.routine.id)
+  assert.equal(copy.ok, true)
+  assert.equal(copy.routine.order, 'strength-first')
+  assert.equal(orderOf(copy.routine), 'strength-first')
+  assert.notEqual(copy.routine.id, created.routine.id)
+})
+
+test('X1 orden inválido', () => {
+  const result = validateRoutine({
+    name: 'M',
+    cardio: mixedCardio,
+    strength: { venues: ['bars'], usePlan: true },
+    order: 'x',
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.errors.order)
+})
+
+test('B1 rutina vieja mixta sin order se clona sin la clave', () => {
+  const raw = {
+    id: 'r-old',
+    name: 'Vieja',
+    cardio: mixedCardio,
+    strength: { venues: ['bars'], usePlan: true },
+    warmupSec: 10,
+    jogSec: 10,
+    walkSec: 20,
+    blocks: 2,
+    cooldownSec: null,
+  }
+  const cloned = cloneRoutine(raw)
+  assert.equal('order' in cloned, false)
+  assert.equal(JSON.stringify(cloneRoutine(cloned)), JSON.stringify(cloned))
+  assert.equal(orderOf(cloned), 'cardio-first')
+  assert.equal('order' in cloneRoutine({ ...raw, order: 'cardio-first' }), false)
+  assert.equal(cloneRoutine({ ...raw, order: 'strength-first' }).order, 'strength-first')
+})
+
+test('B2 order en rutina no mixta se omite', () => {
+  const fields = fieldsOf({
+    name: 'Solo',
+    cardio: mixedCardio,
+    strength: null,
+    order: 'strength-first',
+  })
+  assert.equal('order' in fields, false)
+  assert.equal(orderOf(fields), 'cardio-first')
+  assert.equal('order' in cloneRoutine({ ...fields, id: 'r-solo', order: 'strength-first' }), false)
 })
 

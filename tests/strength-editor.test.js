@@ -265,11 +265,19 @@ test('mismo id usa nombre de semana2 si legsWeek es 2', () => {
 })
 
 test('buscador: catálogo no disponible muestra mensaje y Agregar con texto', () => {
+  const help = readFileSync(join(root, 'src/exerciseHelp.js'), 'utf8')
   const body = fnBody('refreshEditorCatalogResults')
   assert.match(body, /No se pudo cargar el catálogo\./)
-  assert.match(body, /if \(customName\) appendEditorCustomRow\(host, customName\)/)
-  assert.match(fnBody('appendEditorCustomRow'), /Agregar «\$\{name\}»/)
-  assert.match(fnBody('appendEditorCustomRow'), /Ejercicio propio con ese nombre/)
+  assert.match(body, /category: editorSearch\.category/)
+  assert.match(body, /muscle: editorSearch\.muscle/)
+  assert.match(body, /equipment: editorSearch\.equipment/)
+  assert.match(body, /searchCtx|editorSearch\.rows = result\.rows/)
+  assert.match(body, /message = 'Buscando…'/)
+  assert.match(appSrc, /if \(row\?\.exercise_id\) blank\.catalogExerciseId = row\.exercise_id/)
+  assert.match(help, /Agregar «\$\{escapeHelpHtml\(label\)\}»/)
+  assert.match(help, /Ejercicio propio con ese nombre/)
+  assert.match(appSrc, /idPrefix: 'editor'/)
+  assert.match(appSrc, /searchCtx\.rows \|\| \[\]/)
 })
 
 function loadFn(name) {
@@ -322,6 +330,9 @@ test('arrastrar la 3.ª a la 1.ª y soltar bajo la última reordena sin duplicar
   assert.ok(flip.indexOf('prefersReducedEditorMotion()') < flip.indexOf('translateY'))
   assert.match(flip, /is-shifting/)
   assert.match(fnBody('readDraft'), /exercises: syncEditorExercisesFromDom\(\)/)
+  assert.match(fnBody('readDraft'), /draft\.order/)
+  assert.match(fnBody('renderEditor'), /orderOf\(/)
+  assert.match(fnBody('renderEditorExerciseCard'), /class="ej-abrir"/)
   const html = readFileSync(join(root, 'index.html'), 'utf8')
   assert.match(html, /id="editor-ex-live"[^>]*aria-live="polite"/)
   assert.ok(html.indexOf('id="editor-ex-list"') < html.indexOf('id="editor-ex-add"'))

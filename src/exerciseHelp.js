@@ -117,15 +117,15 @@ export function firstVideo(detail) {
   const list = Array.isArray(detail?.videos) ? detail.videos : []
   const raw = list[0]
   if (typeof raw === 'string' && raw.trim()) {
-    return { url: raw.trim(), aspectRatio: '9:16' }
+    return { url: raw.trim(), aspectRatio: '16:9' }
   }
   if (raw && typeof raw === 'object') {
     const url = nonEmptyString(raw.url) || nonEmptyString(raw.src)
     if (!url) return null
-    return { url, aspectRatio: nonEmptyString(raw.aspectRatio) || '9:16' }
+    return { url, aspectRatio: nonEmptyString(raw.aspectRatio) || '16:9' }
   }
   const fallback = nonEmptyString(detail?.videoUrl) || nonEmptyString(detail?.video)
-  return fallback ? { url: fallback, aspectRatio: '9:16' } : null
+  return fallback ? { url: fallback, aspectRatio: '16:9' } : null
 }
 
 function asStringList(value) {
@@ -294,7 +294,7 @@ function joinList(values) {
 }
 
 function cssAspect(ratio) {
-  const raw = nonEmptyString(ratio) || '9:16'
+  const raw = nonEmptyString(ratio) || '16:9'
   return raw.replace(':', ' / ')
 }
 
@@ -324,6 +324,29 @@ function videoBlockHtml(detail) {
     </div>
     <span class="vid-badge">Demo · loop</span>
   </div>`
+}
+
+function firstImageUrl(detail) {
+  const list = Array.isArray(detail?.images) ? detail.images : []
+  for (const raw of list) {
+    const url = typeof raw === 'string'
+      ? raw
+      : (raw && typeof raw === 'object' ? (nonEmptyString(raw.url) || nonEmptyString(raw.src)) : '')
+    const safe = safeVideoUrl(url)
+    if (safe) return safe
+  }
+  return ''
+}
+
+function imageBlockHtml(detail) {
+  const url = firstImageUrl(detail)
+  if (!url) return ''
+  const alt = nonEmptyString(detail?.name) || 'Ejercicio'
+  return `<figure class="demo-img" id="exercise-help-image"><img src="${escapeHelpHtml(url)}" alt="${escapeHelpHtml(alt)}" loading="lazy" decoding="async" onerror="this.closest('figure')&&(this.closest('figure').hidden=true)"></figure>`
+}
+
+function mediaBlockHtml(detail) {
+  return videoBlockHtml(detail) || imageBlockHtml(detail)
 }
 
 function matchBannerHtml(local, detail) {
@@ -452,7 +475,7 @@ export function sheetBriefHtml({ local, summary } = {}) {
   const howTo = asStringList(summary?.howTo).slice(0, HELP_HOW_TO_MAX)
   const dose = localDoseLine(local)
   const showDose = dose && dose !== overview
-  return `${sheetChrome(title, `<p class="muted" style="margin:4px 0 0;font-size:13px">${escapeHelpHtml(HELP_TIP)}</p>`)}
+  return `${sheetChrome(title)}
     <div class="sheet-body" id="exercise-help-body">
       ${showDose ? `<p class="muscle" id="exercise-help-dose">${escapeHelpHtml(dose)}</p>` : ''}
       ${overview ? `<p class="overview" id="exercise-help-overview">${escapeHelpHtml(overview)}</p>` : ''}
@@ -476,10 +499,10 @@ export function sheetRichHtml({ local, detail } = {}) {
   const chips = [data.category, data.level, data.equipment].filter((value) => nonEmptyString(value))
   const overview = nonEmptyString(data.overview)
   const instructions = asStringList(data.instructions)
-  return `${sheetChrome(title, canonical ? `<p class="muted" style="margin:4px 0 0;font-size:13px">${escapeHelpHtml(canonical)}</p>` : '', { back: true })}
+  return `${sheetChrome(title, canonical ? `<p class="muted">${escapeHelpHtml(canonical)}</p>` : '', { back: true })}
     <div class="sheet-body" id="exercise-help-body">
       ${matchBannerHtml(local, data)}
-      ${videoBlockHtml(data)}
+      ${mediaBlockHtml(data)}
       ${chips.length ? `<div class="meta-row">${chips.map((chip) => `<span class="ex-chip">${escapeHelpHtml(chip)}</span>`).join('')}</div>` : ''}
       ${overview ? `<p class="overview">${escapeHelpHtml(overview)}</p>` : ''}
       ${primary || secondary ? `<p class="muscle">${primary ? `<strong>Primarios:</strong> ${escapeHelpHtml(primary)}` : ''}${primary && secondary ? '<br>' : ''}${secondary ? `<strong>Secundarios:</strong> ${escapeHelpHtml(secondary)}` : ''}</p>` : ''}
@@ -512,6 +535,12 @@ function activeFilterCount(filters = {}) {
   return n
 }
 
+function customExerciseRowHtml(name) {
+  const label = nonEmptyString(name).slice(0, 40)
+  if (!label) return ''
+  return `<button type="button" class="addn" data-editor-custom="${escapeHelpHtml(label)}"><svg aria-hidden="true"><use href="#i-pencil"/></svg><span><span>Agregar «${escapeHelpHtml(label)}»</span><small>Ejercicio propio con ese nombre</small></span></button>`
+}
+
 export function searchPanelHtml({
   local,
   q = '',
@@ -520,7 +549,13 @@ export function searchPanelHtml({
   status,
   message = '',
   filtersOpen = false,
+  idPrefix = 'exercise',
+  showLocal = true,
+  headingId = '',
+  customName = '',
 } = {}) {
+  const prefix = idPrefix === 'editor' ? 'editor' : 'exercise'
+  const headId = headingId || (prefix === 'editor' ? 'dlg-ex-search-t' : 'dlg-exercise-search-t')
   const localName = nonEmptyString(local?.name) || 'ejercicio'
   const linked = hasExerciseLink(local?.exerciseRef)
   const linkedName = linkedProviderName(local?.exerciseRef)
@@ -528,27 +563,47 @@ export function searchPanelHtml({
   const activeFilters = activeFilterCount(filters)
   const quotaHtml = status ? quotaBarHtml(status) : ''
   const filterLabel = activeFilters > 0 ? `Filtros · ${activeFilters}` : 'Filtros'
+  const loading = message === 'Buscando…'
+  const localLine = showLocal
+    ? `<p class="local-inline" id="${prefix}-search-local">
+          <span class="ex-chip ${linked ? 'ok' : 'warn'}">${linked ? `Vinculado · ${escapeHelpHtml(linkedName)}` : 'Sin match'}</span>
+          <b>${escapeHelpHtml(localName)}</b>
+        </p>`
+    : ''
+  const custom = !loading && count === 0 ? customExerciseRowHtml(customName) : ''
+  const emptyCard = message
+    ? ''
+    : `<div class="empty" id="${prefix}-search-empty" style="padding:18px 8px"><h3>Nada con esos filtros</h3><p>Probá otra categoría o borrá el texto.</p></div>`
+  const hits = rows.map((row) => {
+    const meta = [row.category, row.level, row.equipment].filter((value) => nonEmptyString(value)).join(' · ')
+    const name = nonEmptyString(row.name) || nonEmptyString(row.id)
+    const nameEn = nonEmptyString(row.nameEn)
+    const enLine = nameEn && nameEn !== name
+      ? `<span class="hit-en">${escapeHelpHtml(nameEn)}</span>`
+      : ''
+    return `<button type="button" class="hit" data-pick-id="${escapeHelpHtml(row.id)}">
+              <span class="hit-copy"><b>${escapeHelpHtml(name)}</b>${enLine}<span class="result-meta">${escapeHelpHtml(meta)}</span></span>
+              <span class="ex-chip ok">Elegir</span>
+            </button>`
+  }).join('')
   return `<div class="sheet-handle" aria-hidden="true"></div>
     <div class="sheet-head">
       <div>
-        <h2 id="dlg-exercise-search-t">Buscar ejercicio</h2>
-        <p class="local-inline" id="exercise-search-local">
-          <span class="ex-chip ${linked ? 'ok' : 'warn'}">${linked ? `Vinculado · ${escapeHelpHtml(linkedName)}` : 'Sin match'}</span>
-          <b>${escapeHelpHtml(localName)}</b>
-        </p>
+        <h2 id="${headId}">Buscar ejercicio</h2>
+        ${localLine}
       </div>
-      <button class="icon-btn" type="button" data-close id="exercise-search-close" aria-label="Cerrar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+      <button class="icon-btn" type="button" data-close id="${prefix}-search-close" aria-label="Cerrar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
-    <div class="sheet-body" id="exercise-search-body">
-      ${quotaHtml ? `<div id="exercise-search-quota">${quotaHtml}</div>` : '<div id="exercise-search-quota" hidden></div>'}
+    <div class="sheet-body" id="${prefix}-search-body">
+      ${quotaHtml ? `<div id="${prefix}-search-quota">${quotaHtml}</div>` : `<div id="${prefix}-search-quota" hidden></div>`}
       <div class="search-toolbar">
         <div class="field search-field">
-          <label class="sr-only" for="exercise-search-q">Buscar</label>
-          <input class="input" id="exercise-search-q" value="${escapeHelpHtml(q)}" placeholder="pullup, bench, squat…" autocomplete="off" enterkeyhint="search">
+          <label class="sr-only" for="${prefix}-search-q">Buscar</label>
+          <input class="input" id="${prefix}-search-q" value="${escapeHelpHtml(q)}" placeholder="pullup, bench, squat…" autocomplete="off" enterkeyhint="search">
         </div>
-        <button class="icon-btn search-filters-btn" type="button" id="exercise-search-filters-toggle" data-toggle-filters aria-label="${escapeHelpHtml(filterLabel)}" title="${escapeHelpHtml(filterLabel)}" aria-expanded="${filtersOpen ? 'true' : 'false'}" aria-controls="exercise-search-filters"><svg aria-hidden="true"><use href="#i-filter"/></svg></button>
+        <button class="icon-btn search-filters-btn" type="button" id="${prefix}-search-filters-toggle" data-toggle-filters aria-label="${escapeHelpHtml(filterLabel)}" title="${escapeHelpHtml(filterLabel)}" aria-expanded="${filtersOpen ? 'true' : 'false'}" aria-controls="${prefix}-search-filters"><svg aria-hidden="true"><use href="#i-filter"/></svg></button>
       </div>
-      <div id="exercise-search-filters" class="search-filters" ${filtersOpen ? '' : 'hidden'}>
+      <div id="${prefix}-search-filters" class="search-filters" ${filtersOpen ? '' : 'hidden'}>
         <div class="filter-row">
           <label>Categoría</label>
           <div class="ex-filters">${filterChipsHtml('category', SEARCH_FILTERS.category, filters.category)}</div>
@@ -566,22 +621,9 @@ export function searchPanelHtml({
           <div class="ex-filters">${filterChipsHtml('equipment', SEARCH_FILTERS.equipment, filters.equipment)}</div>
         </div>
       </div>
-      <p class="muted" id="exercise-search-count" style="margin:0 0 6px;font-size:13px">${message || `${count} resultado${count === 1 ? '' : 's'}`}</p>
-      <div class="result-list" id="exercise-search-results">
-        ${count === 0
-          ? `<div class="empty" id="exercise-search-empty" style="padding:18px 8px"><h3>Nada con esos filtros</h3><p>Probá otra categoría o borrá el texto.</p></div>`
-          : rows.map((row) => {
-            const meta = [row.category, row.level, row.equipment].filter((value) => nonEmptyString(value)).join(' · ')
-            const name = nonEmptyString(row.name) || nonEmptyString(row.id)
-            const nameEn = nonEmptyString(row.nameEn)
-            const enLine = nameEn && nameEn !== name
-              ? `<span class="hit-en">${escapeHelpHtml(nameEn)}</span>`
-              : ''
-            return `<button type="button" class="hit" data-pick-id="${escapeHelpHtml(row.id)}">
-              <span class="hit-copy"><b>${escapeHelpHtml(name)}</b>${enLine}<span class="result-meta">${escapeHelpHtml(meta)}</span></span>
-              <span class="ex-chip ok">Elegir</span>
-            </button>`
-          }).join('')}
+      <p class="muted" id="${prefix}-search-count" style="margin:0 0 6px;font-size:13px">${message || `${count} resultado${count === 1 ? '' : 's'}`}</p>
+      <div class="result-list" id="${prefix}-search-results">
+        ${count === 0 ? `${emptyCard}${custom}` : hits}
       </div>
     </div>`
 }
@@ -660,7 +702,7 @@ function matchPreviewBody(local, pick, detail) {
   const primary = joinList(data.primaryMuscles || data.primary)
   const secondary = joinList(data.secondaryMuscles || data.secondary)
   return `${matchBannerHtml(local, data)}
-      ${videoBlockHtml(data)}
+      ${mediaBlockHtml(data)}
       ${chips.length ? `<div class="meta-row">${chips.map((chip) => `<span class="ex-chip">${escapeHelpHtml(chip)}</span>`).join('')}</div>` : ''}
       ${overview ? `<p class="overview">${escapeHelpHtml(overview)}</p>` : ''}
       ${primary || secondary ? `<p class="muscle">${primary ? `<strong>Primarios:</strong> ${escapeHelpHtml(primary)}` : ''}${primary && secondary ? '<br>' : ''}${secondary ? `<strong>Secundarios:</strong> ${escapeHelpHtml(secondary)}` : ''}</p>` : ''}
@@ -724,12 +766,19 @@ export function wireVideoFallback(root) {
   const wrap = root?.querySelector?.('.demo-video')
   const video = wrap?.querySelector('video')
   const fallback = wrap?.querySelector('.vid-fallback')
-  if (!video || !fallback) return
-  const showFallback = () => {
-    video.hidden = true
-    fallback.hidden = false
+  if (video && fallback) {
+    const showFallback = () => {
+      video.hidden = true
+      fallback.hidden = false
+    }
+    video.addEventListener('error', showFallback)
+    const play = video.play?.()
+    if (play && typeof play.catch === 'function') play.catch(() => {})
   }
-  video.addEventListener('error', showFallback)
-  const play = video.play?.()
-  if (play && typeof play.catch === 'function') play.catch(() => {})
+  for (const img of root?.querySelectorAll?.('.demo-img img') || []) {
+    img.addEventListener('error', () => {
+      const figure = img.closest('figure')
+      if (figure) figure.hidden = true
+    })
+  }
 }

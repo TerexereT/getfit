@@ -160,6 +160,8 @@ test('detalle de jornada ofrece eliminar con diálogo propio', () => {
 test('Hoy y el botón central siguen trainingState', () => {
   const home = fnBody('renderHome')
   assert.match(home, /paintTrainingHome\(\)/)
+  assert.match(home, /orderOf\(dayRoutine\) === 'strength-first'/)
+  assert.ok(home.indexOf("orderOf(dayRoutine) === 'strength-first'") < home.indexOf('renderSteps('))
   const paint = fnBody('paintTrainingHome')
   assert.match(paint, /currentTrainingState\(\)/)
   assert.match(paint, /Crear rutina/)

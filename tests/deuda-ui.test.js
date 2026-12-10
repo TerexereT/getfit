@@ -84,9 +84,11 @@ test('planActiveMeta omite la duración si no hay cardio y suma el enfriamiento 
   assert.equal(planActiveMeta(fixed, { assignments: { 1: 'c1' } }), 'Lun · 3:00')
 })
 
-test('#plan-active concatena el resumen con los días y la duración', () => {
+test('paintTrainingExtras no pinta plan ni editor de fuerza', () => {
   const body = fnBody('paintTrainingExtras')
-  assert.match(body, /el\('plan-active'\)/)
-  assert.match(body, /planActiveMeta\(dayRoutine,\s*activeWeekOf\(settings\)\)/)
-  assert.match(body, /\$\{summary\} · Piernas semana \$\{legs\} · \$\{meta\}/)
+  assert.doesNotMatch(body, /plan-active/)
+  assert.doesNotMatch(body, /renderStrengthEditor/)
+  assert.match(body, /pref-commute/)
+  assert.match(body, /gaps-list/)
+  assert.match(fnBody('renderEditor'), /ownedStrengthFromPlan\(store\.getPlan\(\) \|\| GENERIC_PLAN/)
 })

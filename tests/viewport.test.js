@@ -88,6 +88,32 @@ test('informe issue #2: envTopPx 0 y gap 47 no desplaza el tabbar', () => {
   assert.equal(iosDeadBandPx({ screenHeight: 926, layoutHeight: 879, envTopPx: 0 }), 0)
 })
 
+test('E1 marco Android es la vista visible, sin vh, screen ni pin', () => {
+  assert.equal(appFrameHeight({
+    standalone: true,
+    isAndroid: true,
+    innerHeight: 809,
+    visualHeight: 809,
+    vhHeight: 873,
+    lvhHeight: 873,
+    screenHeight: 873,
+    pinnedHeight: 873,
+  }), 809)
+})
+
+test('B4 el teclado no encoge el marco Android', () => {
+  assert.equal(appFrameHeight({
+    standalone: true,
+    isAndroid: true,
+    innerHeight: 809,
+    visualHeight: 500,
+    vhHeight: 873,
+    lvhHeight: 873,
+    screenHeight: 873,
+    pinnedHeight: 900,
+  }), 809)
+})
+
 test('Android standalone no usa el screen si el viewport CSS ya es la vista visible', () => {
   assert.equal(appFrameHeight({
     standalone: true,

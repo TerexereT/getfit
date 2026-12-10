@@ -16,7 +16,6 @@ import {
   createStore,
   resolveRoutineIdForDay,
   activeWeekOf,
-  planActiveMeta,
   validateWeek,
   WEEKDAY_ORDER,
   WEEKDAY_NAMES,
@@ -32,7 +31,7 @@ import {
   setWorkSec,
   outingSetColumns,
 } from './outing.js'
-import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor, kindOf, cardioOf, sessionModeOf, hasStrengthPart } from './routine.js'
+import { SEED_ROUTINES, buildTimeline, positionAt, cuesFor, kindOf, cardioOf, sessionModeOf, hasStrengthPart, orderOf } from './routine.js'
 import { countdownCue } from './cues.js'
 import * as session from './session.js'
 import { unlockAudio, playCue, setVolume, onStateChange, cancelAll, testSound, getAudioStatus, scheduler } from './audio.js'
@@ -46,9 +45,9 @@ import {
   plannedJogSec,
   collectStrengthItems,
   replaceStrengthList,
-  blankStrengthExercise,
   blankOwnedExercise,
   ownedStrengthFromPlan,
+  GENERIC_PLAN,
   exerciseDisplayName,
 } from './plan.js'
 import { searchExerciseCards } from './exerciseCatalog.js'
@@ -156,7 +155,6 @@ import {
   cloneHelpSummary,
   compactHelpSummary,
   defaultSearchQuery,
-  editorLinkHtml,
   hasExerciseLink,
   helpSummaryFor,
   isPickLinked,
@@ -245,10 +243,24 @@ let pendingSwitchUserId = null
 let spoterCreatePending = false
 let editorId = 'nueva'
 let editorKind = 'cardio'
+/** Paso visible del editor mixto: 0 = nombre + primer bloque, 1 = el otro. */
+let editorStep = 0
+/** Ejercicio abierto en el acordeón; null = todos cerrados. */
+let editorOpenExerciseId = null
 /** @type {object[]} lista dueña en el editor de rutina (fuerza/mixta) */
 let editorExercises = []
 let editorPickerTimer = 0
 let editorCatalogSeq = 0
+let editorSearch = {
+  q: '',
+  category: 'all',
+  level: 'all',
+  muscle: 'all',
+  equipment: 'all',
+  rows: [],
+  message: '',
+  filtersOpen: false,
+}
 let weekEditorId = 'nueva'
 let pendingDeleteId = null
 let routineFilter = 'all'
@@ -1850,6 +1862,17 @@ function closeSpoterOwnerRest(now = Date.now()) {
   writeLive()
 }
 
+function finishStrengthOrOpenSummary() {
+  if (cardioFollowsStrength()) {
+    renderStrength()
+    return
+  }
+  // Handoff fuerza→cardio: el tick del partner no debe abrir el resumen.
+  if (live.order === 'strength-first' && Number.isFinite(live.strengthEndedAt)) return
+  if (live.view !== 'fuerza') return
+  openSessionView('resumen', { replace: true })
+}
+
 function maybeFinishSpoterOwner(now = Date.now()) {
   if (!spoterOn() || !live.strength || live.view === 'resumen') return
   ensureLiveSpoter()
@@ -1857,9 +1880,7 @@ function maybeFinishSpoterOwner(now = Date.now()) {
   if (!clock || !Number.isFinite(clock.restEndsAt)) return
   if (now < clock.restEndsAt + REST_TAIL_MS) return
   closeSpoterOwnerRest(now)
-  if (spoterPeopleDone()) {
-    openSessionView('resumen', { replace: true })
-  }
+  if (spoterPeopleDone()) finishStrengthOrOpenSummary()
 }
 
 function confirmLocked() {
@@ -1937,6 +1958,8 @@ function readLive() {
     }
     if (data.rest && typeof data.rest === 'object') next.rest = data.rest
     if (Number.isFinite(data.strengthStartedAt)) next.strengthStartedAt = data.strengthStartedAt
+    if (data.order === 'strength-first') next.order = 'strength-first'
+    if (Number.isFinite(data.strengthEndedAt)) next.strengthEndedAt = data.strengthEndedAt
     if (Array.isArray(data.gapsRun)) next.gapsRun = data.gapsRun
     if (data.spoter != null) next.spoter = data.spoter
     if (Number.isFinite(data.setStartedAt)) next.setStartedAt = data.setStartedAt
@@ -2157,7 +2180,7 @@ function afterRestAdvance() {
   if (spoterOn()) ensureLiveSpoter()
   ensureStrengthFocus()
   if (spoterPeopleDone()) {
-    openSessionView('resumen', { replace: true })
+    finishStrengthOrOpenSummary()
     return
   }
   renderStrength()
@@ -2408,9 +2431,9 @@ function stepRow(n, dim, title, sub, dur, options = {}) {
   return row
 }
 
-function renderSteps(host, timeline) {
-  host.replaceChildren()
-  let n = 1
+function renderSteps(host, timeline, options = {}) {
+  if (options.append !== true) host.replaceChildren()
+  let n = Number.isInteger(options.start) ? options.start : 1
   let i = 0
   while (i < timeline.length) {
     const seg = timeline[i]
@@ -2453,6 +2476,26 @@ function renderSteps(host, timeline) {
     n += 1
     i += 1
   }
+  return n
+}
+
+function appendHomeStrength(host, dayRoutine, plan, settings, n) {
+  const strength = createStrengthState({
+    planSnapshot: plan,
+    legsWeek: legsWeekForRoutine(dayRoutine, settings.legsWeek),
+    routineExercises: ownedExercisesOf(dayRoutine),
+  })
+  for (const exercise of strength.exercises) {
+    const group = exercise.group === 'upper' ? 'Sup.' : 'Inf.'
+    const reps = exercise.side === 'LR'
+      ? `${exercise.prescribedSets} × ${exercise.repsMin} por lado`
+      : `${exercise.prescribedSets} × ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''}`
+    host.append(stepRow(n, exercise.group !== 'upper', exercise.name, reps, group, {
+      exerciseId: exercise.id,
+    }))
+    n += 1
+  }
+  return n
 }
 
 function plannedCalendar(now = Date.now()) {
@@ -2586,35 +2629,42 @@ function gapSeconds(gap) {
 }
 
 function strengthSeconds(row) {
-  if (Number.isFinite(row?.strengthStartedAt) && Number.isFinite(row?.endedAt)) {
-    return Math.max(0, (row.endedAt - row.strengthStartedAt) / 1000)
+  const start = row?.strengthStartedAt
+  const end = Number.isFinite(row?.strengthEndedAt) ? row.strengthEndedAt : row?.endedAt
+  if (Number.isFinite(start) && Number.isFinite(end)) {
+    return Math.max(0, (end - start) / 1000)
   }
   return 0
 }
 
 function effortSegments(row) {
-  const parts = []
+  const cardio = []
+  const gaps = []
+  const strength = []
   const strengthOnly = sessionIsStrengthOnly(row)
   if (!strengthOnly) {
     for (const phase of cardioPhases(row)) {
-      if (phase.sec > 0) parts.push({ effort: phase.effort, sec: phase.sec })
+      if (phase.sec > 0) cardio.push({ effort: phase.effort, sec: phase.sec })
     }
   }
   for (const gap of Array.isArray(row?.gapsRun) ? row.gapsRun : []) {
     const sec = gapSeconds(gap)
-    if (sec > 0) parts.push({ effort: 1, sec })
+    if (sec > 0) gaps.push({ effort: 1, sec })
   }
   const hasStrength = strengthOnly
     || (Array.isArray(row?.strength) && row.strength.length > 0)
     || Number.isFinite(row?.strengthStartedAt)
   if (hasStrength) {
     const sec = strengthSeconds(row)
-    if (sec > 0) parts.push({ effort: 7, sec })
-    else if (strengthOnly && parts.length === 0) {
+    if (sec > 0) strength.push({ effort: 7, sec })
+    else if (strengthOnly && cardio.length === 0 && gaps.length === 0) {
       const fallback = outingDurationSec(row)
-      if (fallback > 0) parts.push({ effort: 7, sec: fallback })
+      if (fallback > 0) strength.push({ effort: 7, sec: fallback })
     }
   }
+  const parts = row?.order === 'strength-first'
+    ? [...strength, ...cardio, ...gaps]
+    : [...cardio, ...gaps, ...strength]
   if (parts.length === 0) {
     const sec = outingDurationSec(row)
     if (sec > 0) parts.push({ effort: strengthOnly ? 7 : 2, sec })
@@ -2658,8 +2708,12 @@ function fillSummaryResult() {
   const cardio = cardioOf(routine)
   const strengthOnly = sessionIsStrengthOnly(sessionState)
   const started = sessionState.startedAt
-  const totalSec = Number.isFinite(started)
-    ? Math.max(0, Math.floor((Date.now() - started) / 1000))
+  const strengthFirstDone = live.order === 'strength-first' && Number.isFinite(live.strengthEndedAt)
+  const journeyStart = strengthFirstDone && Number.isFinite(live.strengthStartedAt)
+    ? live.strengthStartedAt
+    : started
+  const totalSec = Number.isFinite(journeyStart)
+    ? Math.max(0, Math.floor((Date.now() - journeyStart) / 1000))
     : Math.floor((sessionState.actualJogMs || 0) / 1000)
   const jogSec = Math.floor((sessionState.actualJogMs || 0) / 1000)
   const levelId = sessionState.planSnapshot?.levelId
@@ -2673,11 +2727,14 @@ function fillSummaryResult() {
       actualJogMs: sessionState.actualJogMs,
       arrivedAt: sessionState.arrivedAt,
     },
-    startedAt: sessionState.startedAt,
+    startedAt: journeyStart,
     endedAt: Date.now(),
     pausedTotalMs: sessionState.pausedTotalMs,
     skippedMs: sessionState.skippedMs,
     strengthStartedAt: live.strengthStartedAt,
+    ...(strengthFirstDone ? { strengthEndedAt: live.strengthEndedAt } : {}),
+    ...(strengthFirstDone && Number.isFinite(started) ? { cardioStartedAt: started } : {}),
+    ...(strengthFirstDone ? { order: 'strength-first' } : {}),
     strength: countedStrength(live.strength),
     gapsRun: live.gapsRun || [],
   }
@@ -2775,6 +2832,8 @@ function renderHome() {
   const startLabel = el('start-label')
   if (startLabel) startLabel.textContent = todayDone ? 'Empezar otra' : 'Empezar'
   const dayRoutine = resolveStartRoutine()
+  const stepsBox = el('h-steps-box')
+  if (stepsBox) stepsBox.open = false
   const stepsTitle = el('h-steps-title')
   if (stepsTitle) stepsTitle.textContent = startSuggestion().reason === 'hoy' ? 'Hoy toca' : 'Próxima rutina'
   const cardio = cardioOf(dayRoutine)
@@ -2808,24 +2867,15 @@ function renderHome() {
   paintHomeStrip(el('h-strip'), dayRoutine)
   const host = el('h-steps')
   host.replaceChildren()
-  if (cardio) renderSteps(host, buildTimeline(dayRoutine))
-  let n = host.children.length + 1
-  if (hasStrengthPart(dayRoutine)) {
-    const strength = createStrengthState({
-      planSnapshot: plan,
-      legsWeek: legsWeekForRoutine(dayRoutine, settings.legsWeek),
-      routineExercises: ownedExercisesOf(dayRoutine),
-    })
-    for (const exercise of strength.exercises) {
-      const group = exercise.group === 'upper' ? 'Sup.' : 'Inf.'
-      const reps = exercise.side === 'LR'
-        ? `${exercise.prescribedSets} × ${exercise.repsMin} por lado`
-        : `${exercise.prescribedSets} × ${exercise.repsMin}${exercise.repsMax !== exercise.repsMin ? `–${exercise.repsMax}` : ''}`
-      host.append(stepRow(n, exercise.group !== 'upper', exercise.name, reps, group, {
-        exerciseId: exercise.id,
-      }))
-      n += 1
-    }
+  const strengthFirst = orderOf(dayRoutine) === 'strength-first'
+  let n = 1
+  if (strengthFirst && hasStrengthPart(dayRoutine)) n = appendHomeStrength(host, dayRoutine, plan, settings, n)
+  if (cardio) n = renderSteps(host, buildTimeline(dayRoutine), { start: n, append: true })
+  if (!strengthFirst && hasStrengthPart(dayRoutine)) appendHomeStrength(host, dayRoutine, plan, settings, n)
+  const stepsMeta = el('h-steps-meta')
+  if (stepsMeta) {
+    const count = host.children.length
+    stepsMeta.textContent = count ? `${count} paso${count === 1 ? '' : 's'}` : ''
   }
   const sessions = listSessions(localStorage, activeKeys)
   const suggestion = suggestNext({
@@ -3263,25 +3313,43 @@ function bindEditorExerciseDrag(card) {
   })
 }
 
+function editorExerciseSummary(item) {
+  const sets = item.sets ?? ''
+  const min = item.repsMin ?? ''
+  const max = item.repsMax ?? ''
+  const reps = String(min) === String(max) ? `${min}` : `${min}–${max}`
+  const rest = Number.isFinite(Number(item.restSec)) ? `${item.restSec} s` : ''
+  return `${sets} × ${reps}${rest ? ` · descanso ${rest}` : ''}`
+}
+
 function renderEditorExerciseCard(item) {
+  const open = editorOpenExerciseId === item.id
   const card = document.createElement('div')
-  card.className = 'ex-edit glass'
+  card.className = open ? 'ex-edit glass ej abierto' : 'ex-edit glass ej'
   card.dataset.exId = item.id
-  card.innerHTML = `<div class="ex-edit-head">
+  card.innerHTML = `<div class="ej-fila">
       <button class="drag" type="button" aria-label="Mover ejercicio"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-      <div class="ua-1 field">
-        <label>Nombre del ejercicio
-          <input class="input" data-ex-name maxlength="40" autocomplete="off">
+      <button class="ej-abrir" type="button" aria-expanded="false">
+        <span class="fila-txt"><b></b><small></small></span>
+        <svg aria-hidden="true"><use href="#i-chev"/></svg>
+      </button>
+      <input class="input" data-ex-name maxlength="40" autocomplete="off" aria-label="Nombre del ejercicio">
+      <button class="ej-plegar" type="button" aria-expanded="true" aria-label="Cerrar"><svg aria-hidden="true"><use href="#i-chev"/></svg></button>
+    </div>
+    <div class="ej-body">
+      <div class="ej-tres">
+        <label>Series
+          <input class="input num" data-ex-sets inputmode="numeric">
+        </label>
+        <label>Reps mín.
+          <input class="input num" data-ex-reps-min inputmode="numeric">
+        </label>
+        <label>Reps máx.
+          <input class="input num" data-ex-reps-max inputmode="numeric">
         </label>
       </div>
-      <button class="icon-btn danger" type="button" data-ex-remove aria-label="Eliminar ejercicio"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
-    </div>
-    <div class="grid2">
-      <label class="ua-2 field">Series
-        <input class="input num" data-ex-sets inputmode="numeric">
-      </label>
-      <div class="ua-2 field">
-        <span>Descanso</span>
+      <div class="fila">
+        <span class="fila-txt"><b>Descanso</b></span>
         <div class="ex-rest-controls">
           <input class="input num" data-ex-rest inputmode="numeric" aria-label="Duración del descanso">
           <select class="input" data-ex-rest-unit aria-label="Unidad del descanso">
@@ -3289,14 +3357,16 @@ function renderEditorExerciseCard(item) {
             <option value="min">min</option>
           </select>
         </div>
+        <button class="icon-btn danger" type="button" data-ex-remove aria-label="Eliminar ejercicio"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
       </div>
-      <label class="ua-2 field">Repeticiones mínimas
-        <input class="input num" data-ex-reps-min inputmode="numeric">
-      </label>
-      <label class="ua-2 field">Repeticiones máximas
-        <input class="input num" data-ex-reps-max inputmode="numeric">
-      </label>
     </div>`
+  const summary = card.querySelector('.ej-abrir')
+  summary.querySelector('b').textContent = item.name || 'Ejercicio'
+  summary.querySelector('small').textContent = editorExerciseSummary(item)
+  summary.hidden = open
+  card.querySelector('[data-ex-name]').hidden = !open
+  card.querySelector('.ej-plegar').hidden = !open
+  card.querySelector('.ej-body').hidden = !open
   card.querySelector('[data-ex-name]').value = item.name || ''
   card.querySelector('[data-ex-sets]').value = String(item.sets ?? '')
   const rest = card.querySelector('[data-ex-rest]')
@@ -3321,6 +3391,16 @@ function renderEditorExerciseCard(item) {
     input.addEventListener('change', persist)
   }
   bindEditorExerciseDrag(card)
+  summary.addEventListener('click', () => {
+    syncEditorExercisesFromDom()
+    editorOpenExerciseId = item.id
+    renderEditorExerciseList()
+  })
+  card.querySelector('.ej-plegar')?.addEventListener('click', () => {
+    syncEditorExercisesFromDom()
+    editorOpenExerciseId = null
+    renderEditorExerciseList()
+  })
   card.querySelector('[data-ex-remove]')?.addEventListener('click', () => {
     syncEditorExercisesFromDom()
     editorExercises = editorExercises.filter((row) => row.id !== item.id)
@@ -3333,10 +3413,48 @@ function renderEditorExerciseCard(item) {
 function renderEditorExerciseList() {
   const host = el('editor-ex-list')
   if (!host) return
+  if (editorOpenExerciseId && !editorExercises.some((row) => row.id === editorOpenExerciseId)) {
+    editorOpenExerciseId = null
+  }
   host.replaceChildren()
   editorExercises.forEach((item) => {
     host.append(renderEditorExerciseCard(item))
   })
+}
+
+function editorHitRows(rows) {
+  return (Array.isArray(rows) ? rows : []).map((row) => ({
+    id: row.slug || row.exercise_id || '',
+    name: row.title || row.slug || 'Ejercicio',
+    nameEn: row.nameEn || '',
+    category: row.category,
+    level: row.level,
+    equipment: row.equipment,
+  }))
+}
+
+function paintEditorSearch({ focus = false } = {}) {
+  if (!el('dlg-ex-search')) return
+  const hits = editorHitRows(editorSearch.rows)
+  const loading = editorSearch.message === 'Buscando…'
+  const trimmed = editorSearch.q.trim().slice(0, 40)
+  fillSheetModal('dlg-ex-search', searchPanelHtml({
+    idPrefix: 'editor',
+    headingId: 'dlg-ex-search-t',
+    showLocal: false,
+    q: editorSearch.q,
+    filters: editorSearch,
+    rows: hits,
+    message: editorSearch.message,
+    filtersOpen: editorSearch.filtersOpen,
+    customName: loading || hits.length ? '' : trimmed,
+  }))
+  if (!focus) return
+  const input = el('editor-search-q')
+  if (!input) return
+  input.focus()
+  const len = input.value.length
+  try { input.setSelectionRange(len, len) } catch { /* ok */ }
 }
 
 function setEditorPickerOpen(open) {
@@ -3346,88 +3464,68 @@ function setEditorPickerOpen(open) {
     closeModal(modal)
     return
   }
-  if (modal.hidden) openDialog('dlg-ex-search')
-  const search = el('editor-ex-search')
-  if (search) {
-    search.value = ''
-    search.focus()
+  editorSearch = {
+    q: '',
+    category: 'all',
+    level: 'all',
+    muscle: 'all',
+    equipment: 'all',
+    rows: [],
+    message: 'Buscando…',
+    filtersOpen: false,
   }
-  void refreshEditorCatalogResults('')
+  paintEditorSearch()
+  if (modal.hidden) openDialog('dlg-ex-search')
+  el('editor-search-q')?.focus()
+  void refreshEditorCatalogResults()
 }
 
-function appendEditorCustomRow(host, name) {
-  const button = document.createElement('button')
-  button.type = 'button'
-  button.className = 'addn'
-  button.append(svgIcon('i-pencil'))
-  const copy = document.createElement('span')
-  const title = document.createElement('span')
-  title.textContent = `Agregar «${name}»`
-  const hint = document.createElement('small')
-  hint.textContent = 'Ejercicio propio con ese nombre'
-  copy.append(title, hint)
-  button.append(copy)
-  button.addEventListener('click', () => addCustomEditorExercise(name))
-  host.append(button)
+function addEditorCatalogHit(row) {
+  syncEditorExercisesFromDom()
+  const blank = blankOwnedExercise(editorExercises)
+  blank.name = String(row?.title || row?.slug || 'Ejercicio').slice(0, 40)
+  if (row?.exercise_id) blank.catalogExerciseId = row.exercise_id
+  editorExercises.push(blank)
+  editorOpenExerciseId = blank.id
+  renderEditorExerciseList()
+  setEditorPickerOpen(false)
+  updateEditorPreview()
 }
 
-async function refreshEditorCatalogResults(query) {
-  const host = el('editor-ex-results')
-  if (!host) return
+async function refreshEditorCatalogResults() {
+  if (!el('dlg-ex-search')) return
   const seq = ++editorCatalogSeq
-  const q = String(query ?? '').trim()
-  const customName = q.slice(0, 40)
-  host.replaceChildren()
-  const loading = document.createElement('p')
-  loading.className = 'muted'
-  loading.textContent = 'Buscando…'
-  host.append(loading)
+  const q = editorSearch.q
+  const keepFocus = document.activeElement?.id === 'editor-search-q'
+  editorSearch.message = 'Buscando…'
+  paintEditorSearch({ focus: keepFocus })
   let result
   try {
     const client = await getClient()
-    result = await searchExerciseCards(client, { query: q, limit: 20 })
+    result = await searchExerciseCards(client, {
+      query: q,
+      limit: 20,
+      category: editorSearch.category,
+      level: editorSearch.level,
+      muscle: editorSearch.muscle,
+      equipment: editorSearch.equipment,
+    })
   } catch {
     result = { ok: false, rows: [] }
   }
   if (seq !== editorCatalogSeq || el('dlg-ex-search')?.hidden) return
-  host.replaceChildren()
-  const rows = result?.ok && Array.isArray(result.rows) ? result.rows : null
-  if (!rows) {
-    const err = document.createElement('p')
-    err.className = 'muted'
-    err.textContent = 'No se pudo cargar el catálogo.'
-    host.append(err)
-    if (customName) appendEditorCustomRow(host, customName)
+  if (editorSearch.q !== q) return
+  if (!result?.ok || !Array.isArray(result.rows)) {
+    editorSearch.rows = []
+    editorSearch.message = 'No se pudo cargar el catálogo.'
+    paintEditorSearch({ focus: document.activeElement?.id === 'editor-search-q' })
     return
   }
-  if (!rows.length) {
-    if (customName) {
-      appendEditorCustomRow(host, customName)
-      return
-    }
-    const empty = document.createElement('p')
-    empty.className = 'muted'
-    empty.textContent = 'Catálogo vacío.'
-    host.append(empty)
-    return
-  }
-  for (const row of rows) {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'hit'
-    button.textContent = row.title || row.slug || 'Ejercicio'
-    button.addEventListener('click', () => {
-      syncEditorExercisesFromDom()
-      const blank = blankOwnedExercise(editorExercises)
-      blank.name = String(row.title || row.slug || 'Ejercicio').slice(0, 40)
-      if (row.exercise_id) blank.catalogExerciseId = row.exercise_id
-      editorExercises.push(blank)
-      renderEditorExerciseList()
-      setEditorPickerOpen(false)
-      updateEditorPreview()
-    })
-    host.append(button)
-  }
+  editorSearch.rows = result.rows
+  const filtersActive = ['category', 'level', 'muscle', 'equipment']
+    .some((key) => editorSearch[key] && editorSearch[key] !== 'all')
+  editorSearch.message = (result.rows.length || q.trim() || filtersActive) ? '' : 'Catálogo vacío.'
+  paintEditorSearch({ focus: document.activeElement?.id === 'editor-search-q' })
 }
 
 function addCustomEditorExercise(name) {
@@ -3436,6 +3534,7 @@ function addCustomEditorExercise(name) {
   const label = String(name || '').trim().slice(0, 40)
   if (label) blank.name = label
   editorExercises.push(blank)
+  editorOpenExerciseId = blank.id
   renderEditorExerciseList()
   setEditorPickerOpen(false)
   updateEditorPreview()
@@ -3466,12 +3565,16 @@ function readDraft() {
       exercises: syncEditorExercisesFromDom().map((item) => structuredClone(item)),
     }
     : null
-  return {
+  const draft = {
     name: el('f-name').value,
     cardio,
     strength,
     ...(cardio || {}),
   }
+  if (editorKind === 'mixed') {
+    draft.order = document.querySelector('input[name="editor-order"]:checked')?.value || 'cardio-first'
+  }
+  return draft
 }
 
 function syncCoolField() {
@@ -3515,7 +3618,37 @@ function showEditorErrors(errors) {
     paintFieldError(inputId, errId, hintId, errors[key] || '')
   }
   paintFieldError(null, 'e-venues', null, errors.venues || errors.usePlan || '')
-  paintFieldError(null, 'e-exercises', null, errors.exercises || '')
+  const rowKeys = Object.keys(errors).filter((key) => key.startsWith('exercises.'))
+  const exerciseMsg = errors.exercises
+    || (rowKeys.length ? 'Revisá el ejercicio abierto' : '')
+  paintFieldError(null, 'e-exercises', null, exerciseMsg)
+  if (!rowKeys.length || !editorHasStrength()) return
+  const indices = rowKeys
+    .map((key) => Number(key.slice('exercises.'.length)))
+    .filter((index) => Number.isInteger(index) && index >= 0)
+    .sort((a, b) => a - b)
+  const first = indices[0]
+  const item = editorExercises[first]
+  if (!item) return
+  if (editorOpenExerciseId !== item.id) {
+    editorOpenExerciseId = item.id
+    renderEditorExerciseList()
+  }
+  const fieldErrors = errors[`exercises.${first}`]
+  if (!fieldErrors || typeof fieldErrors !== 'object') return
+  const card = el('editor-ex-list')?.querySelector(`[data-ex-id="${item.id}"]`)
+  if (!card) return
+  const map = {
+    name: '[data-ex-name]',
+    sets: '[data-ex-sets]',
+    reps: '[data-ex-reps-min]',
+    restSec: '[data-ex-rest]',
+  }
+  for (const [key, sel] of Object.entries(map)) {
+    if (!fieldErrors[key]) continue
+    card.querySelector(sel)?.setAttribute('aria-invalid', 'true')
+  }
+  if (fieldErrors.reps) card.querySelector('[data-ex-reps-max]')?.setAttribute('aria-invalid', 'true')
 }
 
 function updateHints(draft) {
@@ -3559,11 +3692,97 @@ function fillEditorVenues(venues) {
   }
 }
 
-function syncEditorParts() {
+function editorBlockOrder() {
+  const selected = document.querySelector('input[name="editor-order"]:checked')?.value
+  const strengthFirst = editorKind === 'mixed' && selected === 'strength-first'
+  return strengthFirst ? ['strength', 'cardio'] : ['cardio', 'strength']
+}
+
+function setEditorActions({ back, next }) {
+  const backEl = el('editor-back')
+  const nextEl = el('editor-save')
+  if (backEl) backEl.textContent = back
+  if (nextEl) nextEl.textContent = next
+}
+
+function paintEditorStep() {
+  const mixed = editorKind === 'mixed'
+  const datos = el('editor-datos')
+  const paso = el('editor-paso')
+  const orderField = el('editor-order-field')
   const cardioHost = el('editor-cardio')
   const strengthHost = el('editor-strength')
-  if (cardioHost) cardioHost.hidden = !editorHasCardio()
-  if (strengthHost) strengthHost.hidden = !editorHasStrength()
+  const cardioLabel = el('l-editor-cardio')
+  if (orderField) orderField.hidden = !mixed
+  if (!mixed) {
+    if (datos) datos.hidden = false
+    if (paso) paso.hidden = true
+    if (cardioHost) cardioHost.hidden = !editorHasCardio()
+    if (strengthHost) strengthHost.hidden = !editorHasStrength()
+    if (cardioLabel) cardioLabel.hidden = true
+    setEditorActions({ back: 'Cancelar', next: 'Guardar' })
+    return
+  }
+  const blocks = editorBlockOrder()
+  const current = blocks[Math.min(editorStep, 1)]
+  if (datos) datos.hidden = editorStep > 0
+  if (paso) paso.hidden = false
+  if (cardioHost) cardioHost.hidden = current !== 'cardio'
+  if (strengthHost) strengthHost.hidden = current !== 'strength'
+  if (cardioLabel) cardioLabel.hidden = current !== 'cardio'
+  const names = { cardio: 'Cardio', strength: 'Fuerza' }
+  setText(el('editor-paso-label'), `Paso ${editorStep + 1} de 2 · ${names[current]}`)
+  el('editor-paso-2')?.classList.toggle('on', editorStep >= 1)
+  if (editorStep === 0) setEditorActions({ back: 'Cancelar', next: `Siguiente: ${names[blocks[1]]}` })
+  else setEditorActions({ back: 'Atrás', next: 'Guardar' })
+  const screen = document.querySelector('[data-screen="editor"]')
+  if (screen) {
+    screen.scrollTop = 0
+    screen.classList.remove('is-scrolled')
+  }
+}
+
+function syncEditorParts() {
+  paintEditorStep()
+}
+
+const EDITOR_CARDIO_ERROR_KEYS = ['warmupSec', 'jogSec', 'walkSec', 'blocks', 'cooldownSec']
+
+function editorBlockHasErrors(errors, block, includeName) {
+  if (includeName && (errors.name || errors.order)) return true
+  if (block === 'cardio') return EDITOR_CARDIO_ERROR_KEYS.some((key) => errors[key])
+  return Boolean(
+    errors.venues
+    || errors.usePlan
+    || errors.exercises
+    || Object.keys(errors).some((key) => key.startsWith('exercises.')),
+  )
+}
+
+function advanceEditorStep() {
+  if (editorKind !== 'mixed' || editorStep !== 0) return
+  const result = store.validateRoutine(readDraft())
+  const errors = result.ok ? {} : result.errors
+  const block = editorBlockOrder()[0]
+  if (editorBlockHasErrors(errors, block, true)) {
+    showEditorErrors(errors)
+    updateEditorPreview()
+    el('editor-form').querySelector('[aria-invalid="true"]')?.focus()
+    return
+  }
+  showEditorErrors({})
+  editorStep = 1
+  paintEditorStep()
+}
+
+function editorErrorStep(errors) {
+  if (editorKind !== 'mixed') return 0
+  const blocks = editorBlockOrder()
+  const here = Math.min(editorStep, 1)
+  if (editorBlockHasErrors(errors, blocks[here], here === 0)) return here
+  const other = here === 0 ? 1 : 0
+  if (editorBlockHasErrors(errors, blocks[other], other === 0)) return other
+  return here
 }
 
 function renderEditor(id) {
@@ -3581,11 +3800,23 @@ function renderEditor(id) {
   const strength = isNew
     ? (editorKind === 'cardio'
       ? null
-      : ownedStrengthFromPlan(store.getPlan(), { legsWeek: 1, venues: ['bars', 'bodyweight'] }))
+      : ownedStrengthFromPlan(store.getPlan() || GENERIC_PLAN, { legsWeek: 1, venues: ['bars', 'bodyweight'] }))
     : routine.strength
   editorExercises = Array.isArray(strength?.exercises)
     ? strength.exercises.map((item) => structuredClone(item))
     : []
+  editorOpenExerciseId = editorExercises[0]?.id || null
+  editorStep = 0
+  const selectedOrder = orderOf(isNew
+    ? {
+      cardio: editorKind === 'strength' ? null : fill,
+      strength: editorKind === 'cardio' ? null : (strength || {}),
+      order: 'cardio-first',
+    }
+    : routine)
+  for (const input of document.querySelectorAll('input[name="editor-order"]')) {
+    input.checked = input.value === selectedOrder
+  }
   setText(el('editor-title'), isNew ? 'Nueva rutina' : 'Editar rutina')
   el('editor-delete').hidden = isNew
   el('f-name').value = isNew ? (NEW_ROUTINE_NAME[editorKind] || '') : routine.name
@@ -3607,7 +3838,19 @@ function renderEditor(id) {
 
 function onEditorSubmit(event) {
   event.preventDefault()
+  if (editorKind === 'mixed' && editorStep === 0) {
+    advanceEditorStep()
+    return
+  }
   const draft = readDraft()
+  const checked = store.validateRoutine(draft)
+  if (!checked.ok && editorKind === 'mixed') {
+    const step = editorErrorStep(checked.errors)
+    if (step !== editorStep) {
+      editorStep = step
+      paintEditorStep()
+    }
+  }
   const result = editorId === 'nueva' ? store.create(draft) : store.update(editorId, draft)
   if (!result.ok) {
     if (result.errors) {
@@ -3665,7 +3908,7 @@ function renderSettings() {
   const diag = el('diag')
   if (diag) diag.textContent = buildReport(collectSnapshot())
   paintThemeControls()
-  renderSpoterSettings()
+  paintTrainingExtras()
 }
 
 function paintThemeControls() {
@@ -4056,12 +4299,6 @@ function renderGapCard(gap) {
   return card
 }
 
-const STRENGTH_LISTS = [
-  { key: 'upper', title: 'Tren superior' },
-  { key: 'semana1', title: 'Piernas · semana 1' },
-  { key: 'semana2', title: 'Piernas · semana 2' },
-]
-
 function strengthListOf(plan, listKey) {
   const lists = collectStrengthItems(plan?.strength)
   if (listKey === 'upper') return lists.upper.slice()
@@ -4069,27 +4306,11 @@ function strengthListOf(plan, listKey) {
   return lists.semana2.slice()
 }
 
-function setStrengthEditorStatus(text, isError) {
-  const node = el('strength-editor-status')
-  if (!node) return
-  node.textContent = text || ''
-  node.hidden = !text
-  node.classList.toggle('err', Boolean(isError && text))
-}
-
-function persistStrengthList(listKey, nextList, { rerender = true } = {}) {
+function persistStrengthList(listKey, nextList) {
   const current = store.getPlan()
   const result = replaceStrengthList(current, listKey, nextList)
-  if (!result.ok) {
-    const first = Object.values(result.errors || {}).find((row) => row && typeof row === 'object')
-    const message = first?.name || first?.sets || first?.reps || first?.restSec || first?.id
-      || 'Revisá el ejercicio'
-    setStrengthEditorStatus(message, true)
-    return false
-  }
+  if (!result.ok) return false
   store.savePlan(result.plan)
-  setStrengthEditorStatus('')
-  if (rerender) renderStrengthEditor()
   return true
 }
 
@@ -4328,7 +4549,7 @@ async function runExerciseSearch() {
     searchKeepFocus = false
     return
   }
-  paintSearchResults([], 'Buscando…', { keepQueryFocus: searchKeepFocus })
+  paintSearchResults(searchCtx.rows || [], 'Buscando…', { keepQueryFocus: searchKeepFocus })
   const result = await getExerciseLibrary().search(params)
   if (gen !== searchGen) return
   const keep = searchKeepFocus
@@ -4500,144 +4721,6 @@ function draftExerciseFromCard(card, fallback) {
   }
 }
 
-function renderStrengthExerciseCard(plan, listKey, item, index, total) {
-  const card = document.createElement('div')
-  card.className = 'ex-edit glass'
-  card.dataset.exId = item.id
-  card.innerHTML = `<div class="ex-edit-head">
-      <div class="ua-1 field">
-        <label>Nombre del ejercicio
-          <input class="input" data-ex-name maxlength="40" autocomplete="off">
-        </label>
-      </div>
-      <div class="ex-edit-tools">
-        <button class="icon-btn" type="button" data-ex-up aria-label="Subir">↑</button>
-        <button class="icon-btn" type="button" data-ex-down aria-label="Bajar">↓</button>
-        <button class="icon-btn" type="button" data-ex-remove aria-label="Quitar"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
-      </div>
-    </div>
-    <div class="grid2">
-      <label class="ua-2 field">Series
-        <input class="input num" data-ex-sets inputmode="numeric">
-      </label>
-      <div class="ua-2 field">
-        <span>Descanso</span>
-        <div class="ex-rest-controls">
-          <input class="input num" data-ex-rest inputmode="numeric" aria-label="Duración del descanso">
-          <select class="input" data-ex-rest-unit aria-label="Unidad del descanso">
-            <option value="s">s</option>
-            <option value="min">min</option>
-          </select>
-        </div>
-      </div>
-      <label class="ua-2 field">Repeticiones mínimas
-        <input class="input num" data-ex-reps-min inputmode="numeric">
-      </label>
-      <label class="ua-2 field">Repeticiones máximas
-        <input class="input num" data-ex-reps-max inputmode="numeric">
-      </label>
-    </div>
-    ${editorLinkHtml(item.exerciseRef)}`
-  card.querySelector('[data-ex-name]').value = item.name || ''
-  card.querySelector('[data-ex-sets]').value = String(item.sets ?? '')
-  const rest = card.querySelector('[data-ex-rest]')
-  const restUnit = card.querySelector('[data-ex-rest-unit]')
-  rest.value = String(item.restSec ?? '')
-  let previousUnit = restUnit.value
-  restUnit.addEventListener('change', () => {
-    const seconds = restSeconds(rest.value, previousUnit)
-    if (rest.value.trim() && Number.isFinite(seconds)) {
-      rest.value = restUnit.value === 'min' ? String(Number((seconds / 60).toFixed(4))) : String(seconds)
-    }
-    previousUnit = restUnit.value
-    rest.inputMode = previousUnit === 'min' ? 'decimal' : 'numeric'
-  })
-  card.querySelector('[data-ex-reps-min]').value = String(item.repsMin ?? '')
-  card.querySelector('[data-ex-reps-max]').value = String(item.repsMax ?? '')
-  const up = card.querySelector('[data-ex-up]')
-  const down = card.querySelector('[data-ex-down]')
-  if (up) up.disabled = index === 0
-  if (down) down.disabled = index >= total - 1
-  const persist = () => {
-    const list = strengthListOf(store.getPlan(), listKey)
-    const at = list.findIndex((row) => row.id === item.id)
-    if (at < 0) return
-    list[at] = draftExerciseFromCard(card, list[at])
-    persistStrengthList(listKey, list, { rerender: false })
-  }
-  for (const input of card.querySelectorAll('input')) {
-    input.addEventListener('change', persist)
-  }
-  up?.addEventListener('click', () => {
-    if (index === 0) return
-    const list = strengthListOf(store.getPlan(), listKey)
-    const at = list.findIndex((row) => row.id === item.id)
-    if (at <= 0) return
-    const swap = list[at - 1]
-    list[at - 1] = list[at]
-    list[at] = swap
-    persistStrengthList(listKey, list)
-  })
-  down?.addEventListener('click', () => {
-    const list = strengthListOf(store.getPlan(), listKey)
-    const at = list.findIndex((row) => row.id === item.id)
-    if (at < 0 || at >= list.length - 1) return
-    const swap = list[at + 1]
-    list[at + 1] = list[at]
-    list[at] = swap
-    persistStrengthList(listKey, list)
-  })
-  card.querySelector('[data-ex-remove]')?.addEventListener('click', () => {
-    const list = strengthListOf(store.getPlan(), listKey).filter((row) => row.id !== item.id)
-    persistStrengthList(listKey, list)
-  })
-  const openLinkSearch = () => {
-    const local = strengthListOf(store.getPlan(), listKey).find((row) => row.id === item.id)
-    if (local) openExerciseSearch({ source: 'editor', local, listKey })
-  }
-  card.querySelector('[data-ex-search]')?.addEventListener('click', openLinkSearch)
-  card.querySelector('[data-ex-change]')?.addEventListener('click', openLinkSearch)
-  card.querySelector('[data-ex-unlink]')?.addEventListener('click', () => {
-    persistExerciseRef(item.id, listKey, null)
-  })
-  return card
-}
-
-function renderStrengthEditor() {
-  const host = el('strength-editor')
-  if (!host) return
-  const plan = store.getPlan()
-  host.replaceChildren()
-  for (const spec of STRENGTH_LISTS) {
-    const list = strengthListOf(plan, spec.key)
-    const block = document.createElement('div')
-    block.className = 'set-card card glass'
-    const title = document.createElement('div')
-    title.className = 'set-title'
-    title.textContent = spec.title
-    block.append(title)
-    const stack = document.createElement('div')
-    stack.className = 'ex-edit-list'
-    list.forEach((item, index) => {
-      stack.append(renderStrengthExerciseCard(plan, spec.key, item, index, list.length))
-    })
-    block.append(stack)
-    const add = document.createElement('button')
-    add.type = 'button'
-    add.className = 'btn block'
-    add.style.marginTop = '10px'
-    add.append(svgIcon('i-plus'), 'Agregar ejercicio')
-    add.addEventListener('click', () => {
-      const current = store.getPlan()
-      const next = strengthListOf(current, spec.key)
-      next.push(blankStrengthExercise(current.strength))
-      persistStrengthList(spec.key, next)
-    })
-    block.append(add)
-    host.append(block)
-  }
-}
-
 function routineStagesSummary(config, levels) {
   return resolveRoutine(config, levels).stages
     .filter((stage) => stage.kind !== 'transfer')
@@ -4740,7 +4823,6 @@ function paintRemindersUi() {
 }
 
 function paintTrainingExtras() {
-  const settings = store.getSettings()
   const config = readRoutineConfig()
   setRadio('pref-commute', config.commute)
   for (const input of document.querySelectorAll('input[name="pref-cmode"]')) {
@@ -4748,19 +4830,6 @@ function paintTrainingExtras() {
   }
   const commuteWrap = el('pref-commute-mode-wrap')
   if (commuteWrap) commuteWrap.hidden = config.commute === 'none'
-  const planBox = el('plan-active')
-  if (planBox) {
-    const dayRoutine = resolveStartRoutine()
-    const title = document.createElement('div')
-    title.className = 'set-title'
-    title.textContent = dayRoutine?.name || 'Rutina de hoy'
-    const p = document.createElement('p')
-    const summary = dayRoutine ? librarySummary(dayRoutine) : 'Sin rutina asignada'
-    const legs = legsWeekForRoutine(dayRoutine, settings.legsWeek)
-    const meta = planActiveMeta(dayRoutine, activeWeekOf(settings))
-    p.textContent = `${summary} · Piernas semana ${legs} · ${meta}`
-    planBox.replaceChildren(title, p)
-  }
   const host = el('gaps-list')
   if (host) {
     host.replaceChildren()
@@ -4771,7 +4840,6 @@ function paintTrainingExtras() {
     addMinutes.hidden = document.querySelector('input[name="gap-new-mode"]:checked')?.value !== 'timed'
   }
   renderSpoterSettings()
-  renderStrengthEditor()
 }
 
 function renderRutina() {
@@ -5470,6 +5538,7 @@ function tileButton(label, icon, stop, onClick) {
 
 function arriveControlLabel() {
   const view = outingView()
+  if (live.order === 'strength-first' && Number.isFinite(live.strengthEndedAt)) return view.arriveLabel
   if (hasStrengthPart(store.get(sessionState?.routineId)) && view.hidden) return 'Pasar a fuerza'
   return view.arriveLabel
 }
@@ -5650,6 +5719,7 @@ function tickUI() {
   const onHoy = Boolean(document.querySelector('[data-screen="hoy"]:not([hidden])'))
   if (onHoy) paintResumeCard()
   if (sessionState.mode === 'strength-only') return
+  if (cardioFollowsStrength()) return
   const routine = currentRoutine()
   if (!routine) {
     finishSession()
@@ -5822,7 +5892,12 @@ function showWakeBanner() {
   el('banners').append(wakeBanner)
 }
 
+function cardioFollowsStrength() {
+  return live.order === 'strength-first' && !Number.isFinite(live.strengthEndedAt)
+}
+
 function inCardioPhase() {
+  if (cardioFollowsStrength()) return false
   return Boolean(
     sessionState &&
     sessionState.pausedAt == null &&
@@ -5876,8 +5951,24 @@ function beginRun(mode, routine) {
   live.spoter = null
   live.bro = null
   live.broSavedId = null
+  delete live.order
+  delete live.strengthEndedAt
   if (mode === 'strength-only') {
     const now = Date.now()
+    live.view = 'fuerza'
+    live.strengthStartedAt = now
+    live.setStartedAt = now
+    if (spoterOn()) ensureLiveSpoter()
+    writeLive()
+    writeSession(sessionState)
+    resetRunChrome()
+    setLocked(false)
+    clearBanners()
+    goToStrength()
+    return
+  }
+  if (mode === 'intervals' && orderOf(dayRoutine) === 'strength-first') {
+    live.order = 'strength-first'
     live.view = 'fuerza'
     live.strengthStartedAt = now
     live.setStartedAt = now
@@ -5956,6 +6047,17 @@ function arriveSession() {
   clearTestTimers(true)
   const arrivedAt = sessionState.arrivedAt
   const lib = store.get(sessionState.routineId)
+  if (live.order === 'strength-first' && Number.isFinite(live.strengthEndedAt)) {
+    live.pendingGap = null
+    writeLive()
+    stopLoops()
+    setLocked(false)
+    clearBanners()
+    clearAudioWatch()
+    Promise.resolve(releaseWakeLock()).catch(() => {})
+    openSessionView('resumen', { replace: true })
+    return
+  }
   if (!hasStrengthPart(lib)) {
     live.strengthStartedAt = arrivedAt
     live.setStartedAt = arrivedAt
@@ -6111,6 +6213,27 @@ function goToStrength() {
   openSessionView('fuerza', { replace: true })
 }
 
+function startCardioAfterStrength() {
+  if (!sessionState) return
+  const now = Date.now()
+  clearRest()
+  clearSpoterTick()
+  live.strengthEndedAt = now
+  live.view = 'curso'
+  sessionState = session.rebase(sessionState, now)
+  writeLive()
+  writeSession(sessionState)
+  resetRunChrome()
+  setLocked(false)
+  clearBanners()
+  armAudio(store.getSettings().audioMode)
+  askWake()
+  watchAudioAfterStart()
+  startLoops()
+  openSessionView('curso', { replace: true })
+  el('run-controls').querySelector('.go')?.focus()
+}
+
 function pauseSession() {
   if (!sessionState || sessionState.pausedAt != null) return
   sessionState = session.pause(sessionState, Date.now())
@@ -6182,7 +6305,8 @@ function paintStopToStrength() {
   if (!button) return
   const view = live.view
   const inCardio = sessionState?.mode !== 'strength-only' && (view === 'curso' || view === 'traslado')
-  button.hidden = !(inCardio && hasStrengthPart(store.get(sessionState?.routineId)))
+  const strengthAhead = !(live.order === 'strength-first' && Number.isFinite(live.strengthEndedAt))
+  button.hidden = !(inCardio && strengthAhead && hasStrengthPart(store.get(sessionState?.routineId)))
 }
 
 function askStopSession() {
@@ -6281,6 +6405,7 @@ function onVisible() {
     if (live.view !== 'resumen') askWake()
     if (sessionState.mode === 'strength-only') return
   }
+  if (cardioFollowsStrength()) return
   askWake()
   const routine = currentRoutine()
   if (routine && audioReady && sessionState.pausedAt == null) {
@@ -6324,6 +6449,10 @@ function restoreOrRoute() {
   if (restored.mode === 'strength-only') {
     const view = live.view === 'resumen' ? 'resumen' : 'fuerza'
     openSessionView(view, { replace: true })
+    return
+  }
+  if (live.order === 'strength-first' && !Number.isFinite(live.strengthEndedAt) && live.view !== 'resumen') {
+    openSessionView('fuerza', { replace: true })
     return
   }
   if (live.view === 'fuerza' || live.view === 'resumen' || live.view === 'traslado') {
@@ -6523,6 +6652,17 @@ function registerServiceWorker() {
   window.addEventListener('pageshow', () => { void checkForUpdate() })
 }
 
+function paintFuerzaDone(button) {
+  if (!button) return
+  const follow = cardioFollowsStrength()
+  const label = follow ? 'Seguir con cardio' : 'Ir al resumen'
+  const icon = follow ? 'i-runner' : 'i-check'
+  const sig = `${icon}|${label}`
+  if (button.dataset.sig === sig) return
+  button.dataset.sig = sig
+  button.replaceChildren(svgIcon(icon), document.createTextNode(label))
+}
+
 function renderStrength() {
   const host = el('fuerza-list')
   if (!host) return
@@ -6542,12 +6682,18 @@ function renderStrength() {
     : Math.min(Math.max(0, live.focusIndex), Math.max(0, total - 1))
   const exercise = exercises[index]
   const ownerPending = personExerciseIndex(live.strength, 0)
+  const followCardio = cardioFollowsStrength()
   setText(
     el('fuerza-progress'),
-    spoterPeopleDone() ? 'Listo · ir al resumen' : `Ejercicio ${index + 1} de ${total}`,
+    spoterPeopleDone()
+      ? (followCardio ? 'Listo · seguir con cardio' : 'Listo · ir al resumen')
+      : `Ejercicio ${index + 1} de ${total}`,
   )
   const doneBtn = el('fuerza-done')
-  if (doneBtn) doneBtn.hidden = ownerPending >= 0
+  if (doneBtn) {
+    doneBtn.hidden = ownerPending >= 0
+    paintFuerzaDone(doneBtn)
+  }
   host.replaceChildren()
   paintSpoterAdd()
   if (!exercise) return
@@ -6769,7 +6915,7 @@ function strengthCard(exercise, options = {}) {
     if (who === activeUserId) ensureStrengthFocus()
     writeLive()
     if (spoterPeopleDone()) {
-      openSessionView('resumen', { replace: true })
+      finishStrengthOrOpenSummary()
       return
     }
     renderStrength()
@@ -7003,10 +7149,13 @@ function saveSpoterSession() {
     users: listUsers(localStorage),
   })
   if (!broId) return false
+  const broStartedAt = live.order === 'strength-first' && Number.isFinite(live.strengthStartedAt)
+    ? live.strengthStartedAt
+    : (sessionState?.startedAt ?? live.strengthStartedAt)
   const payload = broSessionPayload({
     bro: live.bro,
     planSnapshot: sessionState?.planSnapshot,
-    startedAt: sessionState?.startedAt ?? live.strengthStartedAt,
+    startedAt: broStartedAt,
     endedAt: Date.now(),
     marks: collectSpoterMarks(),
   })
@@ -7114,8 +7263,12 @@ function saveCurrentSession() {
   if (cfg.broCanSave && !live.broSavedId) saveSpoterSession()
   const feel = document.querySelector('input[name="feel"]:checked')?.value || 'comfortable'
   const hurt = document.querySelector('input[name="hurt"]:checked')?.value === 'yes'
+  const strengthFirstDone = live.order === 'strength-first' && Number.isFinite(live.strengthEndedAt)
+  const journeyStart = strengthFirstDone && Number.isFinite(live.strengthStartedAt)
+    ? live.strengthStartedAt
+    : sessionState.startedAt
   persistHistory(localStorage, {
-    startedAt: sessionState.startedAt,
+    startedAt: journeyStart,
     endedAt: Date.now(),
     pausedTotalMs: sessionState.pausedTotalMs,
     skippedMs: sessionState.skippedMs,
@@ -7130,6 +7283,11 @@ function saveCurrentSession() {
     },
     strength: countedStrength(live.strength),
     strengthStartedAt: live.strengthStartedAt,
+    ...(strengthFirstDone ? { strengthEndedAt: live.strengthEndedAt } : {}),
+    ...(strengthFirstDone && Number.isFinite(sessionState.startedAt)
+      ? { cardioStartedAt: sessionState.startedAt }
+      : {}),
+    ...(strengthFirstDone ? { order: 'strength-first' } : {}),
     gapsRun: live.gapsRun || [],
     spoterMarks: collectSpoterMarks(),
     feel,
@@ -7279,18 +7437,24 @@ function paintHistCal(grain, range, counts, focusKey, intensity = {}) {
     return
   }
   const startKey = localYmd(new Date(range.start).toISOString())
-  const cellCount = grain === 'week' ? 7 : 42
-  const gridStart = grain === 'week' ? startKey : (() => {
-    const first = `${ymdParts(startKey).y}-${String(ymdParts(startKey).m).padStart(2, '0')}-01`
-    return addYmdKey(first, -mondayIndexYmd(first))
-  })()
-  const month = ymdParts(startKey).m
+  const parts = ymdParts(startKey)
+  const month = parts.m
+  let cellCount = 7
+  let gridStart = startKey
+  if (grain === 'month') {
+    const first = `${parts.y}-${String(month).padStart(2, '0')}-01`
+    const offset = mondayIndexYmd(first)
+    const days = new Date(Date.UTC(parts.y, month, 0)).getUTCDate()
+    cellCount = Math.ceil((offset + days) / 7) * 7
+    gridStart = addYmdKey(first, -offset)
+  }
   const maxSec = Math.max(1, ...Object.values(intensity).map((info) => info?.sec || 0))
   const weekdays = document.createElement('div')
   weekdays.className = 'cal-weekdays'
   weekdays.innerHTML = DOW_SHORT.map((d) => `<span>${d}</span>`).join('')
   const grid = document.createElement('div')
   grid.className = 'cal-grid'
+  if (grain === 'month') grid.dataset.grain = 'month'
   for (let i = 0; i < cellCount; i += 1) {
     const key = addYmdKey(gridStart, i)
     const { y, m, d } = ymdParts(key)
@@ -7298,15 +7462,16 @@ function paintHistCal(grain, range, counts, focusKey, intensity = {}) {
     const inMonth = grain === 'week' || m === month
     const info = inMonth ? intensity[key] : null
     const ratio = info?.sec > 0 ? Math.max(0.28, info.sec / maxSec) : 0
+    const strong = grain === 'month' && inMonth && info?.sec > 0 && info.sec / maxSec >= 0.5
     const btn = document.createElement('button')
     btn.type = 'button'
-    btn.className = `cal-cell${inMonth ? '' : ' muted'}${n ? ' has' : ''}${key === todayKey ? ' today' : ''}`
+    btn.className = `cal-cell${inMonth ? '' : ' muted'}${n ? ' has' : ''}${strong ? ' strong' : ''}${key === todayKey ? ' today' : ''}`
     btn.setAttribute('aria-pressed', key === focusKey ? 'true' : 'false')
     const dow = grain === 'week' ? `<span class="cal-dow">${DOW_SHORT[i % 7]}</span>` : ''
-    const meter = ratio
-      ? `<span class="cal-meter" aria-hidden="true"><i class="e${clampEffort(info.effort || 2)}" style="height:${Math.round(ratio * 100)}%"></i></span>`
-      : ''
-    const dot = n && inMonth ? '<span class="cal-dot" aria-hidden="true"></span>' : ''
+    const meter = grain === 'month' || !ratio
+      ? ''
+      : `<span class="cal-meter" aria-hidden="true"><i class="e${clampEffort(info.effort || 2)}" style="height:${Math.round(ratio * 100)}%"></i></span>`
+    const dot = grain === 'month' || !(n && inMonth) ? '' : '<span class="cal-dot" aria-hidden="true"></span>'
     btn.setAttribute('aria-label', n ? `${d}, ${n} salida${n === 1 ? '' : 's'}` : String(d))
     btn.innerHTML = `${dow}<span class="n num">${d}</span>${meter}${dot}`
     btn.addEventListener('click', () => {
@@ -7972,26 +8137,6 @@ function profileLinkItem({ title, subtitle, href, onClick, current }) {
 }
 
 function renderProfileTraining() {
-  const settings = store.getSettings()
-  const week = activeWeekOf(settings)
-  const dayRoutine = resolveStartRoutine()
-  const activeHost = el('profile-active-routine')
-  if (activeHost) {
-    fillActHost(activeHost, [profileLinkItem({
-      title: week?.name || dayRoutine?.name || 'Semana activa',
-      subtitle: 'Editar semanas',
-      href: '#rutina',
-    })])
-  }
-  const savedHost = el('profile-saved-routines')
-  if (savedHost) {
-    const saved = store.list()
-    fillActHost(savedHost, saved.map((routine) => profileLinkItem({
-      title: routine.name,
-      subtitle: 'Abrir editor',
-      href: `#editor/${encodeURIComponent(routine.id)}`,
-    })), 'Todavía no hay rutinas guardadas.')
-  }
   const recentHost = el('profile-recent')
   if (recentHost) {
     const recent = listSessions(localStorage, activeKeys)
@@ -8027,14 +8172,11 @@ function renderProfile() {
   const has = hasActiveProfile()
   const training = el('profile-training')
   const personal = el('profile-personal')
-  const extras = el('profile-training-extra')
   if (training) training.hidden = !has
   if (personal) personal.hidden = !has
-  if (extras) extras.hidden = !has
   if (has) {
     renderProfileTraining()
     renderPersonalData()
-    paintTrainingExtras()
   }
 }
 
@@ -8391,6 +8533,19 @@ function confirmDeleteProfile() {
   renderGate()
 }
 
+function bindBarScroll() {
+  if (typeof document.querySelectorAll !== 'function') return
+  for (const screen of document.querySelectorAll('.screen.scroll')) {
+    const hasBar = screen.querySelector(':scope > .page-top') || screen.querySelector('#outing-back-wrap')
+    if (!hasBar) continue
+    const paint = () => {
+      screen.classList.toggle('is-scrolled', screen.scrollTop > 0)
+    }
+    screen.addEventListener('scroll', paint, { passive: true })
+    paint()
+  }
+}
+
 function boot() {
   // Quita el cache-bust de forceAppUpdate y el retorno de recuperación sin disparar otra navegación.
   let openRecovery = false
@@ -8409,6 +8564,7 @@ function boot() {
     }
   } catch { /* ignore */ }
   applyViewport()
+  bindBarScroll()
   const meta = migrateLegacyIfNeeded(localStorage)
   bindUser(meta.activeUserId)
   window.__getfit = { report: () => buildReport(collectSnapshot()) }
@@ -8534,6 +8690,10 @@ function boot() {
   el('traslado-stop')?.addEventListener('click', askStopSession)
   el('fuerza-done')?.addEventListener('click', () => {
     clearRest()
+    if (live.order === 'strength-first' && !Number.isFinite(live.strengthEndedAt)) {
+      startCardioAfterStrength()
+      return
+    }
     openSessionView('resumen', { replace: true })
   })
   el('save-session')?.addEventListener('click', saveCurrentSession)
@@ -8650,16 +8810,50 @@ function boot() {
     event.preventDefault()
     setEditorPickerOpen(true)
   })
-  el('editor-ex-search')?.addEventListener('input', () => {
+  el('dlg-ex-search')?.addEventListener('input', (event) => {
+    if (event.target?.id !== 'editor-search-q') return
+    editorSearch.q = event.target.value
     window.clearTimeout(editorPickerTimer)
-    const value = el('editor-ex-search')?.value || ''
     editorPickerTimer = window.setTimeout(() => {
-      void refreshEditorCatalogResults(value)
-    }, 200)
+      void refreshEditorCatalogResults()
+    }, SEARCH_DEBOUNCE_MS)
   })
-  el('editor-form').addEventListener('change', () => {
+  el('dlg-ex-search')?.addEventListener('click', (event) => {
+    if (event.target.closest('[data-close]')) return
+    const toggle = event.target.closest('[data-toggle-filters]')
+    if (toggle) {
+      editorSearch.filtersOpen = !editorSearch.filtersOpen
+      paintEditorSearch()
+      return
+    }
+    const filter = event.target.closest('[data-filter]')
+    if (filter?.dataset?.filter) {
+      editorSearch[filter.dataset.filter] = filter.dataset.value || 'all'
+      void refreshEditorCatalogResults()
+      return
+    }
+    const custom = event.target.closest('[data-editor-custom]')
+    if (custom) {
+      addCustomEditorExercise(custom.dataset.editorCustom || editorSearch.q)
+      return
+    }
+    const pick = event.target.closest('[data-pick-id]')
+    if (!pick) return
+    const id = pick.dataset.pickId
+    const row = editorSearch.rows.find((item) => item.slug === id)
+      || editorSearch.rows.find((item) => item.exercise_id === id)
+    if (row) addEditorCatalogHit(row)
+  })
+  el('editor-form').addEventListener('change', (event) => {
     syncCoolField()
     updateEditorPreview()
+    if (event.target?.name === 'editor-order') paintEditorStep()
+  })
+  el('editor-back')?.addEventListener('click', (event) => {
+    if (editorKind !== 'mixed' || editorStep < 1) return
+    event.preventDefault()
+    editorStep = 0
+    paintEditorStep()
   })
   el('editor-form').addEventListener('click', (event) => {
     const button = event.target.closest('[data-step]')

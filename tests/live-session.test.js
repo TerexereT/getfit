@@ -60,6 +60,8 @@ function readLiveShape(raw) {
     }
     if (data.rest && typeof data.rest === 'object') next.rest = data.rest
     if (Number.isFinite(data.strengthStartedAt)) next.strengthStartedAt = data.strengthStartedAt
+    if (data.order === 'strength-first') next.order = 'strength-first'
+    if (Number.isFinite(data.strengthEndedAt)) next.strengthEndedAt = data.strengthEndedAt
     if (Array.isArray(data.gapsRun)) next.gapsRun = data.gapsRun
     if (data.spoter != null) next.spoter = data.spoter
     if (Number.isFinite(data.setStartedAt)) next.setStartedAt = data.setStartedAt
@@ -106,6 +108,27 @@ test('round-trip live con series confirmadas y rest.endsAt', () => {
   assert.equal(restored.rest.endsAt, endsAt)
   assert.equal(restored.rest.endedAt, null)
   assert.deepEqual(restored.strength.exercises[0].sets, [{ reps: 8, at: 1_700_000_000_000 }])
+})
+
+test('X3 live corrupto descarta order y strengthEndedAt basura', () => {
+  const body = fnBody('readLive')
+  assert.match(body, /data\.order === 'strength-first'/)
+  assert.match(body, /Number\.isFinite\(data\.strengthEndedAt\)/)
+  const junk = readLiveShape(JSON.stringify({
+    view: 'curso',
+    order: 'otro',
+    strengthEndedAt: 'abc',
+  }))
+  assert.equal(junk.order, undefined)
+  assert.equal(junk.strengthEndedAt, undefined)
+  assert.equal(junk.view, 'curso')
+  const kept = readLiveShape(JSON.stringify({
+    view: 'fuerza',
+    order: 'strength-first',
+    strengthEndedAt: 5000,
+  }))
+  assert.equal(kept.order, 'strength-first')
+  assert.equal(kept.strengthEndedAt, 5000)
 })
 
 test('live corrupto cae a emptyLive sin lanzar', () => {
@@ -443,6 +466,59 @@ test('el historial no pisa el grano guardado al volver de una salida', () => {
   for (const name of ['returnFromOuting', 'renderHistory']) {
     assert.doesNotMatch(fnBody(name), /historyGrain:\s*'day'/)
   }
+})
+
+test('fuerza primero: beginRun sin loops, seguir con cardio y restaurar', () => {
+  const begin = fnBody('beginRun')
+  const at = begin.indexOf("orderOf(dayRoutine) === 'strength-first'")
+  assert.ok(at > begin.indexOf("mode === 'strength-only'"), 'strength-only queda antes')
+  const ret = begin.indexOf('return', at)
+  const branch = begin.slice(at, ret)
+  assert.match(branch, /live\.order = 'strength-first'/)
+  assert.match(branch, /strengthStartedAt = now/)
+  assert.match(branch, /goToStrength\s*\(/)
+  assert.doesNotMatch(branch, /startLoops\s*\(/)
+  assert.match(begin.slice(ret), /startLoops\s*\(/)
+  const startCardio = fnBody('startCardioAfterStrength')
+  assert.match(startCardio, /session\.rebase\(/)
+  assert.match(startCardio, /armAudio\(/)
+  assert.match(startCardio, /startLoops\(/)
+  assert.match(startCardio, /openSessionView\('curso'/)
+  const rebaseAt = startCardio.indexOf('session.rebase')
+  const audioAt = startCardio.indexOf('armAudio')
+  const loopsAt = startCardio.indexOf('startLoops')
+  const openAt = startCardio.indexOf("openSessionView('curso'")
+  assert.ok(rebaseAt >= 0 && audioAt > rebaseAt && loopsAt > audioAt && openAt > loopsAt)
+  const clickAt = appSrc.indexOf("el('fuerza-done')?.addEventListener")
+  const click = appSrc.slice(clickAt, clickAt + 400)
+  assert.match(click, /startCardioAfterStrength\(\)/)
+  assert.match(fnBody('paintFuerzaDone'), /Seguir con cardio/)
+  assert.match(fnBody('paintFuerzaDone'), /i-runner/)
+  assert.match(fnBody('paintFuerzaDone'), /Ir al resumen/)
+  const arrive = fnBody('arriveControlLabel')
+  assert.match(arrive, /strengthEndedAt/)
+  assert.match(arrive, /hasStrengthPart\(store\.get\(sessionState\?\.routineId\)\) && view\.hidden\) return 'Pasar a fuerza'/)
+  const paint = fnBody('paintStopToStrength')
+  assert.match(paint, /strengthEndedAt/)
+  assert.match(paint, /strengthAhead/)
+  const arriveSession = fnBody('arriveSession')
+  assert.match(arriveSession, /strength-first/)
+  assert.match(arriveSession, /openSessionView\('resumen'/)
+  const restore = fnBody('restoreOrRoute')
+  const pending = restore.indexOf("live.order === 'strength-first'")
+  const loops = restore.indexOf('startLoops')
+  assert.ok(pending >= 0 && pending < loops, 'fuerza pendiente no arranca loops')
+  assert.match(restore, /strengthEndedAt/)
+  const css = readFileSync(join(root, 'styles.css'), 'utf8')
+  assert.match(css, /\.ex \.chip\.lg\s*\{[^}]*width:\s*24px/)
+  assert.match(css, /\.ex \.chip\.lg\s*\{[^}]*height:\s*24px/)
+  assert.match(css, /\.ex h2\s*\{[^}]*font-size:\s*var\(--fs-3xl\)/)
+  assert.match(css, /\.ex \.phase-copy\s*\{[^}]*order:\s*-1/)
+  const save = fnBody('saveCurrentSession')
+  assert.match(save, /cardioStartedAt/)
+  assert.match(save, /strengthEndedAt/)
+  assert.match(save, /order: 'strength-first'/)
+  assert.match(save, /strengthStartedAt/)
 })
 
 test('parar no deja el aviso de versión nueva si el CACHE no cambió', () => {

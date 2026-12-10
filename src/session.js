@@ -34,6 +34,20 @@ export function start(routineId, now, extras) {
   }
 }
 
+/** Reinicia el reloj del cardio. Conserva rutina, modo y snapshot. */
+export function rebase(state, now) {
+  return {
+    ...state,
+    startedAt: now,
+    pausedAt: null,
+    pausedTotalMs: 0,
+    skippedMs: 0,
+    phaseLog: [],
+    arrivedAt: null,
+    actualJogMs: 0,
+  }
+}
+
 export function pause(state, now) {
   if (state.pausedAt != null) return { ...state }
   return { ...state, pausedAt: now }

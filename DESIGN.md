@@ -194,7 +194,7 @@ Tamaños: XL 64 (texto 20/800), estándar 56 (17/700), compacto 44 (14/600). Api
 
 ### Navegación y barras fijas
 
-- **Tabbar**: 4 ítems + Play central (columnas `1fr 1fr 76px 1fr 1fr`). **Mismo nivel en iOS y Android**: padding inferior `max(safe-area, 8px) + 2px` en ambas plataformas, sin diferencia por sistema. Ítem 44 px de alto, etiqueta 11/600, activo en acento (ícono y etiqueta en 800). Activo con pastilla teñida del acento (12 %, radio 14). Fondo opaco con degradado mínimo y filete de luz. Si en un iPhone real el indicador de inicio toca las etiquetas, se sube el hueco en ambas plataformas por igual (`--tabbar-clear` sigue siendo la única fuente).
+- **Tabbar**: 4 ítems + Play central (columnas `1fr 1fr 76px 1fr 1fr`). **Mismo nivel en iOS y Android**: padding inferior `max(safe-area, 8px) + 2px` en ambas plataformas, sin diferencia por sistema. Ítem 44 px de alto, etiqueta 11/600, activo en acento (ícono y etiqueta en 800). Activo con pastilla en degradado del acento (~36 % → 20 %, borde ~48 %, radio `--r-btn-sm`). El Play (`.fab-play`) sobresale hacia arriba (`margin: -18px auto 6px`, 56 px). Fondo opaco con degradado mínimo y filete de luz. Si en un iPhone real el indicador de inicio toca las etiquetas, se sube el hueco en ambas plataformas por igual (`--tabbar-clear` sigue siendo la única fuente).
 - **Barra de acciones fija** (`.sticky-actions`): fondo opaco `--bg` con filete; el contenido que se desplaza no se ve por debajo. Cancelar a la izquierda, primario a la derecha; con un solo primario ocupa el ancho.
 - **Cabecera de pantalla**: 44 px; `.back` (pastilla con chevrón en acento) a la izquierda con destino; `.icon-btn` a la derecha.
 

@@ -3,6 +3,7 @@
 import { buildTimeline } from './routine.js'
 
 function finiteMs(value) {
+  if (value == null) return null
   const n = typeof value === 'number' ? value : Number(value)
   return Number.isFinite(n) ? n : null
 }
@@ -31,7 +32,7 @@ function levelOfRow(row) {
   return levels.find((item) => item.id === levelId) || levels[0] || null
 }
 
-/** Fin del cardio: arrivedAt, si no el primer traslado, si no la fuerza, si no el fin. */
+/** Fin del cardio: arrivedAt, si no el primer traslado, si no la fuerza (salvo strength-first), si no el fin. */
 function cardioEndMs(row) {
   const arrived = finiteMs(row?.cardio?.arrivedAt)
   if (arrived != null) return arrived
@@ -42,8 +43,10 @@ function cardioEndMs(row) {
     if (firstGap == null || t < firstGap) firstGap = t
   }
   if (firstGap != null) return firstGap
-  const strength = finiteMs(row?.strengthStartedAt)
-  if (strength != null) return strength
+  if (row?.order !== 'strength-first') {
+    const strength = finiteMs(row?.strengthStartedAt)
+    if (strength != null) return strength
+  }
   return finiteMs(row?.endedAt)
 }
 
@@ -54,7 +57,7 @@ function cardioEndMs(row) {
  * @returns {number|null}
  */
 export function cardioCutSec(row) {
-  const start = finiteMs(row?.startedAt)
+  const start = finiteMs(row?.cardioStartedAt) ?? finiteMs(row?.startedAt)
   const end = cardioEndMs(row)
   if (start == null || end == null) return null
   let ms = end - start
@@ -140,6 +143,7 @@ export function buildOutingSummary(row) {
   const started = finiteMs(row.startedAt)
   const ended = finiteMs(row.endedAt)
   const strengthStarted = finiteMs(row.strengthStartedAt)
+  const strengthEnd = finiteMs(row.strengthEndedAt) ?? ended
   const jogMs = finiteMs(row.cardio?.actualJogMs)
 
   let totalSec = 0
@@ -150,8 +154,8 @@ export function buildOutingSummary(row) {
   const cardioSec = strengthOnly || jogMs == null ? 0 : Math.max(0, Math.floor(jogMs / 1000))
 
   let strengthSec = 0
-  if (strengthStarted != null && ended != null) {
-    strengthSec = Math.max(0, Math.floor((ended - strengthStarted) / 1000))
+  if (strengthStarted != null && strengthEnd != null) {
+    strengthSec = Math.max(0, Math.floor((strengthEnd - strengthStarted) / 1000))
   } else if (totalSec > 0 && cardioSec >= 0) {
     strengthSec = Math.max(0, totalSec - cardioSec)
   }
@@ -207,6 +211,7 @@ export function buildOutingTimeline(row) {
 
   const jogMs = finiteMs(row.cardio?.actualJogMs)
   const start = finiteMs(row.startedAt)
+  const cardioStart = finiteMs(row.cardioStartedAt) ?? start
   const hasCardioSignal = !strengthOnly && (
     start != null
     || jogMs != null
@@ -216,7 +221,7 @@ export function buildOutingTimeline(row) {
   if (hasCardioSignal) {
     const phases = cardioPhases(row)
     if (phases.length) {
-      let cursor = start
+      let cursor = cardioStart
       for (const phase of phases) {
         const durMs = Math.round(phase.sec * 1000)
         const startMs = cursor
@@ -235,16 +240,18 @@ export function buildOutingTimeline(row) {
       const arrived = finiteMs(row.cardio?.arrivedAt)
       const firstGap = Array.isArray(row.gapsRun) ? finiteMs(row.gapsRun[0]?.startedAt) : null
       const strengthStarted = finiteMs(row.strengthStartedAt)
-      const end = arrived ?? firstGap ?? strengthStarted
+      const end = row.order === 'strength-first'
+        ? (arrived ?? firstGap ?? finiteMs(row.endedAt))
+        : (arrived ?? firstGap ?? strengthStarted)
       const cut = cardioCutSec(row)
       let durSec = null
       if (cut != null) durSec = cut
       else if (jogMs != null) durSec = Math.max(0, Math.floor(jogMs / 1000))
-      else if (start != null && end != null) durSec = Math.max(0, Math.floor((end - start) / 1000))
+      else if (cardioStart != null && end != null) durSec = Math.max(0, Math.floor((end - cardioStart) / 1000))
       stages.push({
         kind: 'cardio',
         label: 'Cardio',
-        startMs: start,
+        startMs: cardioStart,
         endMs: end,
         durSec,
       })
@@ -267,7 +274,7 @@ export function buildOutingTimeline(row) {
     || finiteMs(row.strengthStartedAt) != null
   if (hasStrength) {
     const start = finiteMs(row.strengthStartedAt)
-    const end = finiteMs(row.endedAt)
+    const end = finiteMs(row.strengthEndedAt) ?? finiteMs(row.endedAt)
     stages.push({
       kind: 'strength',
       label: 'Fuerza',
@@ -277,6 +284,15 @@ export function buildOutingTimeline(row) {
     })
   }
 
+  if (row.order === 'strength-first') {
+    const force = []
+    const rest = []
+    for (const stage of stages) {
+      if (stage.kind === 'strength') force.push(stage)
+      else rest.push(stage)
+    }
+    return [...force, ...rest]
+  }
   return stages
 }
 

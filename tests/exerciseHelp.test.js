@@ -55,6 +55,7 @@ test('firstVideo usa videos[0].url; sin clip no inventa placeholder en el sheet'
   assert.equal(clip.url, 'https://cdn.exerciseapi.dev/v1/demo.mp4')
   assert.equal(clip.aspectRatio, '9:16')
   assert.equal(firstVideo({ videos: ['https://cdn.example/a.mp4'] }).url, 'https://cdn.example/a.mp4')
+  assert.equal(firstVideo({ videos: ['https://cdn.example/a.mp4'] }).aspectRatio, '16:9')
   const empty = sheetRichHtml({
     local: { id: 'x', name: 'Sin clip' },
     detail: { name: 'Sin clip', overview: 'Solo texto', videos: [] },
@@ -62,6 +63,82 @@ test('firstVideo usa videos[0].url; sin clip no inventa placeholder en el sheet'
   assert.doesNotMatch(empty, /demo-video/)
   assert.doesNotMatch(empty, /Video no disponible/)
   assert.match(empty, /Solo texto/)
+})
+
+test('E7 video sin ratio usa 16:9', () => {
+  assert.equal(firstVideo({ videos: [{ url: 'https://x/v.mp4' }] }).aspectRatio, '16:9')
+})
+
+test('E6 imagen en la hoja y en la vista previa, sin video', () => {
+  const detail = { name: 'Push', images: ['https://x/a.jpg'], videos: [], instructions: ['Bajá'] }
+  const html = sheetRichHtml({ detail })
+  assert.match(html, /id="exercise-help-image"/)
+  assert.match(html, /class="demo-img"/)
+  assert.match(html, /https:\/\/x\/a\.jpg/)
+  assert.doesNotMatch(html, /demo-video/)
+  assert.match(html, /Bajá/)
+  const preview = matchConfirmHtml({
+    local: { name: 'Push' },
+    pick: { id: 'Push', name: 'Push' },
+    detail,
+  })
+  assert.match(preview, /id="exercise-help-image"/)
+  assert.doesNotMatch(preview, /demo-video/)
+})
+
+test('X2 url de imagen insegura no pinta el bloque y deja las instrucciones', () => {
+  const http = sheetRichHtml({
+    detail: { name: 'Push', images: ['http://x/a.jpg'], videos: [], instructions: ['Bajá'] },
+  })
+  assert.doesNotMatch(http, /exercise-help-image/)
+  assert.doesNotMatch(http, /http:\/\/x\/a\.jpg/)
+  assert.match(http, /Bajá/)
+  const longUrl = `https://x/${'a'.repeat(500)}.jpg`
+  const long = sheetRichHtml({
+    detail: { name: 'Push', images: [longUrl], videos: [], instructions: ['Subí'] },
+  })
+  assert.doesNotMatch(long, /exercise-help-image/)
+  assert.match(long, /Subí/)
+})
+
+test('sheetBriefHtml no muestra el subtítulo Cómo se hace y deja la dosis', () => {
+  const html = sheetBriefHtml({
+    local: { name: 'Flexiones', sets: 3, repsMin: 8 },
+  })
+  assert.doesNotMatch(html, /Cómo se hace/)
+  assert.match(html, /id="exercise-help-dose"/)
+  assert.match(html, /3 × 8/)
+})
+
+test('el panel del editor es el mismo buscador y ofrece Agregar sin filas', () => {
+  const empty = searchPanelHtml({
+    idPrefix: 'editor',
+    headingId: 'dlg-ex-search-t',
+    showLocal: false,
+    q: 'flexion',
+    rows: [],
+    customName: 'flexion',
+  })
+  assert.match(empty, /id="dlg-ex-search-t"/)
+  assert.match(empty, /id="editor-search-q"/)
+  assert.match(empty, /data-filter="category"/)
+  assert.match(empty, /data-filter="level"/)
+  assert.match(empty, /data-filter="muscle"/)
+  assert.match(empty, /data-filter="equipment"/)
+  assert.match(empty, /Agregar «flexion»/)
+  assert.match(empty, /Ejercicio propio con ese nombre/)
+  assert.match(empty, /0 resultados/)
+  assert.doesNotMatch(empty, /local-inline/)
+  const loading = searchPanelHtml({
+    idPrefix: 'editor',
+    q: 'flexion',
+    rows: [{ id: 'Pushups', name: 'Flexiones' }],
+    message: 'Buscando…',
+    customName: 'flexion',
+  })
+  assert.match(loading, /Buscando…/)
+  assert.match(loading, /Flexiones/)
+  assert.doesNotMatch(loading, /Agregar «/)
 })
 
 test('searchHits lee envelope data', () => {
@@ -317,7 +394,7 @@ test('app.js cablea ? circular, biblioteca sin cupo y prefetch', () => {
   assert.match(appSrc, /prefetchFocusHelp\(exercise\)/)
   assert.match(appSrc, /SEARCH_DEBOUNCE_MS/)
   assert.match(appSrc, /persistExerciseRef\(/)
-  assert.match(appSrc, /editorLinkHtml\(item\.exerciseRef\)/)
+  assert.doesNotMatch(appSrc, /editorLinkHtml\(/)
   assert.match(appSrc, /isPickLinked\(searchCtx\.local\.exerciseRef, searchCtx\.pick\)/)
 })
 
@@ -490,6 +567,14 @@ test('hoja sheet-modal respeta safe-area y --app-height', () => {
   assert.match(css, /var\(--app-height,\s*100dvh\)\s*-\s*var\(--sat\)\s*-\s*var\(--sab\)/)
   assert.match(css, /\.sheet-head\s*\{[^}]*flex:\s*none/)
   assert.match(css, /\.sheet \.demo-video/)
+  assert.match(css, /\.demo-img/)
+  assert.match(css, /aspect-ratio:\s*16\s*\/\s*9/)
+  assert.match(css, /\.modal\.es-busqueda\s*\{[^}]*bottom:\s*var\(--kb/)
+  assert.match(css, /\.modal\.es-busqueda \.sheet\s*\{[^}]*height:\s*100%/)
+  assert.match(css, /\.buscador \.search-toolbar\s*\{[^}]*position:\s*sticky/)
+  assert.match(css, /\.buscador \.local-inline \.ex-chip\s*\{[^}]*order:\s*1/)
+  const viewportSrc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src/viewport.js'), 'utf8')
+  assert.match(viewportSrc, /--kb/)
   assert.doesNotMatch(css, /#dlg-exercise-search \.sheet \{ max-height: 92%/)
   assert.doesNotMatch(css, /max-height:\s*min\(86%/)
 })
